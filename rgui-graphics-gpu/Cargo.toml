@@ -1,0 +1,16 @@
+[package]
+name = "rgui-graphics-gpu"
+description = "rgui wgpu 离屏渲染后端与 WGSL 光栅化管线"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rgui-graphics-core.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true

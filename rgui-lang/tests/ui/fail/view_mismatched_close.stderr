@@ -1,0 +1,5 @@
+error: 闭合标签 </Column> 与 <Row> 不匹配
+ --> tests/ui/fail/view_mismatched_close.rs:2:47
+  |
+2 |     let _ = rgui_lang::view! { <Column><Row></Column></Row> };
+  |                                               ^^^^^^

@@ -1,17 +1,18 @@
 [package]
 name = "rgui-macros"
+description = "rgui 宏语言过程宏：view!、style! 与 script! 的编译期解析和代码生成"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-authors.workspace = true
-license.workspace = true
-description = "rgui 过程宏：WidgetSpec/AppMessage/PersistState derive + html!（独立 proc-macro crate）"
+publish.workspace = true
 
 [lib]
 proc-macro = true
 
-[dependencies]
-# 宏展开依赖 syn/quote 在实现阶段引入；D3 阶段 0 不引入，proc-macro 仅承载占位入口。
-
 [lints]
 workspace = true
+
+[dependencies]
+proc-macro2 = "1.0"
+quote = "1.0"
+syn = { version = "2.0", features = ["full", "visit"] }

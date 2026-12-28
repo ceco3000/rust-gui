@@ -1,41 +1,40 @@
 [workspace]
 resolver = "2"
-
-# === D3 从零 scaffold：5-crate workspace（rgui-style 已并入 rgui-core::style）===
 members = [
-    "rgui-core",
-    "rgui-render",
-    "rgui-platform",
     "rgui-macros",
-    "rgui",
+    "rgui-lang",
+    "rgui-graphics-core",
+    "rgui-graphics-cpu",
+    "rgui-graphics-gpu",
+    "components/rgui-component-panel",
+    "components/rgui-component-button",
+    "components/rgui-component-counter-card",
+    "apps/rgui-vertical-slice",
+    "tools/rgui-workspace-checks",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-authors = ["The rgui Project Developers"]
-license = "MIT OR Apache-2.0"
+publish = false
 
-# === 内部 crate 依赖（DAG 无环：render/platform/macros 依赖 core；facade 依赖全部；core 绝不依赖 render/platform）===
 [workspace.dependencies]
-rgui-core = { path = "rgui-core", version = "0.1.0" }
-rgui-render = { path = "rgui-render", version = "0.1.0" }
-rgui-platform = { path = "rgui-platform", version = "0.1.0" }
+trybuild = "1.0"
+wgpu = "24.0"
+pollster = "0.4"
+bytemuck = "1.20"
+cargo_metadata = "0.19"
+serde_json = "1.0"
+png = "0.17"
 rgui-macros = { path = "rgui-macros", version = "0.1.0" }
+rgui-lang = { path = "rgui-lang", version = "0.1.0" }
+rgui-graphics-core = { path = "rgui-graphics-core", version = "0.1.0" }
+rgui-graphics-cpu = { path = "rgui-graphics-cpu", version = "0.1.0" }
+rgui-graphics-gpu = { path = "rgui-graphics-gpu", version = "0.1.0" }
+rgui-component-panel = { path = "components/rgui-component-panel", version = "0.1.0" }
+rgui-component-button = { path = "components/rgui-component-button", version = "0.1.0" }
+rgui-component-counter-card = { path = "components/rgui-component-counter-card", version = "0.1.0" }
 
-# === 生产级日志（D22）：tracing 同步面 + log 桥（收 wgpu/vello 的 log!）。无 async。===
-tracing = { version = "0.1.41", default-features = false, features = ["std", "log"] }
-tracing-subscriber = { version = "0.3.20", default-features = false, features = ["fmt", "ansi", "env-filter", "registry"] }
-log = { version = "0.4" }
-
-# 说明：D3 阶段 0 只建立可编译骨架 + 契约占位，不实现业务逻辑。
-# 重型外部依赖（wgpu/vello/cosmic-text/fontdb/skrifa/winit/cssparser/erased-serde 等）
-# 按契约 §1.5 feature 划分，在 D4+ 实现对应后端时经 feature 门控引入，D3 不引入以确保骨架可离线快速编译。
-
-# === lint 克制：仅 unsafe_code = deny；clippy 保持 default；todo/expect/unwrap 不设 deny ===
 [workspace.lints.rust]
 unsafe_code = "deny"
-
-[workspace.lints.clippy]
-# 保持 clippy 默认级别；不启用 pedantic/nursery/all。

@@ -1,0 +1,5 @@
+error: 不支持的 CSS 选择器 '.x > .y'
+ --> tests/ui/fail/style_unsupported_selector.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x > .y { width: 1px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^

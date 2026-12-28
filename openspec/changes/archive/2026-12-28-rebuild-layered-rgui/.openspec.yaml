@@ -1,0 +1,13 @@
+schema: spec-driven
+created: 2026-12-28
+goal: 保留 Git 远程与提交能力，清空旧实现并按三层架构重建可编译验证的 rgui 基础，绘制基础层拆分为 core/cpu/gpu，语言层无运行期动态引擎与 tracing GC，组件支持无环向下组合
+affected_areas:
+  - Cargo.toml
+  - rgui-graphics-core
+  - rgui-graphics-cpu
+  - rgui-graphics-gpu
+  - rgui-lang
+  - rgui-macros
+  - components
+  - apps
+  - docs

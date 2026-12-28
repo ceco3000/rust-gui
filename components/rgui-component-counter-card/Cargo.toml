@@ -1,0 +1,16 @@
+[package]
+name = "rgui-component-counter-card"
+description = "rgui 复合组件：静态组合面板与按钮并保持向下无环依赖"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rgui-component-panel.workspace = true
+rgui-component-button.workspace = true
+rgui-lang.workspace = true
+rgui-graphics-core.workspace = true

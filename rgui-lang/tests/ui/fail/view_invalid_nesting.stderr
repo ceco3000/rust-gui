@@ -1,0 +1,5 @@
+error: <Label> 不能包含子节点
+ --> tests/ui/fail/view_invalid_nesting.rs:2:49
+  |
+2 |     let _ = rgui_lang::view! { <Label label="A"><Label label="B" /></Label> };
+  |                                                 ^

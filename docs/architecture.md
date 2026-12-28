@@ -1,0 +1,106 @@
+# rgui 架构说明
+
+本文记录首轮重建后各层的职责边界、共享绘制契约、后端行为、组件依赖规则与运行期硬约束。对应规格见 `openspec/specs/`，实现验证见 `docs/verification.md`。
+
+## 1. 总体分层与依赖方向
+
+```text
+                       apps/rgui-vertical-slice
+                        /          |          \
+     rgui-component-counter-card  rgui-lang   rgui-graphics-cpu / gpu
+        /              \            |                 |
+rgui-component-panel  rgui-component-button       rgui-graphics-core
+        \              /            |
+           rgui-lang  <----- rgui-macros（仅编译期）     |
+                \_____________________________________/
+```
+
+- 基础绘制层由 `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` 三个独立 crate 组成。三者只向下依赖，不依赖 `rgui-lang`、`rgui-macros`、组件或应用。
+- 语言层 `rgui-lang` 与所有组件只依赖 `rgui-graphics-core`，不直接依赖具体 CPU 或 GPU 后端。
+- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，是整个工作区中唯一同时连接语言层、组件层与两个具体后端的成员。
+- 依赖方向始终向下；不存在反向依赖或环。
+
+## 2. 三个绘制 crate 的职责
+
+| Crate | 职责 | 不负责 |
+|---|---|---|
+| `rgui-graphics-core` | `Color`、`Size`、`Rect`、`Clip`、`RenderTarget`、`DisplayList`、`DrawCommand`、`FillRect`、`StrokeRect`、`Frame`、`RenderBackend`、`RenderError` 等共享模型与契约 | 任何 CPU/GPU 光栅化、具体设备或后端选择 |
+| `rgui-graphics-cpu` | `CpuRenderer`，纯 Rust 软件离屏光栅化 | GPU 依赖、设备枚举、PNG 编码或 UI 逻辑 |
+| `rgui-graphics-gpu` | `GpuRenderer`，基于 `wgpu` 的离屏纹理渲染、WGSL 着色与 RGBA8 回读 | CPU 软件回退、UI 逻辑或 PNG 编码 |
+
+拆分收益：共享契约保持零 GPU 依赖；软件后端可在无图形适配器环境中稳定构建与测试；GPU 相关的编译成本与依赖树（`wgpu`、`pollster`、`bytemuck`）被隔离在独立包中，不污染语言层与组件层。
+
+## 3. 共享绘制契约
+
+### 3.1 显示列表与帧
+
+- `DisplayList` 由 `RenderTarget`、清屏颜色和有序的 `DrawCommand` 列表组成，只描述绘制意图，不持有后端资源。
+- 当前 `DrawCommand` 支持 `FillRect(FillRect)` 与 `StrokeRect(StrokeRect)`，两者都携带 `Color`、圆角半径与可选 `Clip`。
+- `RenderBackend` 是对象安全 trait：
+
+```rust
+pub trait RenderBackend {
+    fn backend_name(&self) -> &'static str;
+    fn render(&mut self, display_list: &DisplayList) -> Result<Frame, RenderError>;
+}
+```
+
+- `Frame` 保存 `RenderTarget` 与 `Vec<u8>` 像素缓冲；`Frame::from_pixels` 拒绝零尺寸目标或长度不匹配的缓冲，`Frame::pixel` 对越界坐标返回 `None`。
+- `RenderError` 区分 `GpuUnavailable(String)`、`InvalidDisplayList(String)` 与 `Backend(String)`。
+
+### 3.2 颜色空间与 PNG 输出
+
+- 两个后端的内部帧缓冲都使用 **RGBA8 预乘 alpha**（straight 颜色乘以 alpha 后存储），与 `src_factor = One`、`dst_factor = OneMinusSrcAlpha` 的混合语义一致。
+- 写 PNG 前由 `apps/rgui-vertical-slice/src/artifacts.rs` 的 `write_png` 把预乘 alpha 转换为 **straight alpha**；透明像素（alpha 为 0）的 RGB 写为 `0`，避免除零并保持确定性输出。
+- CPU 与 GPU 使用相同的尺寸、通道顺序与预乘语义，因此同一显示列表可以逐通道比较。
+
+## 4. CPU 与 GPU 后端行为
+
+### 4.1 CPU 后端
+
+- `CpuRenderer::new()` 无设备依赖，`backend_name()` 返回 `cpu-software`。
+- 支持清屏、实心矩形、圆角矩形、边框、透明混合与裁剪；实心区域像素完全确定，不依赖浮点设备驱动或线程调度。
+- 相同输入重复渲染得到一致结果，作为一致性测试与无 GPU 环境的基准后端。
+
+### 4.2 GPU 后端
+
+- `GpuRenderer::new()` 通过 `wgpu` 请求高性能硬件适配器并创建离屏纹理管线，`backend_name()` 返回 `gpu-wgpu`。
+- 目标纹理格式为 `Rgba8Unorm`，清屏颜色在写入前预乘，混合模式为预乘 alpha，裁剪映射为 scissor rect。
+- 拒绝 `wgpu::DeviceType::Cpu` 软件适配器；无可用硬件适配器、设备创建失败或仅发现软件适配器时，返回 `RenderError::GpuUnavailable(reason)`，**不 panic、不静默回退 CPU**。
+- 只有显式请求 GPU 且硬件可用时才输出 GPU 帧；调用方若需要 CPU 结果，必须显式选择 CPU 后端。
+
+### 4.3 一致性约束
+
+- CPU 与 GPU 必须返回相同宽高与相同通道布局的 RGBA8 帧缓冲。
+- 测试要求实心区域内部像素逐通道完全一致，圆角与边缘像素的最大通道差不超过测试声明的容差 `3`。
+- 当前环境实测 `render_consistency` 与垂直切片测试的最大通道差均为 `0`，两份 PNG 文件逐字节哈希一致（详见 `docs/verification.md`）。
+
+## 5. 垂直切片应用与退出码
+
+`apps/rgui-vertical-slice` 以 `320 x 200` 视口组合 `rgui-component-counter-card`，通过 `script!` 编译出的本地状态更新逻辑处理点击，再把同一显示列表分别交给 CPU 与 GPU 后端：
+
+- 产物路径：`artifacts/renders/vertical-slice-cpu.png` 与 `artifacts/renders/vertical-slice-gpu.png`。
+- `--backend cpu`：CPU 成功退出 `0`；渲染或写文件失败退出 `1`。
+- `--backend gpu`：硬件 GPU 可用时退出 `0`；`GpuUnavailable` 或其他渲染失败退出 `1`，不回退生成 CPU 产物。
+- `--backend both`（默认）：CPU 必须成功；GPU 可用时同时生成两份产物并退出 `0`；GPU 不可用时 stdout 输出 `GPU unavailable: <reason>`，保留 CPU 产物并退出 `0`；其他 GPU 错误退出 `1`。
+- 非法或重复参数：stderr 输出用法并退出 `2`。
+
+## 6. 编译期语言层与运行期硬约束
+
+- `view!`、`style!`、`script!` 均由 `rgui-macros` 在编译期解析并展开为原生 Rust 代码；`rgui-lang` 只提供展开后代码所需的普通 Rust 数据结构与布局/样式解析函数。
+- **硬约束一**：运行期不允许 HTML/CSS/JavaScript 解释器、脚本引擎、动态执行器、JIT、运行期语法解析器。
+- **硬约束二**：生成的 UI 与行为状态必须由 Rust 所有权、借用与普通 Rust 堆分配管理，不允许依赖 tracing GC、GC 托管对象图或外部 VM 堆。
+- `syn`、`quote`、`proc-macro2` 仅作为 `rgui-macros` 的编译期依赖存在；不得进入运行期依赖闭包。
+- 运行期依赖审计测试（`tools/rgui-workspace-checks/tests/runtime_dependencies.rs`）按目标 kind 剪枝过程宏子树，检查语言层、全部组件与应用包的正常依赖闭包不含动态引擎、JIT、tracing GC 或运行期 HTML/CSS/JS 解析器。
+
+语言细节见 `docs/language-subset.md`。
+
+## 7. 组件层包边界与无环向下 DAG
+
+- `components/` 下每个组件都是独立 Cargo package 与 workspace member，拥有自己的 `Cargo.toml`、`src/lib.rs` crate 根与测试目录，可单独执行 `cargo check -p <package>`。
+- **基础/叶子组件**：GUI 项目直接依赖必须恰好是 `rgui-lang` 与 `rgui-graphics-core`，不得依赖其他 UI 组件、具体 CPU/GPU 后端或上层应用。
+- **复合组件**：可依赖一个或多个基础组件或更小的复合组件，也可同时依赖 `rgui-lang` 与 `rgui-graphics-core`；通过强类型 Rust API 与宏语言静态组合视图、样式和行为。
+- **向下无环 DAG**：每条组件依赖边必须指向更低层组件，图中不得存在环；当前层级为 `Panel=0`、`Button=0`、`CounterCard=1`，`CounterCard` 依赖 `Panel` 与 `Button`。
+- **禁止依赖方向**：组件不得依赖 `apps/` 下任何应用，不得依赖 `rgui-graphics-cpu` 或 `rgui-graphics-gpu`。
+- **缓存与重编范围**：组件作为独立编译单元，修改一个基础组件只需重编该组件、其上层复合组件与最终应用；共享能力放在向下的 `rgui-lang`/`rgui-graphics-core` 中。
+- 上述规则由 `tools/rgui-workspace-checks/tests/dependency_policy.rs` 通过 `cargo metadata` 自动审计；新增组件流程见 `docs/component-guide.md`。

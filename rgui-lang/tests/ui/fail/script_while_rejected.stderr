@@ -1,0 +1,5 @@
+error: script! 不支持循环语句，行为必须是静态有限代码
+ --> tests/ui/fail/script_while_rejected.rs:4:9
+  |
+4 |         while count < 10 {
+  |         ^^^^^

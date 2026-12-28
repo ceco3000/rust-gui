@@ -1,0 +1,6 @@
+schema: spec-driven
+
+context: |
+  本仓库是一次从零开始的 Rust GUI 框架重构，继续使用 rgui 品牌与现有 Git 远程仓库。
+  新架构分为三层：rgui-graphics-core/cpu/gpu 绘制的拆分基础层、rgui-lang/rgui-macros 宏语言层、components/* 独立组件 crate 层；组件允许沿无环向下 DAG 组合低层组件，运行期禁止动态解释器、脚本引擎、JIT、tracing GC 与外部 VM 堆。
+  所有生成的规格、设计、计划与审查文档使用简体中文；代码、命令、路径和标识符保持原样。

@@ -1,0 +1,21 @@
+[package]
+name = "rgui-vertical-slice"
+description = "rgui 垂直切片应用：验证宏语言、复合组件与 CPU/GPU 离屏渲染"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rgui-component-counter-card.workspace = true
+rgui-lang.workspace = true
+rgui-graphics-core.workspace = true
+rgui-graphics-cpu.workspace = true
+rgui-graphics-gpu.workspace = true
+png.workspace = true
+
+[dev-dependencies]
+rgui-component-button.workspace = true

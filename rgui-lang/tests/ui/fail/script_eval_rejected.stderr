@@ -1,0 +1,5 @@
+error: script! 禁止动态执行标识符 'eval'
+ --> tests/ui/fail/script_eval_rejected.rs:4:9
+  |
+4 |         eval;
+  |         ^^^^

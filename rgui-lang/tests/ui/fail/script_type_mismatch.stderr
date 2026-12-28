@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+ --> tests/ui/fail/script_type_mismatch.rs:4:17
+  |
+2 |     let mut count: u32 = 0;
+  |                    --- expected due to this type
+3 |     rgui_lang::script! {
+4 |         count = "not a number";
+  |                 ^^^^^^^^^^^^^^ expected `u32`, found `&str`

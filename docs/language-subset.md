@@ -1,0 +1,131 @@
+# rgui 编译期语言子集
+
+本文完整描述 `rgui-lang` 重导出的三个过程宏 `view!`、`style!`、`script!` 的能力边界与拒绝项。它们只接受静态子集，由 `rgui-macros` 在编译期解析并展开为原生 Rust 代码；运行期不存在 HTML/CSS/JavaScript 解析器、解释器、脚本引擎或 JIT。
+
+## 1. 编译期展开机制
+
+- `rgui-macros` 是 workspace 中唯一的 `proc-macro = true` crate，实现 `view!`、`style!`、`script!` 三个过程宏。
+- `rgui-lang` 通过 `pub use rgui_macros::{script, style, view};` 重导出这些宏，并提供展开结果引用的普通 Rust 数据结构（`ViewNode`、`StyleSheet`、`Style`、`Selector` 等）与布局函数 `build_display_list`。
+- `syn`、`quote`、`proc-macro2` 只声明在 `rgui-macros/Cargo.toml` 中，属于编译期依赖；运行期目标依赖闭包不包含它们。
+- 宏展开结果直接进入 Rust 编译器的类型检查与借用检查：未声明标识符、类型不匹配、借用错误均由 Rust 编译器在宏调用位置报告。
+- `script!` 不是 JavaScript 解析器或执行器：它以 Rust token 流接收输入，经 `syn` 解析为 Rust `Block`，再按白名单校验语句与表达式后**直接展开为原生 Rust 语句块**。生成状态与数据完全由 Rust 所有权、借用和普通 Rust 分配管理，不依赖 tracing GC 或外部 VM 堆。
+
+## 2. `view!` 静态视图宏
+
+### 2.1 支持的标签与属性
+
+- 标签白名单：`Column`、`Row`、`Panel`、`Label`、`Button`。
+- 属性白名单：`class`、`id`、`label`、`on-click`。
+- 属性必须写成 `name=value`，值只能是字符串字面量或 `{...}` Rust 表达式。
+- 整个输入只允许一个根标签；空输入或出现多个根标签会报错。
+- `Label` 与 `Button` 不允许包含子节点，且必须提供 `label` 属性。
+- 只有 `Column`、`Row`、`Panel` 允许子节点；子节点只能是嵌套标签或 `{...}` 表达式。
+- `{...}` 子节点必须实现 `IntoViewChildren<M>`；当前支持单个 `ViewNode<M>` 或 `Vec<ViewNode<M>>`。
+- 标签支持自闭合 `<Tag ... />` 与成对闭合；闭合标签名必须与开启标签一致，缺失或错配会在编译期报错。
+
+### 2.2 生成语义
+
+- 标签展开为 `rgui_lang::ViewNode::new(rgui_lang::Tag::<Tag>)`。
+- `class` 静态/动态值按空白拆分成类名列表；`id`、`label` 设置对应字段。
+- `on-click` 生成 `EventBinding { name: "click", message: <expr 或字符串> }` 并附加到事件列表。
+- 属性按书写顺序链式应用，子节点通过 `extend_child` 依次加入。
+
+### 2.3 拒绝项
+
+- 未知标签或未知属性。
+- 属性缺少 `=`、缺少值、值既不是字符串字面量也不是 `{...}` 表达式。
+- 多根标签、空输入、标签缺少 `>`、缺少闭合标签、闭合标签不匹配。
+- `Label`/`Button` 带子节点，或缺少 `label`。
+- `Column`/`Row`/`Panel` 下出现除标签和 `{...}` 之外的子节点 token。
+
+## 3. `style!` 静态样式宏
+
+### 3.1 输入与选择器
+
+- `style!` 只接受单个字符串字面量；传入其他 token 会在编译期报错。
+- 样式表由若干 `selector { property: value; ... }` 规则组成；缺少 `{`、`}`、`:`、`;` 或属性名为空都会报错。
+- `selector` 支持：
+  - 标签选择器：仅 `Column`、`Row`、`Panel`、`Label`、`Button`；
+  - 类选择器：`.name`；
+  - ID 选择器：`#name`；
+  - 同一段内可组合标签、类、ID（需同时匹配）；
+  - 空白分隔多段表示后代关系，例如 `Column .active`。
+- 名称字符仅允许 ASCII 字母、数字、`-`、`_`；标签必须以 ASCII 字母开头。
+- 显式拒绝包含 `>`、`+`、`~`、`*`、`[`、`]`、`:`、`,`、`(`、`)`、`'`、`"`、`\` 的选择器；不支持伪类、属性选择器、子选择器、兄弟选择器、通配符、分组、转义与引号。
+
+### 3.2 支持的属性与值
+
+| 属性 | 允许值 | 说明 |
+|---|---|---|
+| `display` | `flex` | 仅此一个值，展开为 `display_flex = Some(true)` |
+| `flex-direction` | `row`、`column` | 行列方向 |
+| `gap` | 非负数字或带 `px` 的非负数字 | 子项间距 |
+| `padding` | 非负数字或带 `px` 的非负数字 | 四边内边距 |
+| `width` | 非负数字或带 `px` 的非负数字 | 宽度 |
+| `height` | 非负数字或带 `px` 的非负数字 | 高度 |
+| `border-width` | 非负数字或带 `px` 的非负数字 | 边框宽度 |
+| `border-radius` | 非负数字或带 `px` 的非负数字 | 圆角半径 |
+| `background-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 背景色 |
+| `border-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 边框色 |
+
+- 长度的数字部分必须只含 ASCII 数字和至多一个小数点、至少含一个数字，且解析后为有限非负数；不接受负值、`em`/`rem`/`%` 等其他单位或 `calc()`。
+- `transparent` 展开为 `Color::rgba(0, 0, 0, 0)`；十六进制颜色必须为 6 位或 8 位十六进制数字。
+- 未知属性、未知值、非法颜色、非法长度都会在编译期报错。
+
+### 3.3 生成语义与级联
+
+- 生成 `rgui_lang::StyleSheet::new(vec![StyleRule { selector, style }])`，规则保持书写顺序。
+- `StyleSheet::resolve` 按声明顺序遍历规则，后匹配规则的已声明字段覆盖先前字段；未声明的字段保持 `None`，由默认值或布局逻辑解释。
+- `StyleSheet::merge` 按传入顺序拼接规则，用于复合组件组合多个组件的样式表。
+- `rgui-lang::build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列布局与矩形绘制命令；当前只实现单层 flex 布局、固定宽高与内容固有尺寸，不实现百分比、换行、绝对定位或网格。
+
+## 4. `script!` 静态行为宏
+
+### 4.1 输入与展开方式
+
+- 输入必须是符合 Rust `Block` 语法的 token 流，即 Rust 风格语句子集，而非完整 JavaScript。`var`、`function`、`===`、JS 对象字面量、模板字符串等 JavaScript 特有语法无法通过语法解析。
+- 校验通过后，`script!` 直接展开为同一原生 Rust 语句块；它不会在运行期解析或执行任何脚本文本。
+
+### 4.2 支持的结构
+
+- 语句：`let` 绑定（可带类型标注，支持 `mut`）、表达式语句。
+- 变量模式：标识符绑定、`_`、括号模式、引用模式、元组模式、带类型模式（含子模式）。
+- 表达式：
+  - 赋值 `=`，复合赋值 `+=`、`-=`、`*=`、`/=`；
+  - 算术 `+`、`-`、`*`、`/`、`%`；
+  - 比较 `==`、`!=`、`<`、`<=`、`>`、`>=`；
+  - 逻辑 `&&`、`||`，一元 `!`、`-`；
+  - `if` / `else`、代码块；
+  - 路径调用、字段访问、索引访问、方法调用；
+  - 引用 `&`、`&mut`、字面量、括号表达式、分组表达式；
+  - 路径泛型参数中的类型、生命周期、常量，以及函数式返回类型。
+- 类型标注允许：路径类型（含限定路径与泛型参数）、引用类型、元组类型、数组类型、切片类型、括号/分组类型。
+- 方法调用与路径调用本身由 Rust 类型系统检查；方法名不在宏层白名单内，但只能作用于 Rust 原生值，不能借此调用动态执行能力（`eval`、`Function`、`import`、`require` 标识符会在任何位置被拒绝）。
+
+### 4.3 拒绝项
+
+- 循环：`while`、`loop`、`for`（统一报“不支持循环语句，行为必须是静态有限代码”）。
+- 动态执行标识符：`eval`、`Function`、`import`、`require`，在任意路径、成员或标识符位置出现均拒绝（包括 `r#` 原始标识符形式）。
+- 属性（`#[...]` / `#![...]`）。
+- 项定义（`struct`、`enum`、`fn`、`impl`、`use` 等）。
+- 宏调用（包括 `println!` 等），防止绕过白名单。
+- `match` 表达式、闭包、`async` 块、`await`。
+- `unsafe` 块。
+- 结构体字面量、数组/重复数组表达式、元组表达式。
+- `return`、`break`、`continue`。
+- 类型转换 `as`、范围 `..`、`?` 运算符、`const` 块、裸指针取地址、带标签的代码块、`let-else`。
+- 不在白名单中的一元运算（如解引用 `*`）、二元运算（位运算、位移、`%=` 等）、变量模式或类型。
+
+## 5. 诊断与测试
+
+- `rgui-lang/tests/compile_fail.rs` 使用 `trybuild` 同时运行合法编译通过与非法编译失败用例。
+- 合法通过样例：`view_valid.rs`、`style_valid.rs`、`script_valid.rs`。
+- 非法失败样例覆盖：未知标签、未知属性、非法嵌套、闭合标签不匹配、非法颜色、未知样式属性、不支持的选择器、`script!` 中 `eval`/循环/未声明标识符/类型不匹配。
+- 单元测试额外验证 `script!` 拒绝全部循环、动态标识符、`match`、闭包、`unsafe`、宏调用、本地项定义，以及允许本地绑定与索引访问。
+- 宏单元测试位于 `rgui-macros/src/script.rs` 与各宏模块，宏诊断由 Rust 编译器直接输出并指向源码位置。
+
+## 6. 运行期禁令与依赖隔离
+
+- 禁止运行期 HTML/CSS/JavaScript 解释器、脚本引擎、动态执行器、JIT 与运行期语法解析器。
+- 禁止 UI 或行为状态依赖 tracing GC、GC 托管对象图或外部 VM 堆。
+- 权威审计：`rgui-macros/Cargo.toml` 是唯一声明 `syn`、`quote`、`proc-macro2` 的 workspace manifest；`tools/rgui-workspace-checks/tests/runtime_dependencies.rs` 对 `rgui-lang`、全部组件与 `rgui-vertical-slice` 的正常依赖闭包按目标 kind 剪枝过程宏子树，断言不存在 `quick-js`、`quickjs`、`rquickjs`、`boa_engine`、`boa_gc`、`rhai`、`v8`、`deno_core`、`mlua`、`wasmtime`、`cranelift`、`gc`、`gc-arena`、`html5ever`、`cssparser`、`swc_ecma_parser`、`oxc_parser`、`syn`、`quote`、`proc-macro2` 等禁用依赖。

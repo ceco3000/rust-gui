@@ -1,0 +1,5 @@
+error: 不支持的 CSS 属性 'opacity'
+ --> tests/ui/fail/style_unknown_property.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { opacity: 1; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^

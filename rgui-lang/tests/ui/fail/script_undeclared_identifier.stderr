@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `count` in this scope
+ --> tests/ui/fail/script_undeclared_identifier.rs:3:9
+  |
+3 |         count += 1;
+  |         ^^^^^ not found in this scope

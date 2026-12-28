@@ -1,0 +1,5 @@
+error: 不支持的属性 'data-role'
+ --> tests/ui/fail/view_unknown_attr.rs:2:40
+  |
+2 |     let _ = rgui_lang::view! { <Column data-role="x" /> };
+  |                                        ^^^^
