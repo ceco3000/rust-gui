@@ -243,7 +243,7 @@ git diff --check
 - 验证日期：`2026-12-29`
 - Route：`T2 | OpenSpec + Superpowers + ECC/Rust`
 - 变更范围：`rgui-graphics-core` 的 `Point` 与半开 `Rect` 查询、`rgui-lang` 的独立 `LayoutTree`/`compute_layout`/显示列表派生/兼容包装/命中测试、相关测试与文档；未新增 crate、依赖、运行期动态引擎或 `unsafe`。
-- 交付边界：当前改动尚未提交、尚未推送、尚未归档 OpenSpec，也尚未获得 `delivery_approved`。
+- 交付记录：实现提交 `4f10bb4` 已推送至 `origin/main`；OpenSpec 已归档至 `openspec/changes/archive/2026-12-29-layout-tree-hit-testing-foundation/`，主规格已同步至 `openspec/specs/layout-tree-foundation/spec.md`。
 
 ### 11.1 验证命令与实际结果
 

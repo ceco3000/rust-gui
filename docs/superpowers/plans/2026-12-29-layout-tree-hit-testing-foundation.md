@@ -1,6 +1,6 @@
 # 布局树、几何查询与命中测试基础实现计划
 
-> **执行状态：已完成，等待交付确认。**
+> **执行状态：已完成并归档。**
 
 > **For agentic workers:** 必须使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 按任务逐步实施。步骤使用复选框（`- [ ]`）跟踪。每个任务先写失败测试，再写最小实现并复跑验证；本仓库禁止在未获用户明确要求时执行 `git commit`、创建分支或推送。
 
