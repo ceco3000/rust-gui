@@ -13,5 +13,11 @@ fn main() {
             align-items: center;
         }
         .auto { flex-basis: auto; justify-content: space-around; align-items: stretch; }
+        .multi-line {
+            flex-wrap: wrap-reverse;
+            align-content: space-evenly;
+            align-self: flex-end;
+            order: -2147483648;
+        }
     " };
 }

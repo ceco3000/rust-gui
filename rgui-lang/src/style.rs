@@ -27,6 +27,33 @@ pub enum AlignItems {
     Center,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlexWrap {
+    Nowrap,
+    Wrap,
+    WrapReverse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlignContent {
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlignSelf {
+    Auto,
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FlexBasis {
     Auto,
@@ -56,6 +83,10 @@ pub struct Style {
     pub flex_basis: Option<FlexBasis>,
     pub justify_content: Option<JustifyContent>,
     pub align_items: Option<AlignItems>,
+    pub flex_wrap: Option<FlexWrap>,
+    pub align_content: Option<AlignContent>,
+    pub align_self: Option<AlignSelf>,
+    pub order: Option<i32>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -121,6 +152,10 @@ impl Style {
         self.flex_basis = other.flex_basis.or(self.flex_basis);
         self.justify_content = other.justify_content.or(self.justify_content);
         self.align_items = other.align_items.or(self.align_items);
+        self.flex_wrap = other.flex_wrap.or(self.flex_wrap);
+        self.align_content = other.align_content.or(self.align_content);
+        self.align_self = other.align_self.or(self.align_self);
+        self.order = other.order.or(self.order);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

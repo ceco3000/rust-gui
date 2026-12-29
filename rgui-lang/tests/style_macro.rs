@@ -1,6 +1,6 @@
 use rgui_lang::{
-    style, AlignItems, FlexBasis, JustifyContent, Selector, SelectorPart, Style, StyleQuery,
-    StyleRule, StyleSheet, Tag,
+    style, AlignContent, AlignItems, AlignSelf, FlexBasis, FlexWrap, JustifyContent, Selector,
+    SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
 };
 
 #[test]
@@ -283,5 +283,131 @@ fn style_macro_parses_layout_constraints_and_flex_declarations() {
     assert_eq!(
         sheet.rules()[7].style.justify_content,
         Some(JustifyContent::SpaceEvenly)
+    );
+}
+
+#[test]
+fn multi_line_style_defaults_and_enums_are_public() {
+    let style = Style::default();
+    assert_eq!(style.flex_wrap, None);
+    assert_eq!(style.align_content, None);
+    assert_eq!(style.align_self, None);
+    assert_eq!(style.order, None);
+    assert_eq!(FlexWrap::Nowrap, FlexWrap::Nowrap);
+    assert_eq!(FlexWrap::Wrap, FlexWrap::Wrap);
+    assert_eq!(FlexWrap::WrapReverse, FlexWrap::WrapReverse);
+    assert_eq!(AlignContent::Stretch, AlignContent::Stretch);
+    assert_eq!(AlignContent::FlexStart, AlignContent::FlexStart);
+    assert_eq!(AlignContent::FlexEnd, AlignContent::FlexEnd);
+    assert_eq!(AlignContent::Center, AlignContent::Center);
+    assert_eq!(AlignContent::SpaceBetween, AlignContent::SpaceBetween);
+    assert_eq!(AlignContent::SpaceAround, AlignContent::SpaceAround);
+    assert_eq!(AlignContent::SpaceEvenly, AlignContent::SpaceEvenly);
+    assert_eq!(AlignSelf::Auto, AlignSelf::Auto);
+    assert_eq!(AlignSelf::Stretch, AlignSelf::Stretch);
+    assert_eq!(AlignSelf::FlexStart, AlignSelf::FlexStart);
+    assert_eq!(AlignSelf::FlexEnd, AlignSelf::FlexEnd);
+    assert_eq!(AlignSelf::Center, AlignSelf::Center);
+}
+
+#[test]
+fn apply_over_cascades_multi_line_fields_and_resets_are_explicit() {
+    let sheet = StyleSheet::new(vec![
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Class("base".into())]],
+            },
+            style: Style {
+                flex_wrap: Some(FlexWrap::Wrap),
+                align_content: Some(AlignContent::SpaceBetween),
+                align_self: Some(AlignSelf::FlexEnd),
+                order: Some(5),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Class("override".into())]],
+            },
+            style: Style {
+                align_self: Some(AlignSelf::Auto),
+                order: Some(0),
+                ..Style::default()
+            },
+        },
+    ]);
+    let resolved = sheet.resolve(&StyleQuery {
+        tag: Tag::Button,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    });
+    assert_eq!(resolved.flex_wrap, Some(FlexWrap::Wrap));
+    assert_eq!(resolved.align_content, Some(AlignContent::SpaceBetween));
+    assert_eq!(resolved.align_self, Some(AlignSelf::Auto));
+    assert_eq!(resolved.order, Some(0));
+}
+
+#[test]
+fn style_macro_parses_multi_line_flex_declarations() {
+    let sheet = style! { "
+        .nowrap { flex-wrap: nowrap; align-content: stretch; align-self: auto; order: -2147483648; }
+        .wrap { flex-wrap: wrap; align-content: space-between; align-self: stretch; order: +2147483647; }
+        .reverse { flex-wrap: wrap-reverse; align-content: space-evenly; align-self: center; order: 0; }
+        .override { flex-wrap: wrap; flex-wrap: nowrap; order: 3; order: -7; }
+    " };
+    let nowrap = &sheet.rules()[0].style;
+    assert_eq!(nowrap.flex_wrap, Some(FlexWrap::Nowrap));
+    assert_eq!(nowrap.align_content, Some(AlignContent::Stretch));
+    assert_eq!(nowrap.align_self, Some(AlignSelf::Auto));
+    assert_eq!(nowrap.order, Some(i32::MIN));
+    let wrap = &sheet.rules()[1].style;
+    assert_eq!(wrap.flex_wrap, Some(FlexWrap::Wrap));
+    assert_eq!(wrap.align_content, Some(AlignContent::SpaceBetween));
+    assert_eq!(wrap.align_self, Some(AlignSelf::Stretch));
+    assert_eq!(wrap.order, Some(i32::MAX));
+    let reverse = &sheet.rules()[2].style;
+    assert_eq!(reverse.flex_wrap, Some(FlexWrap::WrapReverse));
+    assert_eq!(reverse.align_content, Some(AlignContent::SpaceEvenly));
+    assert_eq!(reverse.align_self, Some(AlignSelf::Center));
+    assert_eq!(reverse.order, Some(0));
+    assert_eq!(sheet.rules()[3].style.flex_wrap, Some(FlexWrap::Nowrap));
+    assert_eq!(sheet.rules()[3].style.order, Some(-7));
+}
+
+#[test]
+fn style_macro_remains_static_for_all_align_content_and_align_self_values() {
+    let sheet = style! { "
+        .a { align-content: flex-start; align-self: flex-start; }
+        .b { align-content: flex-end; align-self: flex-end; }
+        .c { align-content: center; align-self: auto; }
+        .d { align-content: space-around; }
+        .e { align-content: space-evenly; }
+    " };
+    assert_eq!(
+        sheet.rules()[0].style.align_content,
+        Some(AlignContent::FlexStart)
+    );
+    assert_eq!(
+        sheet.rules()[0].style.align_self,
+        Some(AlignSelf::FlexStart)
+    );
+    assert_eq!(
+        sheet.rules()[1].style.align_content,
+        Some(AlignContent::FlexEnd)
+    );
+    assert_eq!(sheet.rules()[1].style.align_self, Some(AlignSelf::FlexEnd));
+    assert_eq!(
+        sheet.rules()[2].style.align_content,
+        Some(AlignContent::Center)
+    );
+    assert_eq!(sheet.rules()[2].style.align_self, Some(AlignSelf::Auto));
+    assert_eq!(
+        sheet.rules()[3].style.align_content,
+        Some(AlignContent::SpaceAround)
+    );
+    assert_eq!(
+        sheet.rules()[4].style.align_content,
+        Some(AlignContent::SpaceEvenly)
     );
 }

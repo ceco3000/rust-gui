@@ -20,6 +20,10 @@ struct StyleSpec {
     flex_basis: Option<FlexBasis>,
     justify_content: Option<JustifyContent>,
     align_items: Option<AlignItems>,
+    flex_wrap: Option<FlexWrap>,
+    align_content: Option<AlignContent>,
+    align_self: Option<AlignSelf>,
+    order: Option<i32>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -50,6 +54,33 @@ enum JustifyContent {
 
 #[derive(Clone, Copy)]
 enum AlignItems {
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
+}
+
+#[derive(Clone, Copy)]
+enum FlexWrap {
+    Nowrap,
+    Wrap,
+    WrapReverse,
+}
+
+#[derive(Clone, Copy)]
+enum AlignContent {
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Clone, Copy)]
+enum AlignSelf {
+    Auto,
     Stretch,
     FlexStart,
     FlexEnd,
@@ -286,6 +317,39 @@ impl<'a> CssParser<'a> {
                     _ => return Err(self.error(format!("不支持的 align-items 值 '{value}'"))),
                 });
             }
+            "flex-wrap" => {
+                style.flex_wrap = Some(match value {
+                    "nowrap" => FlexWrap::Nowrap,
+                    "wrap" => FlexWrap::Wrap,
+                    "wrap-reverse" => FlexWrap::WrapReverse,
+                    _ => return Err(self.error(format!("不支持的 flex-wrap 值 '{value}'"))),
+                });
+            }
+            "align-content" => {
+                style.align_content = Some(match value {
+                    "stretch" => AlignContent::Stretch,
+                    "flex-start" => AlignContent::FlexStart,
+                    "flex-end" => AlignContent::FlexEnd,
+                    "center" => AlignContent::Center,
+                    "space-between" => AlignContent::SpaceBetween,
+                    "space-around" => AlignContent::SpaceAround,
+                    "space-evenly" => AlignContent::SpaceEvenly,
+                    _ => {
+                        return Err(self.error(format!("不支持的 align-content 值 '{value}'")));
+                    }
+                });
+            }
+            "align-self" => {
+                style.align_self = Some(match value {
+                    "auto" => AlignSelf::Auto,
+                    "stretch" => AlignSelf::Stretch,
+                    "flex-start" => AlignSelf::FlexStart,
+                    "flex-end" => AlignSelf::FlexEnd,
+                    "center" => AlignSelf::Center,
+                    _ => return Err(self.error(format!("不支持的 align-self 值 '{value}'"))),
+                });
+            }
+            "order" => style.order = Some(self.parse_order(value)?),
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_length(value)?),
@@ -336,6 +400,23 @@ impl<'a> CssParser<'a> {
             return Err(self.error(format!("非法权重 '{value}'")));
         }
         Ok(parsed)
+    }
+
+    fn parse_order(&self, value: &str) -> syn::Result<i32> {
+        let mut characters = value.chars();
+        let first = characters.next();
+        let has_valid_sign = matches!(first, Some('+' | '-'));
+        let digit_part = if has_valid_sign { &value[1..] } else { value };
+        let valid_digits = !digit_part.is_empty()
+            && digit_part
+                .chars()
+                .all(|character| character.is_ascii_digit());
+        if !valid_digits {
+            return Err(self.error(format!("非法 order '{value}'")));
+        }
+        value
+            .parse::<i32>()
+            .map_err(|_| self.error(format!("非法 order '{value}'")))
     }
 
     fn parse_color(&self, value: &str) -> syn::Result<(u8, u8, u8, u8)> {
@@ -472,6 +553,33 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         AlignItems::FlexEnd => quote! { rgui_lang::AlignItems::FlexEnd },
         AlignItems::Center => quote! { rgui_lang::AlignItems::Center },
     }));
+    let flex_wrap = expand_optional(style.flex_wrap.map(|flex_wrap| match flex_wrap {
+        FlexWrap::Nowrap => quote! { rgui_lang::FlexWrap::Nowrap },
+        FlexWrap::Wrap => quote! { rgui_lang::FlexWrap::Wrap },
+        FlexWrap::WrapReverse => quote! { rgui_lang::FlexWrap::WrapReverse },
+    }));
+    let align_content = expand_optional(style.align_content.map(
+        |align_content| match align_content {
+            AlignContent::Stretch => quote! { rgui_lang::AlignContent::Stretch },
+            AlignContent::FlexStart => quote! { rgui_lang::AlignContent::FlexStart },
+            AlignContent::FlexEnd => quote! { rgui_lang::AlignContent::FlexEnd },
+            AlignContent::Center => quote! { rgui_lang::AlignContent::Center },
+            AlignContent::SpaceBetween => quote! { rgui_lang::AlignContent::SpaceBetween },
+            AlignContent::SpaceAround => quote! { rgui_lang::AlignContent::SpaceAround },
+            AlignContent::SpaceEvenly => quote! { rgui_lang::AlignContent::SpaceEvenly },
+        },
+    ));
+    let align_self = expand_optional(style.align_self.map(|align_self| match align_self {
+        AlignSelf::Auto => quote! { rgui_lang::AlignSelf::Auto },
+        AlignSelf::Stretch => quote! { rgui_lang::AlignSelf::Stretch },
+        AlignSelf::FlexStart => quote! { rgui_lang::AlignSelf::FlexStart },
+        AlignSelf::FlexEnd => quote! { rgui_lang::AlignSelf::FlexEnd },
+        AlignSelf::Center => quote! { rgui_lang::AlignSelf::Center },
+    }));
+    let order = expand_optional(style.order.map(|order| {
+        let literal = Literal::i32_suffixed(order);
+        quote! { #literal }
+    }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
     let border_width = expand_optional(style.border_width.map(expand_float));
@@ -494,6 +602,10 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             flex_basis: #flex_basis,
             justify_content: #justify_content,
             align_items: #align_items,
+            flex_wrap: #flex_wrap,
+            align_content: #align_content,
+            align_self: #align_self,
+            order: #order,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,

@@ -1,0 +1,5 @@
+error: 不支持的 align-content 值 'baseline'
+ --> tests/ui/fail/style_invalid_align_content.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { align-content: baseline; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

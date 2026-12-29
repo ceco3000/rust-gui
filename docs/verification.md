@@ -500,3 +500,67 @@ cargo metadata --no-deps --format-version 1
 - 本轮 `design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；因此 UI 证据使用真实 CPU/GPU 离屏渲染器生成桌面与移动目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
 - 本轮仅完成像素约束与单行 flex 子集，不代表完整 GUI 布局系统；百分比、`em`/`rem`/`calc()`、换行与多行 flex、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序、增量布局、文本与图片固有尺寸、DPI、输入/焦点/IME 与无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮已完成归档（`openspec/changes/archive/2026-12-29-layout-constraints-flex-foundation/`，同步主规格 `openspec/specs/layout-constraints-flex/`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
+## 15. 多行 Flex 布局基础
+
+> 第 1–14 节为历史迭代记录；本轮结论以第 15 节为准。
+
+### 15.1 验证命令与实际结果
+
+以下命令在实现、测试与文档写入后执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+openspec validate layout-flex-wrap-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+- `cargo fmt --all` 与 `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `52` 个 test-result 分组，`173 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed`（依赖策略 `6`、渲染一致性 `1`、运行期依赖 `2`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU/GPU 垂直切片产物均生成。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，生成桌面、移动与新增多行换行场景的 CPU/GPU PNG，并校验每对 CPU/GPU 帧像素一致。
+- `openspec validate layout-flex-wrap-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-flex-wrap-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package、`11` 个 workspace member；`Cargo.toml`/`Cargo.lock` 无改动，未新增第三方依赖。
+- 归档后补充校验：`openspec validate layout-flex-wrap --type spec --strict --no-interactive` 输出 `Specification 'layout-flex-wrap' is valid`；`openspec validate --archived --strict --no-interactive` 输出 `6 passed, 0 failed (6 items)`；`openspec validate --specs --strict --no-interactive` 输出 `9 passed, 0 failed (9 items)`，退出码均为 `0`。
+
+### 15.2 CPU/GPU 垂直切片与布局视口渲染证据
+
+`rgui-vertical-slice --backend both` 与 `--example layout_viewports` 重新生成的全部产物；每对 CPU/GPU 尺寸、字节数与 SHA-256 一致：
+
+- `artifacts/renders/vertical-slice-cpu.png`、`vertical-slice-gpu.png`：`320 x 200`、`4902` 字节，SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`；与上一迭代基线一致。
+- `artifacts/renders/layout-desktop-cpu.png`、`layout-desktop-gpu.png`：`320 x 200`、`7873` 字节，SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`；与上一迭代基线一致。
+- `artifacts/renders/layout-mobile-cpu.png`、`layout-mobile-gpu.png`：`720 x 1280`、`78621` 字节，SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`；与上一迭代基线一致。
+- `artifacts/renders/layout-wrap-desktop-cpu.png`、`layout-wrap-desktop-gpu.png`：`320 x 200`、`6795` 字节，SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`；本轮新增多行换行场景。
+- `artifacts/renders/layout-wrap-mobile-cpu.png`、`layout-wrap-mobile-gpu.png`：`720 x 1280`、`37456` 字节，SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`；本轮新增多行换行场景。
+
+### 15.3 新增测试与编译期诊断覆盖
+
+- `rgui-lang/tests/layout_flex_wrap.rs` 共 `17` 项：覆盖混合正/零/负 `order` 稳定重定位且不改变树顺序与层叠、精确贴合不换行与超出 `1px` 换行、零宽容器中超宽单项独占一行、每行独立 grow/shrink 与 `justify-content`、每行 `space-between` 叠加基础 `gap`、负/非正自由空间逐行回退、`align-content` 七种模式、非正交叉自由空间与单行退化、`nowrap` 忽略显式 `align-content`、`align-self: auto` 回退与行级 `stretch`、`align-self` 全部取值与 `max` 钳制保持行起点、`wrap-reverse` 在 Row/Column 下的物理映射、`wrap-reverse` 行内对齐方向反转、多行 `display_list`/`hit_test` 共享 `border_box`、`intrinsic_size` 保持单行 wrap-unaware 公式（`200 x 40` 含总 `gap`）、极端 `order`/巨大 `gap`/零尺寸/非有限与负长度输入保持有限。
+- `rgui-lang/tests/style_macro.rs` 共 `11` 项，其中本轮新增 `4` 项覆盖公开枚举与缺省值、`apply_over` 对 `Some(0)` 与 `AlignSelf::Auto` 的显式覆盖、`style!` 解析全部新增声明，以及全部 `align-content`/`align-self` 取值保持静态展开。
+- `rgui-lang/tests/hit_testing.rs` 共 `5` 项，本轮新增 `hit_test_does_not_add_parent_clipping_for_multi_line_children`，确认多行子项不被父容器额外裁剪。
+- `trybuild` 编译期诊断：合法通过样例 `3` 组（`view_valid.rs`、`style_valid.rs`、`script_valid.rs`）全部通过；失败样例共 `30` 组，本轮新增 `8` 组：`style_invalid_align_content`、`style_invalid_align_self`、`style_invalid_flex_wrap`、`style_invalid_order_decimal`、`style_invalid_order_empty`、`style_invalid_order_extra_token`、`style_invalid_order_overflow`、`style_invalid_order_unit`，覆盖未知关键字、小数、单位、空值、额外 token 与 `i32` 溢出。
+
+### 15.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-flex-wrap-foundation` 通过严格校验，并已归档至 `openspec/changes/archive/2026-12-29-layout-flex-wrap-foundation/`，主规格同步至 `openspec/specs/layout-flex-wrap/spec.md`（新增 `17` 条需求，`0` 修改/移除/重命名）；尚未提交、尚未推送。
+- `openspec/changes/archive/2026-12-29-layout-flex-wrap-foundation/tasks.md` 全部 `26` 项已勾选；Superpowers 计划 `docs/superpowers/plans/2026-12-29-layout-flex-wrap-foundation.md` 全部步骤已勾选，执行状态为“已完成并归档。”
+- 已批准规格（已归档）`openspec/changes/archive/2026-12-29-layout-flex-wrap-foundation/specs/layout-flex-wrap/spec.md` 的“多行下 stretch 使用所在行高度而非容器高度”场景把子项 `A` 的偏移写成 `10px`，正确值为 `0px`（第一行最终行高 `30px`、`A` 高 `30px`、`margin` 为 `0`、`align-self: flex-end`，故 `30 - 30 = 0`）。实现、测试与 `docs/layout-geometry.md` 4.9 按 `0px` 执行；未修改已批准规格文本，保留审批时摘要一致性。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮新增生产源码无 `unsafe`、无 `unwrap`/`expect`、无运行期 HTML/CSS/JS 解析器、脚本引擎、JIT 或 tracing GC；未新增第三方依赖。`rgui-runtime` 正常直接依赖仍恰好为 `rgui-graphics-core` 与 `rgui-lang`，工作区内部依赖图无环。
+- 第 1–14 节是历史迭代记录，其中提及的归档状态、提交边界与测试数量属于相应历史时点；本轮交付判断以第 15 节与当前交付状态为准。
+
+### 15.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响命令退出码。
+- 本轮 `design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；UI 证据使用真实 CPU/GPU 离屏渲染器生成桌面 `320 x 200` 与移动 `720 x 1280` 目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
+- 本轮仅完成多行像素 flex 子集，不代表完整 GUI 布局系统；百分比、`em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、`box-sizing`、独立 `row-gap`/`column-gap`、wrap-aware 固有尺寸、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本/图片固有尺寸、增量布局、稳定节点身份、输入路由、焦点与 IME 以及无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮已完成归档（`openspec/changes/archive/2026-12-29-layout-flex-wrap-foundation/`，同步主规格 `openspec/specs/layout-flex-wrap/spec.md`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。

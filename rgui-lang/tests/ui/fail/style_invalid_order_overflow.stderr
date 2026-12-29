@@ -1,0 +1,11 @@
+error: 非法 order '2147483648'
+ --> tests/ui/fail/style_invalid_order_overflow.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { order: 2147483648; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 order '-2147483649'
+ --> tests/ui/fail/style_invalid_order_overflow.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".y { order: -2147483649; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

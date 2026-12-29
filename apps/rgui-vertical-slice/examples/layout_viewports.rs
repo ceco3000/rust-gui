@@ -4,7 +4,7 @@ use std::path::Path;
 use rgui_graphics_core::{Color, DisplayList, RenderBackend, RenderTarget};
 use rgui_graphics_cpu::CpuRenderer;
 use rgui_graphics_gpu::GpuRenderer;
-use rgui_lang::{build_display_list, style, view, StyleSheet, ViewNode};
+use rgui_lang::{build_display_list, compute_layout, style, view, StyleSheet, ViewNode};
 use rgui_vertical_slice::artifacts::write_png;
 
 const DESKTOP: RenderTarget = RenderTarget::new(320, 200);
@@ -120,19 +120,128 @@ fn display_list(target: RenderTarget) -> DisplayList {
     list
 }
 
+fn wrap_styles() -> StyleSheet {
+    style! { "
+        .wrap-stage {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px;
+            background-color: #0f172a;
+        }
+        .wrap-header {
+            height: 22px;
+            margin: 2px;
+            background-color: #2563eb;
+            border-radius: 4px;
+        }
+        .tag-flow {
+            display: flex;
+            flex-direction: row;
+            flex-grow: 1;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 8px;
+            align-content: space-between;
+            align-items: flex-start;
+            background-color: #111827;
+            border-radius: 6px;
+        }
+        .tag {
+            height: 28px;
+            flex-shrink: 1;
+            border-radius: 6px;
+        }
+        .tag-a {
+            width: 110px;
+            order: 2;
+            background-color: #38bdf8;
+        }
+        .tag-b {
+            width: 125px;
+            height: 36px;
+            order: 0;
+            background-color: #34d399;
+        }
+        .tag-c {
+            width: 130px;
+            order: 1;
+            background-color: #f59e0b;
+        }
+        .tag-d {
+            width: 140px;
+            height: 24px;
+            order: 0;
+            align-self: center;
+            background-color: #7c3aed;
+        }
+        .tag-e {
+            width: 150px;
+            order: -1;
+            align-self: stretch;
+            background-color: #f472b6;
+        }
+        .tag-f {
+            width: 95px;
+            height: 24px;
+            order: 1;
+            align-self: flex-end;
+            background-color: #fb7185;
+        }
+    " }
+}
+
+fn wrap_view() -> ViewNode<()> {
+    view! {
+        <Column class="wrap-stage">
+            <Label class="wrap-header" label="Flex wrap" />
+            <Row class="tag-flow">
+                <Panel id="wrap-tag-a" class="tag tag-a" />
+                <Panel id="wrap-tag-b" class="tag tag-b" />
+                <Panel id="wrap-tag-c" class="tag tag-c" />
+                <Panel id="wrap-tag-d" class="tag tag-d" />
+                <Panel id="wrap-tag-e" class="tag tag-e" />
+                <Panel id="wrap-tag-f" class="tag tag-f" />
+            </Row>
+        </Column>
+    }
+}
+
+fn wrap_display_list(target: RenderTarget) -> DisplayList {
+    let mut list = build_display_list(&wrap_view(), &wrap_styles(), target);
+    list.set_clear(Color::rgb(15, 23, 42));
+    list
+}
+
+fn wrap_scene_wraps_to_later_line(target: RenderTarget) -> bool {
+    let tree = compute_layout(&wrap_view(), &wrap_styles(), target);
+    let first = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("wrap-tag-e"));
+    let last = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("wrap-tag-a"));
+    match (first, last) {
+        (Some(first), Some(last)) => last.border_box.y > first.border_box.y + 1e-3,
+        _ => false,
+    }
+}
+
 fn render_viewport(
+    prefix: &str,
     label: &str,
-    target: RenderTarget,
+    list: &DisplayList,
     cpu: &mut CpuRenderer,
     gpu: &mut GpuRenderer,
 ) -> Result<(), Box<dyn Error>> {
-    let list = display_list(target);
-    let cpu_frame = cpu.render(&list)?;
-    let cpu_path = format!("artifacts/renders/layout-{label}-cpu.png");
+    let cpu_frame = cpu.render(list)?;
+    let cpu_path = format!("artifacts/renders/{prefix}-{label}-cpu.png");
     write_png(Path::new(&cpu_path), &cpu_frame)?;
 
-    let gpu_frame = gpu.render(&list)?;
-    let gpu_path = format!("artifacts/renders/layout-{label}-gpu.png");
+    let gpu_frame = gpu.render(list)?;
+    let gpu_path = format!("artifacts/renders/{prefix}-{label}-gpu.png");
     write_png(Path::new(&gpu_path), &gpu_frame)?;
 
     if cpu_frame.rgba8 != gpu_frame.rgba8 {
@@ -144,7 +253,21 @@ fn render_viewport(
 fn main() -> Result<(), Box<dyn Error>> {
     let mut cpu = CpuRenderer::new();
     let mut gpu = GpuRenderer::new()?;
-    render_viewport("desktop", DESKTOP, &mut cpu, &mut gpu)?;
-    render_viewport("mobile", MOBILE, &mut cpu, &mut gpu)?;
+    let desktop_list = display_list(DESKTOP);
+    render_viewport("layout", "desktop", &desktop_list, &mut cpu, &mut gpu)?;
+    let mobile_list = display_list(MOBILE);
+    render_viewport("layout", "mobile", &mobile_list, &mut cpu, &mut gpu)?;
+
+    let wrap_desktop = wrap_display_list(DESKTOP);
+    if !wrap_scene_wraps_to_later_line(DESKTOP) {
+        return Err("desktop wrap scene did not wrap an item onto a later line".into());
+    }
+    render_viewport("layout-wrap", "desktop", &wrap_desktop, &mut cpu, &mut gpu)?;
+
+    let wrap_mobile = wrap_display_list(MOBILE);
+    if !wrap_scene_wraps_to_later_line(MOBILE) {
+        return Err("mobile wrap scene did not wrap an item onto a later line".into());
+    }
+    render_viewport("layout-wrap", "mobile", &wrap_mobile, &mut cpu, &mut gpu)?;
     Ok(())
 }

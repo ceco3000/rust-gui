@@ -1,0 +1,5 @@
+error: 非法 order '1.5'
+ --> tests/ui/fail/style_invalid_order_decimal.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { order: 1.5; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^

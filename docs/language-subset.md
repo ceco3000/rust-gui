@@ -73,6 +73,10 @@
 | `flex-basis` | `auto` 或非负像素长度 | 主轴基准尺寸 |
 | `justify-content` | `flex-start`、`flex-end`、`center`、`space-between`、`space-around`、`space-evenly` | 主轴分布 |
 | `align-items` | `stretch`、`flex-start`、`flex-end`、`center` | 交叉轴对齐 |
+| `flex-wrap` | `nowrap`、`wrap`、`wrap-reverse` | 单行、换行或反向换行 |
+| `align-content` | `stretch`、`flex-start`、`flex-end`、`center`、`space-between`、`space-around`、`space-evenly` | 仅 `wrap`/`wrap-reverse` 生效的行盒交叉轴分布与拉伸 |
+| `align-self` | `auto`、`stretch`、`flex-start`、`flex-end`、`center` | 子项交叉轴对齐；`auto` 回退父级 `align-items` |
+| `order` | 可选 `+`/`-` 加 ASCII 十进制整数，解析为 `i32` | 视觉定位顺序；不重排布局树 |
 | `border-width` | 非负数字或带 `px` 的非负数字 | 边框宽度 |
 | `border-radius` | 非负数字或带 `px` 的非负数字 | 圆角半径 |
 | `background-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 背景色 |
@@ -81,6 +85,8 @@
 - 长度的数字部分必须只含 ASCII 数字和至多一个小数点、至少含一个数字，且解析后为有限非负数；`px` 可省略。不接受负值、`em`/`rem`/`%` 等其他单位或 `calc()`。
 - `flex-grow`/`flex-shrink` 的值必须是非负有限无单位数字，禁止附带 `px`、`%` 等单位；`flex-basis` 额外只接受关键字 `auto` 与像素长度，拒绝百分比、函数与其他关键字。
 - `justify-content` 与 `align-items` 只接受表中列出的静态关键字；未知关键字、非法枚举值在编译期报错。
+- `flex-wrap`、`align-content` 与 `align-self` 只接受表中列出的静态关键字，未知关键字在编译期报错。
+- `order` 只接受可选 `+` 或 `-` 前缀加至少一位 ASCII 十进制数字，整数值必须落在 `i32` 范围；小数、单位、空值、额外 token、非法符号组合与超出 `i32` 的正负整数均在编译期报错，展开为 `Option<i32>` 字面量，不生成运行期解析路径。
 - 同一规则内重复声明同一属性时，以最后一条声明为准，展开为单个字段值。
 - `transparent` 展开为 `Color::rgba(0, 0, 0, 0)`；十六进制颜色必须为 6 位或 8 位十六进制数字。
 - 未知属性、未知值、非法颜色、非法长度、负数、百分比、未知单位、`calc()` 等函数、缺少值、额外 token 都会在编译期报错，不生成任何运行期解析路径。
@@ -88,7 +94,7 @@
 ### 3.3 生成语义与级联
 
 - 生成 `rgui_lang::StyleSheet::new(vec![StyleRule { selector, style }])`，规则保持书写顺序。
-- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；`FlexBasis::Auto` 可以覆盖先前的像素基值。
+- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；`FlexBasis::Auto`、显式 `order: Some(0)` 与 `align_self: Some(AlignSelf::Auto)` 都可以覆盖先前的具体值，未声明字段保留前值。
 - `StyleSheet::merge` 按传入顺序拼接规则，用于复合组件组合多个组件的样式表。
 
 新增属性的缺省语义如下：
@@ -103,9 +109,14 @@
 | `flex-basis` | `auto` |
 | `justify-content` | `flex-start` |
 | `align-items` | `stretch` |
+| `flex-wrap` | `nowrap` |
+| `align-content` | `stretch`（仅在 `wrap`/`wrap-reverse` 下生效；`nowrap` 忽略） |
+| `align-self` | `auto`（回退父级 `align-items`） |
+| `order` | `0` |
 
-- `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列单行 flex 布局与矩形绘制命令。
-- 当前只实现单行像素 flex 子集：统一 `margin`、`padding`、`gap`、像素宽高与 `min/max` 约束、像素 `flex-basis`、`flex-grow`/`flex-shrink` 分配、六种 `justify-content` 与四种 `align-items`；不代表完整 CSS flex，不支持百分比、`em`/`rem`/`calc()`、换行/多行、`order`、`align-self`、绝对定位或网格。
+- `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列 flex 布局与矩形绘制命令。
+- 当前实现多行像素 flex 子集：统一 `margin`、`padding`、`gap`、像素宽高与 `min/max` 约束、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self` 与稳定视觉排序 `order`。统一 `gap` 同时作为主轴项间距与行间距，不提供独立 `row-gap`/`column-gap`；固有尺寸仍采用既有单行公式，不感知换行。
+- 本轮仍不代表完整 CSS flex，不支持百分比、`em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、`box-sizing`、绝对/固定/粘性定位或网格布局。
 
 ## 4. `script!` 静态行为宏
 

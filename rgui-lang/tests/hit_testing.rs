@@ -1,6 +1,7 @@
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
+    compute_layout, style, view, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag,
+    ViewNode,
 };
 
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
@@ -145,4 +146,34 @@ fn hit_test_rejects_non_finite_points() {
     assert_eq!(tree.hit_test(Point::new(f32::NAN, 1.0)), None);
     assert_eq!(tree.hit_test(Point::new(1.0, f32::INFINITY)), None);
     assert_eq!(tree.hit_test(Point::new(f32::NEG_INFINITY, 1.0)), None);
+}
+
+#[test]
+fn hit_test_does_not_add_parent_clipping_for_multi_line_children() {
+    let sheet = style! { "
+        .root { width: 100px; height: 100px; gap: 10px; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; }
+        .wide { width: 150px; height: 20px; }
+        .small { width: 40px; height: 20px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Panel id="wide" class="wide" />
+            <Panel id="small" class="small" />
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(180, 100));
+    let wide = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("wide"))
+        .unwrap();
+    let small = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("small"))
+        .unwrap();
+    assert_eq!(wide.border_box, Rect::new(0.0, 0.0, 150.0, 20.0));
+    assert_eq!(small.border_box, Rect::new(0.0, 30.0, 40.0, 20.0));
+    assert_eq!(tree.hit_test(Point::new(120.0, 10.0)), Some(wide.id));
+    assert_eq!(tree.hit_test(Point::new(10.0, 35.0)), Some(small.id));
 }

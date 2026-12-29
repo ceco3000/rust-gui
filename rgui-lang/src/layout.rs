@@ -1,8 +1,8 @@
 use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 
 use crate::{
-    AlignItems, AncestorQuery, FlexBasis, FlexDirection, JustifyContent, Style, StyleQuery,
-    StyleSheet, Tag, ViewNode,
+    AlignContent, AlignItems, AlignSelf, AncestorQuery, FlexBasis, FlexDirection, FlexWrap,
+    JustifyContent, Style, StyleQuery, StyleSheet, Tag, ViewNode,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -138,6 +138,10 @@ struct NormalizedStyle {
     justify_content: JustifyContent,
     align_items: AlignItems,
     flex_direction: Option<FlexDirection>,
+    flex_wrap: FlexWrap,
+    align_content: AlignContent,
+    align_self: AlignSelf,
+    order: i32,
 }
 
 impl NormalizedStyle {
@@ -162,6 +166,10 @@ impl NormalizedStyle {
             justify_content: style.justify_content.unwrap_or(JustifyContent::FlexStart),
             align_items: style.align_items.unwrap_or(AlignItems::Stretch),
             flex_direction: style.flex_direction,
+            flex_wrap: style.flex_wrap.unwrap_or(FlexWrap::Nowrap),
+            align_content: style.align_content.unwrap_or(AlignContent::Stretch),
+            align_self: style.align_self.unwrap_or(AlignSelf::Auto),
+            order: style.order.unwrap_or(0),
         }
     }
 
@@ -387,6 +395,83 @@ fn justify_offsets(justify: JustifyContent, free: f64, count: usize) -> (f64, f6
             JustifyContent::FlexStart | JustifyContent::SpaceBetween => (0.0, 0.0),
             JustifyContent::FlexEnd => (free, 0.0),
             JustifyContent::Center | JustifyContent::SpaceAround | JustifyContent::SpaceEvenly => {
+                (free * 0.5, 0.0)
+            }
+        }
+    }
+}
+
+fn build_flex_lines(
+    positioning_order: &[usize],
+    outer_main: &[f64],
+    container_main: f64,
+    gap: f64,
+    flex_wrap: FlexWrap,
+) -> Vec<Vec<usize>> {
+    let mut lines = Vec::new();
+    if positioning_order.is_empty() {
+        return lines;
+    }
+    if flex_wrap == FlexWrap::Nowrap {
+        lines.push(positioning_order.to_vec());
+        return lines;
+    }
+
+    let mut current_line = Vec::new();
+    let mut used = 0.0_f64;
+    for &index in positioning_order {
+        let outer = outer_main.get(index).copied().unwrap_or(0.0);
+        if current_line.is_empty() {
+            current_line.push(index);
+            used = outer;
+            continue;
+        }
+        let next_used = used + gap + outer;
+        if next_used <= container_main {
+            current_line.push(index);
+            used = next_used;
+        } else {
+            lines.push(std::mem::take(&mut current_line));
+            current_line.push(index);
+            used = outer;
+        }
+    }
+    if !current_line.is_empty() {
+        lines.push(current_line);
+    }
+    lines
+}
+
+fn align_content_offsets(align_content: AlignContent, free: f64, count: usize) -> (f64, f64) {
+    if count == 0 {
+        return (0.0, 0.0);
+    }
+    let n = count as f64;
+    if free > 0.0 {
+        match align_content {
+            AlignContent::Stretch | AlignContent::FlexStart => (0.0, 0.0),
+            AlignContent::FlexEnd => (free, 0.0),
+            AlignContent::Center => (free * 0.5, 0.0),
+            AlignContent::SpaceBetween => {
+                if count == 1 {
+                    (0.0, 0.0)
+                } else {
+                    (0.0, free / (n - 1.0))
+                }
+            }
+            AlignContent::SpaceAround => (free / (2.0 * n), free / n),
+            AlignContent::SpaceEvenly => {
+                let extra = free / (n + 1.0);
+                (extra, extra)
+            }
+        }
+    } else {
+        match align_content {
+            AlignContent::Stretch | AlignContent::FlexStart | AlignContent::SpaceBetween => {
+                (0.0, 0.0)
+            }
+            AlignContent::FlexEnd => (free, 0.0),
+            AlignContent::Center | AlignContent::SpaceAround | AlignContent::SpaceEvenly => {
                 (free * 0.5, 0.0)
             }
         }
@@ -649,6 +734,9 @@ impl LayoutBuilder<'_> {
         let child_count = node.children.len();
         let mut resolved_children = Vec::with_capacity(child_count);
         let mut flex_items = Vec::with_capacity(child_count);
+        let mut outer_main = Vec::with_capacity(child_count);
+        let mut hypothetical_cross = Vec::with_capacity(child_count);
+        let mut outer_cross = Vec::with_capacity(child_count);
         for child in &node.children {
             let child_style = resolve_style(child, self.sheet, &child_ancestors);
             let child_norm = NormalizedStyle::from_style(&child_style);
@@ -676,26 +764,12 @@ impl LayoutBuilder<'_> {
                 min_main: child_norm.min(main_axis),
                 max_main: child_norm.max(main_axis),
             });
-            resolved_children.push((child, child_style, child_norm));
-        }
-
-        let solution = resolve_flex_main(&flex_items, content_main_size, gap);
-        let (start_offset, extra_between) =
-            justify_offsets(norm.justify_content, solution.free, child_count);
-        let mut cursor_main = content_main_start + start_offset;
-        let mut child_layouts = Vec::with_capacity(child_count);
-        for (index, ((child, child_style, child_norm), &main_border)) in resolved_children
-            .into_iter()
-            .zip(&solution.sizes)
-            .enumerate()
-        {
+            let margin = f64::from(child_norm.margin);
+            outer_main.push(f64::from(clamped_extent(
+                f64::from(main_border) + 2.0 * margin,
+            )));
             let cross_border = match child_norm.size(cross_axis) {
                 Some(value) => child_norm.clamp(cross_axis, value),
-                None if norm.align_items == AlignItems::Stretch => {
-                    let available =
-                        clamped_extent(content_cross_size - 2.0 * f64::from(child_norm.margin));
-                    child_norm.clamp(cross_axis, available)
-                }
                 None => child_norm.clamp(
                     cross_axis,
                     intrinsic_size(
@@ -707,35 +781,143 @@ impl LayoutBuilder<'_> {
                     ),
                 ),
             };
-            let margin = f64::from(child_norm.margin);
-            let outer_cross = f64::from(clamped_extent(f64::from(cross_border) + 2.0 * margin));
-            let outer_cross_start = match norm.align_items {
-                AlignItems::Stretch | AlignItems::FlexStart => content_cross_start,
-                AlignItems::FlexEnd => content_cross_start + content_cross_size - outer_cross,
-                AlignItems::Center => {
-                    content_cross_start + (content_cross_size - outer_cross) / 2.0
+            hypothetical_cross.push(cross_border);
+            outer_cross.push(f64::from(clamped_extent(
+                f64::from(cross_border) + 2.0 * margin,
+            )));
+            resolved_children.push((child, child_style, child_norm));
+        }
+
+        let mut positioning_order: Vec<usize> = (0..child_count).collect();
+        positioning_order.sort_by_key(|&index| (resolved_children[index].2.order, index));
+        let lines = build_flex_lines(
+            &positioning_order,
+            &outer_main,
+            content_main_size,
+            gap,
+            norm.flex_wrap,
+        );
+        let initial_line_cross: Vec<f64> = lines
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|&index| outer_cross[index])
+                    .fold(0.0_f64, f64::max)
+            })
+            .collect();
+        let (final_line_cross, cross_start_offset, cross_extra_between) = match norm.flex_wrap {
+            FlexWrap::Nowrap => {
+                let mut sizes = vec![0.0_f64; lines.len()];
+                if let Some(first) = sizes.first_mut() {
+                    *first = content_cross_size;
+                }
+                (sizes, 0.0, 0.0)
+            }
+            FlexWrap::Wrap | FlexWrap::WrapReverse => {
+                let line_count = lines.len();
+                let used_cross: f64 = initial_line_cross.iter().sum();
+                let cross_gap_total = if line_count > 1 {
+                    gap * (line_count - 1) as f64
+                } else {
+                    0.0
+                };
+                let free_cross = content_cross_size - used_cross - cross_gap_total;
+                let (start_offset, extra_between) =
+                    align_content_offsets(norm.align_content, free_cross, line_count);
+                let final_cross = if norm.align_content == AlignContent::Stretch
+                    && free_cross > 0.0
+                    && line_count > 0
+                {
+                    let extra = free_cross / line_count as f64;
+                    initial_line_cross
+                        .iter()
+                        .map(|size| *size + extra)
+                        .collect()
+                } else {
+                    initial_line_cross
+                };
+                (final_cross, start_offset, extra_between)
+            }
+        };
+
+        let mut child_layouts = Vec::with_capacity(child_count);
+        let mut flow_start = cross_start_offset;
+        for (line_index, line) in lines.iter().enumerate() {
+            let line_items: Vec<FlexItem> = line
+                .iter()
+                .map(|&source_index| flex_items[source_index])
+                .collect();
+            let solution = resolve_flex_main(&line_items, content_main_size, gap);
+            let (start_offset, extra_between) =
+                justify_offsets(norm.justify_content, solution.free, line.len());
+            let final_cross = final_line_cross[line_index];
+            let line_start = match norm.flex_wrap {
+                FlexWrap::Nowrap | FlexWrap::Wrap => content_cross_start + flow_start,
+                FlexWrap::WrapReverse => {
+                    content_cross_start + content_cross_size - flow_start - final_cross
                 }
             };
-            let border_main = clamped_coordinate(cursor_main + margin);
-            let border_cross = clamped_coordinate(outer_cross_start + margin);
-            let child_rect = match direction {
-                FlexDirection::Row => {
-                    Rect::new(border_main, border_cross, main_border, cross_border)
+            let mut cursor_main = content_main_start + start_offset;
+            for (line_position, &source_index) in line.iter().enumerate() {
+                let main_border = solution.sizes[line_position];
+                let child_norm = resolved_children[source_index].2;
+                let effective_align = match child_norm.align_self {
+                    AlignSelf::Auto => norm.align_items,
+                    AlignSelf::Stretch => AlignItems::Stretch,
+                    AlignSelf::FlexStart => AlignItems::FlexStart,
+                    AlignSelf::FlexEnd => AlignItems::FlexEnd,
+                    AlignSelf::Center => AlignItems::Center,
+                };
+                let margin = f64::from(child_norm.margin);
+                let cross_border = match child_norm.size(cross_axis) {
+                    Some(value) => child_norm.clamp(cross_axis, value),
+                    None if effective_align == AlignItems::Stretch => clamp_axis_f64(
+                        (final_cross - 2.0 * margin).max(0.0),
+                        child_norm.min(cross_axis),
+                        child_norm.max(cross_axis),
+                    ) as f32,
+                    None => hypothetical_cross[source_index],
+                };
+                let outer_cross_actual =
+                    f64::from(clamped_extent(f64::from(cross_border) + 2.0 * margin));
+                let in_line_offset = match effective_align {
+                    AlignItems::Stretch | AlignItems::FlexStart => 0.0,
+                    AlignItems::FlexEnd => final_cross - outer_cross_actual,
+                    AlignItems::Center => (final_cross - outer_cross_actual) * 0.5,
+                };
+                let outer_cross_start = match norm.flex_wrap {
+                    FlexWrap::Nowrap | FlexWrap::Wrap => line_start + in_line_offset,
+                    FlexWrap::WrapReverse => {
+                        line_start + final_cross - in_line_offset - outer_cross_actual
+                    }
+                };
+                let border_main = clamped_coordinate(cursor_main + margin);
+                let border_cross = clamped_coordinate(outer_cross_start + margin);
+                let child_rect = match direction {
+                    FlexDirection::Row => {
+                        Rect::new(border_main, border_cross, main_border, cross_border)
+                    }
+                    FlexDirection::Column => {
+                        Rect::new(border_cross, border_main, cross_border, main_border)
+                    }
+                };
+                child_layouts.push((source_index, child_rect));
+                cursor_main =
+                    clamped_coordinate(cursor_main + f64::from(main_border) + 2.0 * margin) as f64;
+                if line_position + 1 < line.len() {
+                    cursor_main = clamped_coordinate(cursor_main + gap + extra_between) as f64;
                 }
-                FlexDirection::Column => {
-                    Rect::new(border_cross, border_main, cross_border, main_border)
-                }
-            };
-            child_layouts.push((child, child_style, child_rect));
-            cursor_main =
-                clamped_coordinate(cursor_main + f64::from(main_border) + 2.0 * margin) as f64;
-            if index + 1 < child_count {
-                cursor_main = clamped_coordinate(cursor_main + gap + extra_between) as f64;
+            }
+            if line_index + 1 < lines.len() {
+                flow_start += final_cross + gap + cross_extra_between;
             }
         }
 
+        child_layouts.sort_by_key(|(source_index, _)| *source_index);
         let mut child_ids = Vec::with_capacity(child_count);
-        for (index, (child, child_style, child_rect)) in child_layouts.into_iter().enumerate() {
+        for (index, ((child, child_style, _), (_, child_rect))) in
+            resolved_children.into_iter().zip(child_layouts).enumerate()
+        {
             let mut child_path = source_path.clone();
             child_path.push(index);
             let child_id = self.build_node(

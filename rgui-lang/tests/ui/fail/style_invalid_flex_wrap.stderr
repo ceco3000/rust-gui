@@ -1,0 +1,5 @@
+error: 不支持的 flex-wrap 值 'wrap-wrap'
+ --> tests/ui/fail/style_invalid_flex_wrap.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { flex-wrap: wrap-wrap; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
