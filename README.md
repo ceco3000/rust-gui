@@ -86,7 +86,7 @@ cargo run -p rgui-vertical-slice -- --backend both
 - GPU 后端在无硬件适配器或仅有软件适配器时返回 `RenderError::GpuUnavailable`，不 panic、不静默回退 CPU；`--backend both` 在 GPU 不可用时输出 `GPU unavailable: <reason>` 并以退出码 `0` 完成 CPU 产物。
 - 非法参数退出码为 `2`；显式 `--backend gpu` 且 GPU 不可用时退出码为 `1`。
 
-更详细的契约、语言子集、组件规则与验证记录见 [`docs/architecture.md`](docs/architecture.md)、[`docs/language-subset.md`](docs/language-subset.md)、[`docs/component-guide.md`](docs/component-guide.md) 与 [`docs/verification.md`](docs/verification.md)。
+更详细的契约、语言子集、组件规则与验证记录见 [`docs/architecture.md`](docs/architecture.md)、[`docs/language-subset.md`](docs/language-subset.md)、[`docs/component-guide.md`](docs/component-guide.md) 与 [`docs/verification.md`](docs/verification.md)；从基础垂直切片走向完整 GUI 框架的能力目标、差距与迭代判据见 [`docs/framework-blueprint.md`](docs/framework-blueprint.md)。
 
 ## 首轮非目标
 

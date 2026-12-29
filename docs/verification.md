@@ -237,3 +237,66 @@ git diff --check
 - 审查与一致性：ECC 审查报告与一致性审计报告均已完成，`open findings = 0`、`findings_resolved = true`。
 - `git status --short`：共 `241` 条（`217 D`、`5 M`、`19 ??`），包含预期删除、修改与新增；`.git/`、`.codex/`、`openspec/`、`origin` 与 `HEAD` 均保持不变。
 - 交付边界：尚未提交、尚未推送；OpenSpec 已归档至 `openspec/changes/archive/2026-12-28-rebuild-layered-rgui/`；当前等待用户审批新的 `delivery_approved`。
+
+## 11. 布局树、几何查询与命中测试迭代验证
+
+- 验证日期：`2026-12-29`
+- Route：`T2 | OpenSpec + Superpowers + ECC/Rust`
+- 变更范围：`rgui-graphics-core` 的 `Point` 与半开 `Rect` 查询、`rgui-lang` 的独立 `LayoutTree`/`compute_layout`/显示列表派生/兼容包装/命中测试、相关测试与文档；未新增 crate、依赖、运行期动态引擎或 `unsafe`。
+- 交付边界：当前改动尚未提交、尚未推送、尚未归档 OpenSpec，也尚未获得 `delivery_approved`。
+
+### 11.1 验证命令与实际结果
+
+以下命令在布局、测试、架构与蓝图材料写入后重新执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+openspec validate layout-tree-hit-testing-foundation --strict --no-interactive
+git diff --check
+```
+
+实际结果：
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 Clippy 错误或新增警告；Cargo 仍报告既有第三方 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `69 passed / 0 failed`（较重建基线增加 18 项测试）。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `7 passed / 0 failed`，其中渲染一致性和运行期依赖审计继续通过。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 均成功生成产物，当前硬件 GPU 可用，未出现 `GpuUnavailable`。
+- `openspec validate layout-tree-hit-testing-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-tree-hit-testing-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+
+### 11.2 CPU/GPU 垂直切片证据
+
+`rgui-vertical-slice --backend both` 生成：
+
+- `artifacts/renders/vertical-slice-cpu.png`：`320 x 200`、RGBA、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- `artifacts/renders/vertical-slice-gpu.png`：`320 x 200`、RGBA、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- 两份产物哈希一致，表明兼容包装改走布局树后，既有垂直切片在 CPU 与 GPU 上的像素输出均无回归。
+
+### 11.3 依赖拓扑与运行期约束
+
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 仍为 `10` 个 package。
+- `rgui-graphics-core` 无任何 workspace 内依赖；`rgui-lang` 直接依赖 `rgui-graphics-core` 与编译期过程宏 `rgui-macros`；组件与具体后端未出现反向依赖或环。
+- 未修改任何 `Cargo.toml`，未新增第三方依赖或运行期解析器、动态引擎、JIT、tracing GC、外部 VM 或 `unsafe`。
+
+### 11.4 新增测试与覆盖矩阵
+
+新增测试共 `18` 项，分布如下：
+
+| 测试文件 | 数量 | 覆盖范围 |
+|---|---:|---|
+| `rgui-graphics-core/tests/geometry.rs` | 3 | 半开包含、正面积交集、边界接触、非有限/负尺寸与溢出输入 |
+| `rgui-lang/tests/layout_tree.rs` | 7 | 列布局 `320 x 200` 坐标、行布局内容盒、`border_width` 几何隔离、确定性与来源路径、过量 padding、非法尺寸与 gap、极端有限值 |
+| `rgui-lang/tests/layout_pipeline.rs` | 2 | `build_display_list` 与显式两步流程一致、视口裁剪与不可见节点绘制抑制 |
+| `rgui-lang/tests/hit_testing.rs` | 4 | 父子命中与半开边界、不可见节点与视口裁剪、命中/绘制几何一致、非有限查询点 |
+| `rgui-lang/src/layout.rs` 内联测试 | 2 | 重叠兄弟层叠顺序、不可见层跳过与透明节点可命中 |
+
+### 11.5 环境提示与已知事项
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响本命令退出码，也不是本轮引入。
+- 当前交付仍是离屏 Rust 渲染器与布局基础闭环，不是浏览器页面或原生窗口应用，因此本轮未执行 Chrome CDP 截图；验证采用工作区测试、垂直切片 PNG 与 SHA-256 对比。
+- 交付范围仅为基础布局树闭环，未实现能力清单见 `docs/layout-geometry.md` 第 9 节；不得将本轮结果表述为完整布局系统。

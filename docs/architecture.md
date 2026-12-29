@@ -24,7 +24,7 @@ rgui-component-panel  rgui-component-button       rgui-graphics-core
 
 | Crate | 职责 | 不负责 |
 |---|---|---|
-| `rgui-graphics-core` | `Color`、`Size`、`Rect`、`Clip`、`RenderTarget`、`DisplayList`、`DrawCommand`、`FillRect`、`StrokeRect`、`Frame`、`RenderBackend`、`RenderError` 等共享模型与契约 | 任何 CPU/GPU 光栅化、具体设备或后端选择 |
+| `rgui-graphics-core` | `Color`、`Point`、`Size`、`Rect`、`Clip`、`RenderTarget`、`DisplayList`、`DrawCommand`、`FillRect`、`StrokeRect`、`Frame`、`RenderBackend`、`RenderError` 等共享模型与契约 | 任何 CPU/GPU 光栅化、具体设备或后端选择 |
 | `rgui-graphics-cpu` | `CpuRenderer`，纯 Rust 软件离屏光栅化 | GPU 依赖、设备枚举、PNG 编码或 UI 逻辑 |
 | `rgui-graphics-gpu` | `GpuRenderer`，基于 `wgpu` 的离屏纹理渲染、WGSL 着色与 RGBA8 回读 | CPU 软件回退、UI 逻辑或 PNG 编码 |
 
@@ -87,11 +87,18 @@ pub trait RenderBackend {
 
 ## 6. 编译期语言层与运行期硬约束
 
-- `view!`、`style!`、`script!` 均由 `rgui-macros` 在编译期解析并展开为原生 Rust 代码；`rgui-lang` 只提供展开后代码所需的普通 Rust 数据结构与布局/样式解析函数。
+- `view!`、`style!`、`script!` 均由 `rgui-macros` 在编译期解析并展开为原生 Rust 代码；`rgui-lang` 只提供展开后代码所需的普通 Rust 数据结构、布局树模型与样式解析函数。
 - **硬约束一**：运行期不允许 HTML/CSS/JavaScript 解释器、脚本引擎、动态执行器、JIT、运行期语法解析器。
 - **硬约束二**：生成的 UI 与行为状态必须由 Rust 所有权、借用与普通 Rust 堆分配管理，不允许依赖 tracing GC、GC 托管对象图或外部 VM 堆。
 - `syn`、`quote`、`proc-macro2` 仅作为 `rgui-macros` 的编译期依赖存在；不得进入运行期依赖闭包。
 - 运行期依赖审计测试（`tools/rgui-workspace-checks/tests/runtime_dependencies.rs`）按目标 kind 剪枝过程宏子树，检查语言层、全部组件与应用包的正常依赖闭包不含动态引擎、JIT、tracing GC 或运行期 HTML/CSS/JS 解析器。
+
+### 6.1 布局树与几何查询
+
+- `compute_layout` 将视图与样式计算为独立 `LayoutTree`，集中保存边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
+- `LayoutTree::display_list` 与 `LayoutTree::hit_test` 共用同一份布局几何；`build_display_list` 只是 `compute_layout(...).display_list()` 的兼容包装，避免旧入口与显式两步流程产生分歧。
+- 共享几何契约位于 `rgui-graphics-core`：`Point` 与半开 `Rect::contains`、正面积 `Rect::intersection`/`intersects` 不依赖任何上层包或具体绘制后端。
+- 当前布局闭环只支持固定像素、行/列排列、统一 `padding`、`gap` 与视口裁剪；完整布局、嵌套裁剪、滚动、增量布局和运行时交互仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
 
 语言细节见 `docs/language-subset.md`。
 

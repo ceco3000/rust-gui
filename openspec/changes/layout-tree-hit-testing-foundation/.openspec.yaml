@@ -1,0 +1,9 @@
+schema: spec-driven
+created: 2026-12-29
+goal: 建立独立布局树、几何查询与命中测试基础闭环，为后续输入路由、焦点导航、滚动裁剪和无障碍几何共享统一真值
+affected_areas:
+  - rgui-lang
+  - rgui-graphics-core
+  - rgui-vertical-slice
+  - docs
+  - openspec

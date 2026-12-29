@@ -2,7 +2,7 @@ mod layout;
 mod style;
 mod view;
 
-pub use layout::build_display_list;
+pub use layout::{build_display_list, compute_layout, LayoutNode, LayoutNodeId, LayoutTree};
 pub use rgui_macros::{script, style, view};
 pub use style::{Selector, SelectorPart, Style, StyleRule, StyleSheet};
 pub use view::{
