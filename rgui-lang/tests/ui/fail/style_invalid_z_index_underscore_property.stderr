@@ -1,0 +1,5 @@
+error: 不支持的 CSS 属性 'z_index'
+ --> tests/ui/fail/style_invalid_z_index_underscore_property.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { z_index: 1; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^

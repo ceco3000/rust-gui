@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, Length, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag,
-    ViewNode,
+    compute_layout, style, view, LayoutNode, LayoutTree, Length, Selector, SelectorPart, Style,
+    StyleRule, StyleSheet, Tag, ViewNode,
 };
 
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
@@ -11,6 +11,13 @@ fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
         },
         style,
     }
+}
+
+fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
+    tree.nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some(id))
+        .unwrap()
 }
 
 #[test]
@@ -176,4 +183,299 @@ fn hit_test_does_not_add_parent_clipping_for_multi_line_children() {
     assert_eq!(small.border_box, Rect::new(0.0, 30.0, 40.0, 20.0));
     assert_eq!(tree.hit_test(Point::new(120.0, 10.0)), Some(wide.id));
     assert_eq!(tree.hit_test(Point::new(10.0, 35.0)), Some(small.id));
+}
+
+#[test]
+fn z_index_orders_display_list_ascending_and_hit_testing_descending() {
+    let sheet = style! { "
+        .root { width: 200px; height: 100px; align-items: flex-start; }
+        .layer { height: 40px; flex-shrink: 0; }
+        .negative { width: 80px; background-color: #aa0000; z-index: -2; }
+        .negative-child { width: 260px; height: 20px; flex-shrink: 0; background-color: #ff0000; }
+        .normal { width: 80px; background-color: #00aa00; }
+        .normal-child { width: 260px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .positive { width: 80px; background-color: #0000aa; z-index: 3; }
+        .positive-child { width: 260px; height: 20px; flex-shrink: 0; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="negative" class="negative layer">
+                <Panel id="negative_child" class="negative-child" />
+            </Row>
+            <Row id="normal" class="normal layer">
+                <Panel id="normal_child" class="normal-child" />
+            </Row>
+            <Row id="positive" class="positive layer">
+                <Panel id="positive_child" class="positive-child" />
+            </Row>
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 100));
+    let fill_colors: Vec<Color> = tree
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.color),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        fill_colors,
+        vec![
+            Color::rgb(170, 0, 0),
+            Color::rgb(255, 0, 0),
+            Color::rgb(0, 170, 0),
+            Color::rgb(0, 255, 0),
+            Color::rgb(0, 0, 170),
+            Color::rgb(0, 0, 255),
+        ]
+    );
+
+    let negative_child = node_by_id(&tree, "negative_child");
+    let normal = node_by_id(&tree, "normal");
+    let normal_child = node_by_id(&tree, "normal_child");
+    let positive_child = node_by_id(&tree, "positive_child");
+    assert_eq!(
+        tree.hit_test(Point::new(10.0, 10.0)),
+        Some(negative_child.id)
+    );
+    assert_eq!(tree.hit_test(Point::new(100.0, 30.0)), Some(normal.id));
+    assert_eq!(
+        tree.hit_test(Point::new(100.0, 10.0)),
+        Some(normal_child.id)
+    );
+    assert_eq!(
+        tree.hit_test(Point::new(180.0, 10.0)),
+        Some(positive_child.id)
+    );
+}
+
+#[test]
+fn same_z_index_and_normal_flow_auto_zero_use_source_preorder() {
+    let same_z_sheet = style! { "
+        .root { width: 200px; height: 100px; align-items: flex-start; }
+        .group { width: 40px; height: 40px; flex-shrink: 0; }
+        .first { background-color: #aa0000; z-index: 2; }
+        .second { background-color: #00aa00; z-index: 2; }
+        .first-child { width: 120px; height: 20px; flex-shrink: 0; background-color: #ff0000; }
+        .second-child { width: 120px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+    " };
+    let same_z_view: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="first" class="group first">
+                <Panel id="first_child" class="first-child" />
+            </Row>
+            <Row id="second" class="group second">
+                <Panel id="second_child" class="second-child" />
+            </Row>
+        </Row>
+    };
+    let same_z_tree = compute_layout(&same_z_view, &same_z_sheet, RenderTarget::new(200, 100));
+    let same_z_colors: Vec<Color> = same_z_tree
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.color),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        same_z_colors,
+        vec![
+            Color::rgb(170, 0, 0),
+            Color::rgb(255, 0, 0),
+            Color::rgb(0, 170, 0),
+            Color::rgb(0, 255, 0),
+        ]
+    );
+    assert_eq!(
+        same_z_tree.hit_test(Point::new(50.0, 10.0)),
+        Some(node_by_id(&same_z_tree, "second_child").id)
+    );
+
+    let auto_zero_sheet = style! { "
+        .root { width: 200px; height: 100px; align-items: flex-start; }
+        .group { width: 40px; height: 40px; flex-shrink: 0; }
+        .zero { background-color: #000080; z-index: 0; }
+        .auto { background-color: #008000; }
+        .zero-child { width: 120px; height: 20px; flex-shrink: 0; background-color: #0000ff; }
+        .auto-child { width: 120px; height: 20px; flex-shrink: 0; background-color: #00ffff; }
+    " };
+    let auto_zero_view: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="zero" class="group zero">
+                <Panel id="zero_child" class="zero-child" />
+            </Row>
+            <Row id="auto" class="group auto">
+                <Panel id="auto_child" class="auto-child" />
+            </Row>
+        </Row>
+    };
+    let auto_zero_tree = compute_layout(
+        &auto_zero_view,
+        &auto_zero_sheet,
+        RenderTarget::new(200, 100),
+    );
+    let auto_zero_colors: Vec<Color> = auto_zero_tree
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.color),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        auto_zero_colors,
+        vec![
+            Color::rgb(0, 0, 128),
+            Color::rgb(0, 0, 255),
+            Color::rgb(0, 128, 0),
+            Color::rgb(0, 255, 255),
+        ]
+    );
+    assert_eq!(
+        auto_zero_tree.hit_test(Point::new(50.0, 10.0)),
+        Some(node_by_id(&auto_zero_tree, "auto_child").id)
+    );
+}
+
+#[test]
+fn transparent_high_z_index_node_wins_hit_without_draw_commands() {
+    let sheet = style! { "
+        .root { width: 200px; height: 100px; align-items: flex-start; }
+        .base-group { width: 40px; height: 40px; flex-shrink: 0; }
+        .base-child { width: 120px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .transparent-high { width: 40px; height: 40px; flex-shrink: 0; z-index: 5; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="base_group" class="base-group">
+                <Panel id="base_child" class="base-child" />
+            </Row>
+            <Panel id="transparent_high" class="transparent-high" />
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 100));
+    let high = node_by_id(&tree, "transparent_high");
+    assert_eq!(high.border_box, Rect::new(40.0, 0.0, 40.0, 40.0));
+    assert!(!tree
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| match command {
+            DrawCommand::FillRect(fill) => fill.rect == high.border_box,
+            DrawCommand::StrokeRect(stroke) => stroke.rect == high.border_box,
+        }));
+    assert_eq!(tree.hit_test(Point::new(50.0, 10.0)), Some(high.id));
+}
+
+#[test]
+fn high_z_index_nodes_respect_overflow_and_viewport_clipping() {
+    let sheet = style! { "
+        .root { width: 300px; height: 100px; align-items: flex-start; }
+        .top { width: 300px; height: 60px; flex-shrink: 0; align-items: flex-start; }
+        .bottom { width: 300px; height: 20px; flex-shrink: 0; align-items: flex-start; }
+        .low { width: 40px; height: 60px; flex-shrink: 0; background-color: #008000; }
+        .low-overflow { width: 180px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .clip { width: 40px; height: 50px; flex-shrink: 0; overflow: hidden; }
+        .high { width: 120px; height: 40px; flex-shrink: 0; background-color: #ff0000; z-index: 10; }
+        .hidden-high { width: 20px; height: 20px; flex-shrink: 0; background-color: #ffff00; z-index: 20; }
+        .spacer { width: 180px; height: 20px; flex-shrink: 0; }
+        .viewport-high { width: 80px; height: 20px; flex-shrink: 0; background-color: #0000ff; z-index: 30; }
+        .offscreen-high { width: 40px; height: 20px; flex-shrink: 0; background-color: #ff00ff; z-index: 40; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Row class="top">
+                <Row id="low" class="low">
+                    <Panel id="low_overflow" class="low-overflow" />
+                </Row>
+                <Row id="clip" class="clip">
+                    <Panel id="high" class="high" />
+                    <Panel id="hidden_high" class="hidden-high" />
+                </Row>
+            </Row>
+            <Row class="bottom">
+                <Panel class="spacer" />
+                <Panel id="viewport_high" class="viewport-high" />
+                <Panel id="offscreen_high" class="offscreen-high" />
+            </Row>
+        </Column>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 100));
+    let high = node_by_id(&tree, "high");
+    let hidden_high = node_by_id(&tree, "hidden_high");
+    let low_overflow = node_by_id(&tree, "low_overflow");
+    let viewport_high = node_by_id(&tree, "viewport_high");
+    let offscreen_high = node_by_id(&tree, "offscreen_high");
+
+    assert!(high.visible);
+    assert_eq!(high.clip_rect, Rect::new(40.0, 0.0, 40.0, 50.0));
+    assert!(!hidden_high.visible);
+    assert!(viewport_high.visible);
+    assert_eq!(viewport_high.clip_rect, Rect::new(0.0, 0.0, 200.0, 100.0));
+    assert!(!offscreen_high.visible);
+
+    let list = tree.display_list();
+    let low_command = list.commands.iter().find_map(|command| match command {
+        DrawCommand::FillRect(fill) if fill.rect == low_overflow.border_box => Some(fill),
+        _ => None,
+    });
+    let high_command = list.commands.iter().find_map(|command| match command {
+        DrawCommand::FillRect(fill) if fill.rect == high.border_box => Some(fill),
+        _ => None,
+    });
+    assert!(low_command.is_some());
+    assert_eq!(
+        high_command.and_then(|fill| fill.clip),
+        Some(Clip::new(high.clip_rect))
+    );
+    for target in [hidden_high, offscreen_high] {
+        assert!(!list.commands.iter().any(|command| match command {
+            DrawCommand::FillRect(fill) => fill.rect == target.border_box,
+            DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
+        }));
+    }
+
+    assert_eq!(tree.hit_test(Point::new(60.0, 10.0)), Some(high.id));
+    assert_eq!(
+        tree.hit_test(Point::new(140.0, 10.0)),
+        Some(low_overflow.id)
+    );
+    assert_eq!(
+        tree.hit_test(Point::new(170.0, 10.0)),
+        Some(low_overflow.id)
+    );
+    assert_eq!(
+        tree.hit_test(Point::new(190.0, 70.0)),
+        Some(viewport_high.id)
+    );
+    assert_eq!(tree.hit_test(Point::new(210.0, 70.0)), None);
+}
+
+#[test]
+fn background_command_precedes_border_command_for_same_node() {
+    let sheet = style! { "
+        .box { width: 80px; height: 60px; background-color: #112233; border-width: 4px; border-color: #abcdef; }
+    " };
+    let view_node: ViewNode<()> = view! { <Panel id="box" class="box" /> };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(100, 100));
+    let node = node_by_id(&tree, "box");
+    let list = tree.display_list();
+    assert_eq!(list.commands.len(), 2);
+    let DrawCommand::FillRect(fill) = &list.commands[0] else {
+        panic!("expected background fill first");
+    };
+    let DrawCommand::StrokeRect(stroke) = &list.commands[1] else {
+        panic!("expected border stroke second");
+    };
+    assert_eq!(fill.rect, node.border_box);
+    assert_eq!(fill.color, Color::rgb(17, 34, 51));
+    assert_eq!(fill.clip, Some(Clip::new(node.clip_rect)));
+    assert_eq!(stroke.rect, node.border_box);
+    assert_eq!(stroke.color, Color::rgb(171, 205, 239));
+    assert_eq!(stroke.clip, Some(Clip::new(node.clip_rect)));
 }

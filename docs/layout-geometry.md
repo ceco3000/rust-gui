@@ -1,9 +1,9 @@
 # 布局与几何查询基础契约
 
-> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度、独立间距与溢出裁剪基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
+> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度、独立间距、溢出裁剪与静态 `z-index`/层叠上下文基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
 > 前置阅读：[架构说明](architecture.md)、[框架开发蓝图](framework-blueprint.md) 第 6.4 节。
-> 对应规格：`openspec/changes/layout-overflow-clipping-foundation/specs/layout-overflow-clipping/spec.md` 与 `.../layout-tree-foundation/spec.md`（变更待归档）；既有主规格见 `openspec/specs/layout-tree-foundation/spec.md`，盒模型与多行 flex 规格见 `openspec/changes/layout-box-model-constraints-foundation/`（待归档）与 `openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md`。
-> 版本状态：2026-12-29，在布局树、盒模型、百分比与多行 flex 基础上新增溢出裁剪基础迭代：公开 `Overflow::{Visible, Hidden}` 与 `Style.overflow: Option<Overflow>`，`overflow: hidden` 仅对后代生效，按 `border_box` 逐层交集裁剪，空交集归一化为 `(0,0,0,0)`；完整布局与滚动能力仍按蓝图继续迭代。
+> 对应规格：`openspec/changes/layout-stacking-contexts-foundation/specs/layout-stacking-contexts/spec.md` 与 `.../layout-tree-foundation/spec.md`（变更待归档）；既有主规格见 `openspec/specs/layout-tree-foundation/spec.md`、`openspec/specs/layout-overflow-clipping/spec.md`，盒模型与多行 flex 规格见 `openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md`。
+> 版本状态：2026-12-29，在布局树、盒模型、百分比、多行 flex 与溢出裁剪基础上新增静态 `z-index` 与层叠上下文基础迭代：公开 `ZIndex::{Auto, Integer(i32)}` 与 `Style.z_index: Option<ZIndex>`，根节点始终建立层叠上下文，非根仅显式整数建立上下文，上下文内按负整数、正常流、正整数三组稳定排序且显式子上下文原子化、不逃逸；完整 CSS 层叠阶段、定位与滚动能力仍按蓝图继续迭代。
 
 ## 1. 当前基础闭环
 
@@ -26,7 +26,7 @@ ViewNode + StyleSheet + RenderTarget
 - `LayoutTree` 保存节点边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
 - `LayoutTree::display_list` 和 `LayoutTree::hit_test` 都只消费同一份布局树，不再各自推算几何。
 - `build_display_list` 保留原有函数签名，作为 `compute_layout(...).display_list()` 的兼容包装。
-- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪、`overflow: visible|hidden` 后代裁剪与基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
+- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪、`overflow: visible|hidden` 后代裁剪、静态 `z-index` 与层叠上下文基础（三组稳定排序、显式子上下文原子化与不逃逸）以及基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
 
 ## 2. 公开 API
 
@@ -41,13 +41,14 @@ ViewNode + StyleSheet + RenderTarget
 | `Length::{Px(f32), Percent(f32)}` | `rgui-lang` | 公开长度类型（`Debug + Clone + Copy + PartialEq`）；用于 `gap`/`row-gap`/`column-gap`、`width`/`height` 与四向 `min/max`；`style!` 裸数字与 `px` 展开为 `Length::Px`，`%` 展开为 `Length::Percent`。 |
 | `BoxSizing::{BorderBox, ContentBox}` | `rgui-lang` | 公开盒模型枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `BorderBox`；`ContentBox` 的显式宽高按内容盒解释。 |
 | `Overflow::{Visible, Hidden}` | `rgui-lang` | 公开溢出裁剪枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `Visible`；`Hidden` 仅裁剪后代，不裁剪自身。 |
-| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`，`overflow` 为 `Option<Overflow>`；`apply_over` 逐字段执行 `other.or(self)`，显式 `Px(0)`/`Percent(0)`/`ContentBox`/`BorderBox`/`Visible`/`Hidden` 可覆盖前值。 |
+| `ZIndex::{Auto, Integer(i32)}` | `rgui-lang` | 公开静态层叠枚举（`Debug + Clone + Copy + PartialEq + Eq`）；`Auto` 不创建非根层叠上下文，`Integer(_)` 含负数、`0`、正数均创建独立层叠上下文；由根模块重导出。 |
+| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`，`overflow` 为 `Option<Overflow>`，`z_index` 为 `Option<ZIndex>` 且缺省 `None`（归一化为 `ZIndex::Auto`）；`apply_over` 逐字段执行 `other.or(self)`，显式 `Px(0)`/`Percent(0)`/`ContentBox`/`BorderBox`/`Visible`/`Hidden`/`ZIndex::Auto`/`ZIndex::Integer(_)` 可覆盖前值。 |
 | `compute_layout(root, sheet, target)` | `rgui-lang` | 解析样式并计算完整 `LayoutTree`；相同输入产生确定结果。 |
 | `LayoutTree::target()` / `root()` / `nodes()` | `rgui-lang` | 查询目标视口、根节点 ID 和按先序插入顺序保存的扁平节点表。 |
 | `LayoutTree::node(id)` / `parent(id)` / `children(id)` | `rgui-lang` | 按 ID 查询节点、父节点和直接子节点；未知 ID 返回 `None`。 |
-| `LayoutTree::display_list()` | `rgui-lang` | 按层叠顺序升序仅遍历可见节点，从布局快照生成绘制列表；每条命令携带该节点的裁剪区域。 |
-| `LayoutTree::hit_test(point)` | `rgui-lang` | 对有限点按层叠顺序降序查找首个同时满足可见、裁剪包含与边框盒包含的节点；无命中返回 `None`。 |
-| `LayoutNode` | `rgui-lang` | 公开 `id`、`parent`、`children`、`tag`、`source_id`、`source_path`、`border_box`、`content_box`、`clip_rect`、`visible`、`stacking_order`；绘制属性为内部快照。 |
+| `LayoutTree::display_list()` | `rgui-lang` | 按最终 `stacking_order` 升序仅遍历可见节点，从布局快照生成绘制列表；每条命令携带该节点的裁剪区域。 |
+| `LayoutTree::hit_test(point)` | `rgui-lang` | 对有限点按最终 `stacking_order` 降序查找首个同时满足可见、裁剪包含与边框盒包含的节点；无命中返回 `None`。 |
+| `LayoutNode` | `rgui-lang` | 公开 `id`、`parent`、`children`、`tag`、`source_id`、`source_path`、`border_box`、`content_box`、`clip_rect`、`visible`、`stacking_order`、`z_index` 与 `stacking_context`；`z_index` 为归一化值（缺省 `ZIndex::Auto`），`stacking_context` 在根节点恒为 `true`、非根节点等于是否显式整数；绘制属性为内部快照。 |
 | `LayoutNodeId::index()` | `rgui-lang` | 返回当前节点表的密集 `usize` 下标，便于诊断与索引；不是跨树持久身份。 |
 | `build_display_list(root, sheet, target)` | `rgui-lang` | 兼容入口，等价于 `compute_layout(root, sheet, target).display_list()`。 |
 
@@ -138,7 +139,7 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ### 4.6 `order` 稳定视觉排序
 
-- `Style::order` 为 `Option<i32>`，布局缺省值为 `0`；仅改变子项视觉定位顺序，不改变 `LayoutTree::children`、`source_path`、`stacking_order`、节点插入顺序、绘制层叠或命中层叠。
+- `Style::order` 为 `Option<i32>`，布局缺省值为 `0`；仅改变子项视觉定位顺序，不改变 `LayoutTree::children`、`source_path`、节点插入顺序或源先序；`stacking_order` 与同值 `z-index` 决胜始终按原树先序派生，不因 `order` 重排，绘制与命中层叠不受 `order` 本身影响。
 - 布局按 `(order, source_index)` 对子项做稳定排序：`order` 小者先定位，相等 `order` 保持原始子项顺序；比较直接使用 `i32` 的字典序，不执行 `i32` 减法，因此 `i32::MIN` 与 `i32::MAX` 不会溢出。
 - 求解完成后按原始 `source_index` 写回 `border_box`，递归建树仍按原始子项顺序进行；`order` 不改变层叠顺序。
 
@@ -196,9 +197,14 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 6. 层叠顺序与命中测试
 
-- 节点按先序插入顺序获得递增的 `stacking_order`；根节点为 `0`，后续节点依次递增。
-- 绘制列表按 `stacking_order` 升序生成，后插入的节点覆盖先插入的节点。
-- 命中测试按 `stacking_order` 降序扫描，因此重叠的兄弟节点由靠后的节点胜出，子节点覆盖父节点时由子节点胜出。
+- 层叠上下文资格：根节点始终建立根层叠上下文；非根节点当且仅当归一化 `z_index` 为 `ZIndex::Integer(_)`（含负数、`0`、正数）时建立独立层叠上下文；`ZIndex::Auto` 与缺省 `None` 不创建上下文。`Integer(0)` 仍为显式上下文，与 `Auto` 的正常流成员身份不同。
+- 归属规则：每个上下文的成员为最近祖先层叠上下文之下的内容。`Auto` 非上下文节点不阻断外层排序，其显式整数后代归属最近祖先层叠上下文；显式整数子上下文作为其父上下文的一个原子成员参与排序。
+- 三组稳定排序：每个层叠上下文固定先输出上下文节点自身，再输出负整数子上下文（`z-index` 升序）、正常流成员（`Auto` 非上下文节点与 `Integer(0)` 子上下文统一按原树先序）、正整数子上下文（`z-index` 升序）；同 `z-index` 子上下文按原树先序决胜。
+- 原子性与不逃逸：显式整数子上下文内部所有节点连续输出，其内部任意 `z-index` 不得越出该上下文与外部成员交错；`Integer(0)` 上下文在正常流位置同样作为原子层输出。
+- 根上下文与根值：根节点的 `z-index` 仅保留为 `LayoutNode.z_index` 元数据，不参与父级排序，不改变其子节点顺序；根节点始终最先输出。
+- 缺省等价：没有任何显式整数 `z-index` 时，最终 `stacking_order` 与建树先序逐项一致（根为 `0`，其余按先序递增），保持既有兼容基线。
+- 最终顺序不变量：建树完成后一次性派生最终 `stacking_order`，其值为 `0..node_count` 的连续唯一递增序列；`z-index` 不改变 `border_box`、`content_box`、`clip_rect`、`visible`、父子关系、来源路径、节点 ID、flex 几何或 `order` 结果，裁剪上下文与层叠上下文相互独立。
+- 绘制与命中共享顺序：绘制列表按最终 `stacking_order` 升序生成，后绘制的节点覆盖先绘制的节点；命中测试按同一最终顺序降序扫描，因此重叠时高层节点胜出，子节点覆盖父节点时由子节点胜出。二者不重新读取样式或重算层叠。
 - 命中条件为：查询点有限、节点可见、`clip_rect.contains(point)` 为真、`border_box.contains(point)` 为真。
 - 左右边界按半开语义处理：恰好位于左边界或上边界可以命中，恰好位于右边界或下边界不命中。
 - 是否设置背景色、边框或透明度不影响命中资格；透明节点仍可命中。
@@ -222,6 +228,6 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 9. 尚未实现的完整布局能力
 
-当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、滚动偏移与滚动条、分轴溢出、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index` 与独立层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME，以及无障碍几何桥接。
+当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、滚动偏移与滚动条、分轴溢出、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、完整 CSS 绘制阶段层叠（定位元素、浮动、块级背景/边框、行内内容与替换元素阶段）、`opacity`/`transform`/`filter`/`isolation` 触发的层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份（当前 `z-index` 仅在静态整树重算中生效）、输入路由、焦点与 IME，以及无障碍几何桥接。
 
-这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 17 节。
+这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 18 节。

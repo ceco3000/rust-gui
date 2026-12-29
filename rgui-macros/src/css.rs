@@ -28,6 +28,7 @@ struct StyleSpec {
     align_content: Option<AlignContent>,
     align_self: Option<AlignSelf>,
     order: Option<i32>,
+    z_index: Option<ZIndexSpec>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -107,6 +108,12 @@ enum AlignSelf {
     FlexStart,
     FlexEnd,
     Center,
+}
+
+#[derive(Clone, Copy)]
+enum ZIndexSpec {
+    Auto,
+    Integer(i32),
 }
 
 enum SelectorPart {
@@ -376,6 +383,7 @@ impl<'a> CssParser<'a> {
                 });
             }
             "order" => style.order = Some(self.parse_order(value)?),
+            "z-index" => style.z_index = Some(self.parse_z_index(value)?),
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_pixel_length(value, property)?),
@@ -478,6 +486,27 @@ impl<'a> CssParser<'a> {
         value
             .parse::<i32>()
             .map_err(|_| self.error(format!("非法 order '{value}'")))
+    }
+
+    fn parse_z_index(&self, value: &str) -> syn::Result<ZIndexSpec> {
+        if value == "auto" {
+            return Ok(ZIndexSpec::Auto);
+        }
+        let mut characters = value.chars();
+        let first = characters.next();
+        let has_valid_sign = matches!(first, Some('+' | '-'));
+        let digit_part = if has_valid_sign { &value[1..] } else { value };
+        let valid_digits = !digit_part.is_empty()
+            && digit_part
+                .chars()
+                .all(|character| character.is_ascii_digit());
+        if !valid_digits {
+            return Err(self.error(format!("非法 z-index '{value}'")));
+        }
+        value
+            .parse::<i32>()
+            .map(ZIndexSpec::Integer)
+            .map_err(|_| self.error(format!("非法 z-index '{value}'")))
     }
 
     fn parse_color(&self, value: &str) -> syn::Result<(u8, u8, u8, u8)> {
@@ -651,6 +680,13 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         let literal = Literal::i32_suffixed(order);
         quote! { #literal }
     }));
+    let z_index = expand_optional(style.z_index.map(|z_index| match z_index {
+        ZIndexSpec::Auto => quote! { rgui_lang::ZIndex::Auto },
+        ZIndexSpec::Integer(value) => {
+            let literal = Literal::i32_suffixed(value);
+            quote! { rgui_lang::ZIndex::Integer(#literal) }
+        }
+    }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
     let border_width = expand_optional(style.border_width.map(expand_float));
@@ -681,6 +717,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             align_content: #align_content,
             align_self: #align_self,
             order: #order,
+            z_index: #z_index,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,

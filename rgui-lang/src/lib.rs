@@ -6,7 +6,7 @@ pub use layout::{build_display_list, compute_layout, LayoutNode, LayoutNodeId, L
 pub use rgui_macros::{script, style, view};
 pub use style::{
     AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, JustifyContent, Length,
-    Overflow, Selector, SelectorPart, Style, StyleRule, StyleSheet,
+    Overflow, Selector, SelectorPart, Style, StyleRule, StyleSheet, ZIndex,
 };
 pub use view::{
     AncestorQuery, EventBinding, FlexDirection, IntoViewChildren, StyleQuery, Tag, ViewNode,

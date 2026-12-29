@@ -697,3 +697,67 @@ cargo metadata --no-deps --format-version 1
 - 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据使用真实 CPU/GPU 离屏渲染器与测试断言，而非 Chrome CDP 浏览器截图。
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
+## 18. 2026-12-29：静态 z-index 与层叠上下文基础迭代
+
+### 18.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-stacking-contexts-foundation` 实现完成后真实执行：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+cargo metadata --no-deps --format-version 1
+openspec validate layout-stacking-contexts-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：首次执行退出码 `101`，在 `rgui-lang/src/layout.rs` 报告两处源码 lint：`preorder_rank` 初始化循环触发 `clippy::needless_range_loop`（已改为 `preorder_rank.iter_mut().enumerate()`），`LayoutBuilder::append_node` 因新增层叠参数达到 8 个参数触发 `clippy::too_many_arguments`（已合并为私有 `AppendNodeContext` 结构体）。修复后复跑退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6`（经 `metal v0.31.0 -> wgpu-hal v24.0.4 -> wgpu v24.0.5` 引入）的 future-incompatibility 提示，按用户指令忽略且不修改依赖链。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `57` 个 test-result 分组，`242 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 双后端运行完成，仅有上述第三方依赖提示。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，布局视口示例运行完成，仅有上述第三方依赖提示。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package、`11` 个 workspace member，未新增 crate 或第三方依赖，`Cargo.toml` / `Cargo.lock` 无变化。
+- `openspec validate layout-stacking-contexts-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-stacking-contexts-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+
+### 18.2 CPU/GPU 渲染与兼容基线
+
+- 既有七组 CPU/GPU 渲染产物（`artifacts/renders/` 下 `vertical-slice`、`layout-desktop/mobile`、`layout-wrap-desktop/mobile`、`box-model-desktop/mobile`）的尺寸、字节数与 SHA-256 与上一迭代基线逐项一致：
+  - `vertical-slice-cpu/gpu.png`：`320 x 200`、`4902` bytes、SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`
+  - `layout-desktop-cpu/gpu.png`：`320 x 200`、`7873` bytes、SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`
+  - `layout-mobile-cpu/gpu.png`：`720 x 1280`、`78621` bytes、SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`
+  - `layout-wrap-desktop-cpu/gpu.png`：`320 x 200`、`6795` bytes、SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`
+  - `layout-wrap-mobile-cpu/gpu.png`：`720 x 1280`、`37456` bytes、SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`
+  - `box-model-desktop-cpu/gpu.png`：`320 x 200`、`6112` bytes、SHA-256 `3bd3f9bcb2fa4c497726341eb004812b073ce227e8c38206c18ff135da8a842d`
+  - `box-model-mobile-cpu/gpu.png`：`720 x 1280`、`47699` bytes、SHA-256 `b77ed0031f400d9b96d825e70dc1dea57fb1fd45318f9a32d2ea7afa2538553c`
+- 新增 `overlapping_z_index_contexts_render_consistently_on_cpu_and_gpu`（`apps/rgui-vertical-slice/tests/vertical_slice.rs`）在内存帧上断言重叠的负/正常/正 `z-index` 与嵌套层叠上下文的像素结果，并断言 CPU/GPU 最大通道差在既有容差内；该场景不额外写入静态 PNG，既有七组基线与双后端运行结果均未变化。
+
+### 18.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_stacking_contexts.rs`：新增 `15` 项，覆盖根始终为层叠上下文且根 `z-index` 不影响子节点顺序、非根仅显式整数建上下文而 `Auto`/缺省不建、`i32::MIN`/`i32::MAX` 与不可见节点元数据、负/正常/正三组稳定排序、同值与正常流先序决胜、显式上下文自身先于负后代且保持原子性、`Integer(0)` 正常流原子层、`Auto` 祖先不阻断后代、负后代不逃逸最近显式上下文、缺省 `Auto` 与原先序逐项一致、flex `order` 不改变同值先序、`z-index` 不改变几何/裁剪/可见性/关系/ID/flex 结果、嵌套上下文 `stacking_order` 唯一连续，以及高 `z-index` 被裁剪后不遮挡低层绘制与命中。
+- `rgui-lang/tests/hit_testing.rs`：共 `10` 项，其中新增 `4` 项覆盖显示列表升序与命中降序一致、同值与正常流 `Auto`/`Integer(0)` 先序、透明高 `z-index` 节点在不生成绘制命令时仍可命中、高 `z-index` 受隐藏祖先与视口裁剪。
+- `rgui-lang/tests/style_model.rs`：共 `7` 项，其中新增 `2` 项覆盖 `ZIndex` 公共 API、根重导出与默认值，以及 `apply_over` 中显式 `Auto`/`Integer`/`None` 的级联矩阵与 `i32` 极值。
+- `rgui-lang/tests/style_macro.rs`：共 `14` 项，其中新增 `style_macro_parses_z_index_keywords_and_integers`，并更新 `rgui-lang/tests/ui/pass/style_valid.rs` 覆盖 `auto`、正负整数、`+0`/`-0`、前导零与 `i32` 极值及重复声明。
+- 编译失败夹具：新增 `16` 组 `rgui-lang/tests/ui/fail/style_invalid_z_index_*.rs` 与对应 `.stderr`，覆盖 `decimal`、`empty`、`exponent`、`hex`、`inherit`、`initial`、`negative_overflow`、`none`、`percent`、`positive_overflow`、`space`、`underscore`、`underscore_property`、`unit`、`unset`、`uppercase`，诊断均包含 `z-index` 语境。
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs`：共 `4` 项，新增 `overlapping_z_index_contexts_render_consistently_on_cpu_and_gpu`。
+
+### 18.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-stacking-contexts-foundation` 已通过严格校验并归档至 `openspec/changes/archive/2026-12-29-layout-stacking-contexts-foundation/`，主规格已同步至 `openspec/specs/layout-stacking-contexts/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`；归档同步新增 `10` 条需求、修改 `1` 条需求、移除/重命名 `0` 条。归档后 `openspec validate --archived --strict --no-interactive` 退出码 `0`，输出 `Totals: 9 passed, 0 failed (9 items)`；`openspec validate layout-stacking-contexts --type spec --strict --no-interactive` 与 `openspec validate layout-tree-foundation --type spec --strict --no-interactive` 均退出码 `0` 并报告规格有效。全量 `openspec validate --specs --strict --no-interactive` 退出码 `1`，仅因既有历史规格 `layout-flex-wrap` 的 `requirements[8]`、`requirements[11]` 长需求警告，本轮未修改该历史规格。
+- 已批准规格文本（归档后位于 `openspec/changes/archive/2026-12-29-layout-stacking-contexts-foundation/specs/`）保持已批准内容；主规格已按 OpenSpec 归档流程同步。
+- 归档后的 `openspec/changes/archive/2026-12-29-layout-stacking-contexts-foundation/tasks.md` 全部 `26/26` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-29-layout-stacking-contexts-foundation.md` 无未勾选步骤，执行状态为“已完成实现、验证与归档。”。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-29-layout-stacking-contexts-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-29-layout-stacking-contexts-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 第 1–17 节是历史迭代记录，其中关于此前迭代的归档、审批、测试数量与能力边界属于对应历史时点；本轮结论以第 18 节、审查报告与 `.codex/delivery-state.json` 为准。
+
+### 18.5 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码，按用户指令忽略。
+- 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据来自真实 CPU/GPU 离屏渲染与测试断言，无 Chrome CDP 截图需求。
+- 本轮仅完成静态 `z-index: auto|<integer>` 与层叠上下文基础子集，不代表完整 CSS 层叠或完整 GUI 布局系统；绝对/固定/粘性定位、滚动偏移与滚动条、分轴溢出、完整 CSS 绘制阶段层叠（定位元素、浮动、块级背景/边框、行内内容与替换元素阶段）、`opacity`/`transform`/`filter`/`isolation` 触发的层叠上下文、grid、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、RTL/逻辑属性、DPI 与像素网格对齐、文本测量与图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME、无障碍几何桥接均仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。

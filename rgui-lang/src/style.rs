@@ -78,6 +78,12 @@ pub enum Overflow {
     Hidden,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZIndex {
+    Auto,
+    Integer(i32),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -109,6 +115,7 @@ pub struct Style {
     pub align_content: Option<AlignContent>,
     pub align_self: Option<AlignSelf>,
     pub order: Option<i32>,
+    pub z_index: Option<ZIndex>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -182,6 +189,7 @@ impl Style {
         self.align_content = other.align_content.or(self.align_content);
         self.align_self = other.align_self.or(self.align_self);
         self.order = other.order.or(self.order);
+        self.z_index = other.z_index.or(self.z_index);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

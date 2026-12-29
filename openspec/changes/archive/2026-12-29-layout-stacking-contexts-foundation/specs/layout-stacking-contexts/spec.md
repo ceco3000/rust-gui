@@ -1,0 +1,143 @@
+# layout-stacking-contexts Specification
+
+## Purpose
+
+定义静态 `z-index` 与层叠上下文基础：公开 `ZIndex` 类型与 `Style.z_index` 级联，扩展 `style!` 编译期语法，明确根与显式整数节点创建层叠上下文、上下文内负/正常/正三组稳定排序、子上下文原子性与不逃逸、`LayoutNode` 可查询元数据，以及显示列表与命中测试共享最终 `stacking_order` 的契约。
+
+## ADDED Requirements
+
+### Requirement: ZIndex 类型与 Style 字段公开并逐字段级联
+
+系统 SHALL 在 `rgui_lang` 公开 `ZIndex::{Auto, Integer(i32)}` 并由根模块重导出，`ZIndex` SHALL 支持 `Debug`、`Clone`、`Copy`、`PartialEq` 与 `Eq`。`Style` SHALL 新增 `z_index: Option<ZIndex>` 且缺省为 `None`，并继续保持 `Default + Clone + PartialEq`；`Style::apply_over` SHALL 使用 `other.z_index.or(self.z_index)` 逐字段覆盖。
+
+#### Scenario: 从根模块构造与匹配 ZIndex
+- **WHEN** 调用方从 `rgui_lang` 根模块导入 `ZIndex`，并构造 `ZIndex::Auto`、`ZIndex::Integer(-1)`、`ZIndex::Integer(0)`、`ZIndex::Integer(1)` 及 `i32::MIN`/`i32::MAX`
+- **THEN** 所有值可复制、比较并按公开变体匹配，`Style::default().z_index` 为 `None`
+
+#### Scenario: 显式 Auto 与 Integer 覆盖而 None 保留旧值
+- **WHEN** 基础样式设置 `z_index: Some(ZIndex::Integer(3))`，覆盖规则分别设置 `Some(ZIndex::Auto)`、`Some(ZIndex::Integer(-2))` 与 `None`，再反向以 `Some(ZIndex::Integer(5))` 覆盖基础 `Some(ZIndex::Auto)`
+- **THEN** 显式 `Auto` 合并为 `Some(ZIndex::Auto)`，显式整数合并为对应 `Some(ZIndex::Integer(_))`，`None` 保留原值，且级联不改变其他样式字段
+
+### Requirement: style! 编译期接受 z-index auto 与有符号整数
+
+`style!` SHALL 在编译期接受 `z-index: auto` 与十进制有符号整数，分别展开为 `Some(rgui_lang::ZIndex::Auto)` 与 `Some(rgui_lang::ZIndex::Integer(_))`。整数 SHALL 允许可选的前导 `+` 或 `-`，后接一个或多个 ASCII 十进制数字，并完整落在 `i32` 范围内；`+0` 与 `-0` SHALL 归一化为 `ZIndex::Integer(0)`，允许前导零。同规则内重复声明 SHALL 以最后一次为准。宏 SHALL 直接展开公开枚举字面量，不得引入运行期解析。
+
+#### Scenario: 展开合法 z-index 声明
+- **WHEN** 在 `style!` 中分别声明 `z-index: auto`、`z-index: -1`、`z-index: 0`、`z-index: +10`、`z-index: -0`、`z-index: 007`、`z-index: -2147483648` 与 `z-index: 2147483647`，并在同一规则中连续声明两个合法值
+- **THEN** 宏成功展开为对应的 `Some(ZIndex::...)` 字面量，`+0` 与 `-0` 展开为 `Integer(0)`，重复声明以最后一次为准
+
+#### Scenario: 非法 z-index 值编译失败
+- **WHEN** `style!` 收到 `z-index:`、`z-index: `、`z-index: 1.5`、`z-index: 1e2`、`z-index: 1px`、`z-index: 10%`、`z-index: 0x10`、`z-index: 1_000`、`z-index: + 1`、`z-index: AUTO`、`z-index: none`、`z-index: initial`、`z-index: inherit`、`z-index: unset`、`z-index: 2147483648` 或 `z-index: -2147483649` 之一
+- **THEN** 编译失败并给出包含 `z-index` 语境的声明错误，不生成可执行样式规则
+
+### Requirement: 根节点与显式整数节点建立层叠上下文
+
+根节点 SHALL 始终建立根层叠上下文，且根节点的 `z-index` SHALL NOT 参与父级排序或向上逃逸。非根节点 SHALL 当且仅当其归一化 `z_index` 为 `ZIndex::Integer(_)` 时建立独立层叠上下文；负整数、`0` 与正整数均创建上下文，`ZIndex::Auto` 与缺省值不创建。`LayoutNode` SHALL 公开归一化后的 `pub z_index: ZIndex` 与 `pub stacking_context: bool`，其中根节点 `stacking_context` 恒为 `true`，非根节点等于其 `z_index` 是否为显式整数。
+
+#### Scenario: 根节点始终为上下文且自身值不改变排序
+- **WHEN** 根节点分别使用缺省 `z-index`、`z-index: auto`、`z-index: -10` 与 `z-index: 10`，其子节点均未设置显式整数
+- **THEN** 四次布局的根节点 `stacking_context` 均为 `true` 且 `z_index` 保留对应归一化值，子节点顺序与缺省情况完全一致
+
+#### Scenario: 非根显式整数创建上下文而 Auto 不创建
+- **WHEN** 根节点下的节点分别使用 `z-index: auto`、缺省值、`z-index: -1`、`z-index: 0` 与 `z-index: 1`
+- **THEN** 前两个节点 `stacking_context` 为 `false` 且 `z_index == ZIndex::Auto`，后三个节点 `stacking_context` 为 `true` 且 `z_index` 分别为对应的 `Integer` 值
+
+#### Scenario: 极值整数与不可见节点保留确定元数据
+- **WHEN** 程序化样式为节点设置 `ZIndex::Integer(i32::MIN)` 或 `ZIndex::Integer(i32::MAX)`，并将节点置于隐藏祖先裁剪之外
+- **THEN** 布局不 panic，节点保留对应 `z_index`、`stacking_context = true` 与确定排序位置，只因 `visible = false` 不进入显示列表和命中结果
+
+### Requirement: 层叠上下文内部按负、正常、正三组稳定排序
+
+系统 SHALL 使用布局树的根先序作为唯一稳定先序基准：根节点优先，随后按源子节点顺序递归遍历完整子树；flex `order` 的视觉定位 SHALL NOT 改变该先序。对每个层叠上下文 `C`，系统 SHALL 只把最近祖先层叠上下文为 `C` 的后代纳入 `C` 的排序成员；显式整数节点作为原子子上下文加入且不向内为 `C` 收集，`Auto` 节点自身加入且继续向内收集。`C` 的输出顺序 SHALL 为：上下文节点自身 → 负数组 → 正常流组 → 正数组。负数组 SHALL 按 `z-index` 升序、同值按节点先序；正数组 SHALL 按 `z-index` 升序、同值按节点先序；正常流组由 `Auto` 节点与 `Integer(0)` 子上下文组成，SHALL 统一按节点先序。
+
+#### Scenario: 负正常正三组按固定次序排列
+- **WHEN** 同一层叠上下文包含重叠的 `Integer(-1)`、`Auto`、`Integer(0)` 与 `Integer(1)` 成员，且节点先序与组次序冲突
+- **THEN** 最终 `stacking_order` 严格满足负数组小于正常流组、正常流组小于正数组，负数和正数内部按数值升序排列
+
+#### Scenario: 相同 z-index 与正常流按先序决胜
+- **WHEN** 上下文内存在两个 `Integer(2)`、两个 `Integer(-2)` 以及交错排列的多个 `Auto` 与 `Integer(0)` 成员
+- **THEN** 同值负/正子上下文按节点先序递增，`Auto` 与 `Integer(0)` 在正常流组中统一按节点先序递增，不因变体不同而额外分层
+
+#### Scenario: 上下文节点自身先于其负整数后代
+- **WHEN** 一个显式整数层叠上下文自身包含 `Integer(-100)` 后代，且该上下文作为另一上下文的子上下文参与排序
+- **THEN** 在该子上下文自己的连续图层内，上下文节点自身先输出，随后才是负数组后代，上下文节点不会因其内部负值而退到自身后代之后
+
+### Requirement: 子层叠上下文原子化且非上下文节点不阻断外层排序
+
+显式整数子层叠上下文的全部节点 SHALL 在最终顺序中连续出现并作为整体参与父上下文排序；其内部任意负值或正值 SHALL NOT 与父上下文的其他成员交错或逃逸到父上下文之外。`Auto` 节点 SHALL NOT 创建隔离层；其显式整数后代 SHALL 归最近祖先层叠上下文分组，并可在该上下文内排到其他正常流成员之前或之后。`Integer(0)` 子上下文 SHALL 在正常流位置完整输出其内部顺序后再输出后续正常流成员。
+
+#### Scenario: 子上下文内部极大正数不越过外层兄弟
+- **WHEN** 外层上下文包含 `Integer(2)` 子树、该子树内部包含 `Integer(999)` 后代，并包含后续 `Integer(3)` 兄弟
+- **THEN** 整棵 `Integer(2)` 子树（包括 `Integer(999)`）的最终顺序均小于 `Integer(3)` 兄弟，内部极值不逃逸
+
+#### Scenario: Integer(0) 在正常流位置作为原子层输出
+- **WHEN** 根上下文按先序包含 `Integer(0)` 节点 A、A 内部的 `Integer(5)` 后代以及后续 `Auto` 节点 B
+- **THEN** A 与其内部 `Integer(5)` 后代连续输出，且均先于正常流中按先序排在 A 之后的 B
+
+#### Scenario: Auto 祖先不阻断显式整数后代参与外层排序
+- **WHEN** 根上下文包含一个 `Auto` 节点 A，A 的后代分别包含 `Integer(5)` 与 `Integer(-5)`，另有一个按先序排在 A 之后的 `Auto` 节点 B
+- **THEN** `Integer(5)` 参与根上下文正数组并排在 A 与 B 的正常流绘制之后，`Integer(-5)` 参与根上下文负数组并排在正常流绘制之前，A 自身仍留在正常流先序位置
+
+### Requirement: z-index 不改变布局几何、裁剪、可见性、树关系与 flex order
+
+`z-index` SHALL 只影响节点的 `z_index`、`stacking_context` 与最终 `stacking_order`，SHALL NOT 改变任何节点的 `border_box`、`content_box`、`clip_rect`、`visible`、`parent`、`children`、`source_id`、`source_path`、节点 ID、flex 布局求解或 `order` 定位结果。高 `z-index` 节点 SHALL 继续受视口与隐藏祖先裁剪；不可见节点 SHALL 继续不生成绘制命令且不参与命中。裁剪上下文与层叠上下文 SHALL 相互独立：`overflow: hidden` 不创建层叠上下文，显式整数 `z-index` 不创建裁剪区。flex `order` SHALL NOT 改变根先序或相同 `z-index` 的决胜顺序。
+
+#### Scenario: 仅改变 z-index 保持全部布局与树字段
+- **WHEN** 对同一含嵌套节点、隐藏祖先与 flex `order` 的视图，仅在缺省、负数、零、正数及不同上下文嵌套之间改变 `z-index` 并重复执行 `compute_layout`
+- **THEN** 各次结果的节点数量、节点 ID、父子关系、来源 ID/路径、全部几何矩形、裁剪矩形、可见性与 flex 定位坐标逐项相同，仅 `z_index`、`stacking_context`、`stacking_order` 按规则变化
+
+#### Scenario: 高 z-index 仍被隐藏祖先与视口裁剪
+- **WHEN** 一个设置 `z-index: 2147483647` 的后代部分或完全越出隐藏祖先边框盒或目标视口
+- **THEN** 其有效 `clip_rect` 仍按原隐藏祖先与视口规则计算，越出裁剪区域不绘制且不可命中，完全被裁掉时 `visible = false`
+
+#### Scenario: flex order 只改变坐标而不改变先序决胜
+- **WHEN** 两个同 `z-index` 兄弟通过 flex `order` 交换视觉位置，分别将两者设为 `Integer(2)` 或保持 `Auto`
+- **THEN** 两者的边框盒坐标随 `order` 改变，但最终 `stacking_order` 仍按源树先序决定，不把 flex 视觉位置当作层叠先序
+
+### Requirement: 显示列表与命中测试共享最终 stacking_order
+
+`LayoutTree::display_list` SHALL 仅为 `visible = true` 节点生成命令，并按最终 `stacking_order` 升序输出；每个节点背景先于边框的既有命令结构保持不变。`LayoutTree::hit_test` SHALL 忽略非有限点与 `visible = false` 节点，按最终 `stacking_order` 降序检查，仅当查询点同时位于节点有效 `clip_rect` 与 `border_box` 内时返回首个节点。两者 SHALL 只读取布局树写入的最终 `stacking_order`，不得重新解析样式、判断上下文或计算排序；透明节点 SHALL 继续可命中。
+
+#### Scenario: 显示顺序与命中顺序互为逆序
+- **WHEN** 根上下文包含重叠的负整数、正常流与正整数节点并调用 `display_list` 与 `hit_test`
+- **THEN** 显示命令按最终 `stacking_order` 升序排列，重叠点命中按同一顺序降序返回最上层可见节点，背景色或边框是否存在不改变命中资格
+
+#### Scenario: 隐藏的最高层节点被跳过
+- **WHEN** 重叠点同时位于一个低层可见节点与一个高层 `visible = false` 节点内
+- **THEN** 高层节点不生成命令且命中测试跳过它，命中结果为次高可见节点
+
+#### Scenario: 透明高 z-index 节点仍优先命中
+- **WHEN** 一个无背景也无边框的可见正整数节点覆盖一个带背景的正常流节点，两者裁剪区域都包含目标点
+- **THEN** 显示列表不产生透明节点的矩形命令，但命中测试仍返回具有更高最终 `stacking_order` 的透明节点 ID
+
+### Requirement: 缺省与显式 Auto 保持既有先序和渲染基线
+
+在无任何显式整数 `z-index` 时，根节点 SHALL 是唯一层叠上下文，所有其他节点 SHALL 作为正常流 `Auto` 成员按建树先序输出，最终 `stacking_order` SHALL 与原建树先序（根为 `0`、其余按先序递增）逐项一致。缺省 `None` 与显式 `Some(ZIndex::Auto)` SHALL 产生相同布局、显示列表、命中与像素结果；根节点单独设置整数 `z-index` 时子节点顺序 SHALL 仍保持先序。既有 `320 x 200`、盒模型、多行 flex 与 `overflow` 场景 SHALL 保持几何、裁剪、命令与 CPU/GPU 像素基线不变。
+
+#### Scenario: 缺省与显式 Auto 结果完全一致
+- **WHEN** 分别使用缺省 `z-index` 与显式 `z-index: auto` 对既有 `320 x 200` 垂直切片场景执行布局、显示列表生成、命中与 CPU/GPU 渲染
+- **THEN** 两次结果的节点字段、先序 `stacking_order`、裁剪、可见性、命令、命中与像素输出完全一致，并与改动前基线一致
+
+#### Scenario: 重复计算产生确定的层叠顺序
+- **WHEN** 对含嵌套层叠上下文、相同 `z-index` 与 flex `order` 的视图连续执行两次布局计算
+- **THEN** 两次结果的 `z_index`、`stacking_context`、`stacking_order` 及全部既有布局字段逐项相同
+
+### Requirement: 层叠排序保持 CPU/GPU 一致与架构红线
+
+含 `z-index` 与层叠上下文的场景 SHALL 继续产生单一 `DisplayList` 并被 CPU 与 GPU 后端共同消费，两个后端的目标尺寸、命令与重叠像素结果 SHALL 保持现有 CPU/GPU 一致性契约与容差。工作区 SHALL NOT 引入新 crate/第三方依赖、反向边、循环依赖、`unsafe`、运行期 CSS/HTML/JS 解释器、JIT 或 tracing GC。
+
+#### Scenario: 重叠 z-index 场景双后端一致
+- **WHEN** 运行含负整数、正常流、正整数与嵌套层叠上下文的垂直切片或集成渲染场景，并分别使用 CPU 与 GPU 后端
+- **THEN** 两个后端消费同一显示列表并在现有容差内产生一致的重叠像素结果，同时既有缺省场景基线不回归
+
+#### Scenario: 依赖与安全红线保持
+- **WHEN** 执行工作区依赖策略、元数据检查与源码静态检查
+- **THEN** 依赖拓扑仍向下无环，组件直接依赖集合未扩张，不出现 `unsafe`、动态解释器、JIT 或 GC 依赖
+
+### Requirement: 文档与蓝图记录层叠上下文迭代边界
+
+系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与 `docs/verification.md`，准确记录本次 `ZIndex`/`z-index` 子集、根与显式整数上下文、三组排序、原子性、化简边界、实际通过的验证命令与仍未实现的定位/滚动/完整 CSS 层叠能力。
+
+#### Scenario: 文档能力与真实证据一致
+- **WHEN** 本轮实现完成后核对文档、蓝图、规格与验证记录
+- **THEN** 文档一致说明仅实现了静态 `z-index: auto|<integer>` 与层叠上下文基础，明确绝对/固定/粘性定位、滚动、分轴溢出、完整 CSS 绘制阶段、`opacity`/`transform`/`isolation` 上下文、grid、文本与增量布局仍未实现，且所有测试数字与命令来自实际运行结果

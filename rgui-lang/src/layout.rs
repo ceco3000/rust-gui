@@ -3,6 +3,7 @@ use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
     FlexWrap, JustifyContent, Length, Overflow, Style, StyleQuery, StyleSheet, Tag, ViewNode,
+    ZIndex,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -237,6 +238,7 @@ struct NormalizedStyle {
     align_content: AlignContent,
     align_self: AlignSelf,
     order: i32,
+    z_index: ZIndex,
 }
 
 impl NormalizedStyle {
@@ -269,6 +271,7 @@ impl NormalizedStyle {
             align_content: style.align_content.unwrap_or(AlignContent::Stretch),
             align_self: style.align_self.unwrap_or(AlignSelf::Auto),
             order: style.order.unwrap_or(0),
+            z_index: style.z_index.unwrap_or(ZIndex::Auto),
         }
     }
 
@@ -629,6 +632,8 @@ pub struct LayoutNode {
     pub clip_rect: Rect,
     pub visible: bool,
     pub stacking_order: u32,
+    pub z_index: ZIndex,
+    pub stacking_context: bool,
     paint: LayoutPaint,
 }
 
@@ -746,10 +751,136 @@ pub fn compute_layout<M>(
             ancestor_clip: viewport,
         },
     );
-    LayoutTree {
+    let mut tree = LayoutTree {
         target,
         root: root_id,
         nodes: builder.nodes,
+    };
+    apply_stacking_order(&mut tree);
+    tree
+}
+
+#[derive(Debug, Clone, Copy)]
+enum StackingTask {
+    EmitNode(usize),
+    EmitContext(usize),
+}
+
+fn apply_stacking_order(tree: &mut LayoutTree) {
+    let count = tree.nodes.len();
+    let root_index = tree.root.index();
+    if count == 0 || root_index >= count {
+        return;
+    }
+
+    let mut preorder = Vec::with_capacity(count);
+    let mut preorder_rank = vec![usize::MAX; count];
+    let mut pending = vec![root_index];
+    while let Some(index) = pending.pop() {
+        if index >= count || preorder_rank[index] != usize::MAX {
+            continue;
+        }
+        preorder_rank[index] = preorder.len();
+        preorder.push(index);
+        for child in tree.nodes[index].children.iter().rev() {
+            let child_index = child.index();
+            if child_index < count && preorder_rank[child_index] == usize::MAX {
+                pending.push(child_index);
+            }
+        }
+    }
+    for (index, rank) in preorder_rank.iter_mut().enumerate() {
+        if *rank == usize::MAX {
+            *rank = preorder.len();
+            preorder.push(index);
+        }
+    }
+
+    let mut emitted = vec![false; count];
+    let mut output = Vec::with_capacity(count);
+    let mut tasks = vec![StackingTask::EmitContext(root_index)];
+    while let Some(task) = tasks.pop() {
+        match task {
+            StackingTask::EmitNode(index) => {
+                if !emitted[index] {
+                    emitted[index] = true;
+                    output.push(index);
+                }
+            }
+            StackingTask::EmitContext(context_index) => {
+                if emitted[context_index] {
+                    continue;
+                }
+                emitted[context_index] = true;
+                output.push(context_index);
+
+                let mut negative = Vec::new();
+                let mut normal = Vec::new();
+                let mut positive = Vec::new();
+                let mut descendants = Vec::new();
+                for child in tree.nodes[context_index].children.iter().rev() {
+                    descendants.push(child.index());
+                }
+
+                while let Some(index) = descendants.pop() {
+                    let node = &tree.nodes[index];
+                    if node.stacking_context && index != context_index {
+                        match node.z_index {
+                            ZIndex::Auto => {
+                                normal.push((preorder_rank[index], index, false));
+                            }
+                            ZIndex::Integer(value) if value < 0 => {
+                                negative.push((value, preorder_rank[index], index));
+                            }
+                            ZIndex::Integer(0) => {
+                                normal.push((preorder_rank[index], index, true));
+                            }
+                            ZIndex::Integer(value) => {
+                                positive.push((value, preorder_rank[index], index));
+                            }
+                        }
+                        continue;
+                    }
+                    normal.push((preorder_rank[index], index, false));
+                    for child in node.children.iter().rev() {
+                        descendants.push(child.index());
+                    }
+                }
+
+                negative.sort_by_key(|(value, rank, _)| (*value, *rank));
+                normal.sort_by_key(|(rank, _, _)| *rank);
+                positive.sort_by_key(|(value, rank, _)| (*value, *rank));
+
+                let mut sequence =
+                    Vec::with_capacity(negative.len() + normal.len() + positive.len());
+                for (_, _, index) in negative {
+                    sequence.push(StackingTask::EmitContext(index));
+                }
+                for (_, index, is_context) in normal {
+                    if is_context {
+                        sequence.push(StackingTask::EmitContext(index));
+                    } else {
+                        sequence.push(StackingTask::EmitNode(index));
+                    }
+                }
+                for (_, _, index) in positive {
+                    sequence.push(StackingTask::EmitContext(index));
+                }
+                for task in sequence.into_iter().rev() {
+                    tasks.push(task);
+                }
+            }
+        }
+    }
+
+    for index in preorder {
+        if !emitted[index] {
+            emitted[index] = true;
+            output.push(index);
+        }
+    }
+    for (order, index) in output.into_iter().enumerate() {
+        tree.nodes[index].stacking_order = u32::try_from(order).unwrap_or(u32::MAX);
     }
 }
 
@@ -765,19 +896,31 @@ struct TraversalContext<'a, 'b> {
     ancestor_clip: Rect,
 }
 
+struct AppendNodeContext<'a> {
+    parent: Option<LayoutNodeId>,
+    source_path: Vec<usize>,
+    style: &'a Style,
+    norm: &'a NormalizedStyle,
+    clip_rect: Rect,
+}
+
 impl LayoutBuilder<'_> {
     fn append_node<M>(
         &mut self,
         node: &ViewNode<M>,
         border_box: Rect,
-        parent: Option<LayoutNodeId>,
-        source_path: Vec<usize>,
-        style: &Style,
-        clip_rect: Rect,
+        context: AppendNodeContext<'_>,
     ) -> LayoutNodeId {
+        let AppendNodeContext {
+            parent,
+            source_path,
+            style,
+            norm,
+            clip_rect,
+        } = context;
         let id = LayoutNodeId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
-        let content_box = clamped_content_box(border_box, style.padding.unwrap_or(0.0));
+        let content_box = clamped_content_box(border_box, norm.padding);
         let paint = LayoutPaint {
             background_color: style.background_color,
             border_color: style.border_color,
@@ -789,6 +932,8 @@ impl LayoutBuilder<'_> {
             && border_box.intersects(clip_rect)
             && content_box.width >= 0.0
             && content_box.height >= 0.0;
+        let z_index = norm.z_index;
+        let stacking_context = parent.is_none() || matches!(z_index, ZIndex::Integer(_));
         self.nodes.push(LayoutNode {
             id,
             parent,
@@ -801,6 +946,8 @@ impl LayoutBuilder<'_> {
             clip_rect,
             visible,
             stacking_order,
+            z_index,
+            stacking_context,
             paint,
         });
         id
@@ -819,21 +966,24 @@ impl LayoutBuilder<'_> {
             ancestors,
             ancestor_clip,
         } = traversal;
+        let norm = NormalizedStyle::from_style(style);
         let clip_rect = normalize_clip_rect(ancestor_clip);
         let id = self.append_node(
             node,
             border_box,
-            parent,
-            source_path.clone(),
-            style,
-            clip_rect,
+            AppendNodeContext {
+                parent,
+                source_path: source_path.clone(),
+                style,
+                norm: &norm,
+                clip_rect,
+            },
         );
         if node.children.is_empty() {
             return id;
         }
 
         let content = self.nodes[id.index()].content_box;
-        let norm = NormalizedStyle::from_style(style);
         let child_ancestor_clip = match norm.overflow {
             Overflow::Hidden => intersect_or_empty(clip_rect, border_box),
             Overflow::Visible => clip_rect,
@@ -1229,6 +1379,8 @@ mod tests {
             clip_rect: Rect::new(0.0, 0.0, 100.0, 100.0),
             visible,
             stacking_order,
+            z_index: ZIndex::Auto,
+            stacking_context: parent.is_none(),
             paint: LayoutPaint::default(),
         }
     }

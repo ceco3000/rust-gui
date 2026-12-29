@@ -1,6 +1,7 @@
 use rgui_lang::{
     style, AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, JustifyContent,
     Length, Overflow, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
+    ZIndex,
 };
 
 #[test]
@@ -469,4 +470,43 @@ fn style_macro_parses_overflow_keywords_and_last_declaration_wins() {
     assert_eq!(sheet.rules()[0].style.overflow, Some(Overflow::Visible));
     assert_eq!(sheet.rules()[1].style.overflow, Some(Overflow::Hidden));
     assert_eq!(sheet.rules()[2].style.overflow, Some(Overflow::Visible));
+}
+
+#[test]
+fn style_macro_parses_z_index_keywords_and_integers() {
+    let sheet = style! { "
+        .auto { z-index: auto; }
+        .negative { z-index: -1; }
+        .zero { z-index: 0; }
+        .plus { z-index: +10; }
+        .plus-zero { z-index: +0; }
+        .minus-zero { z-index: -0; }
+        .leading { z-index: 007; }
+        .min { z-index: -2147483648; }
+        .max { z-index: 2147483647; }
+        .override { width: 12px; background-color: #010203; z-index: 3; z-index: auto; }
+    " };
+
+    assert_eq!(sheet.rules()[0].style.z_index, Some(ZIndex::Auto));
+    assert_eq!(sheet.rules()[1].style.z_index, Some(ZIndex::Integer(-1)));
+    assert_eq!(sheet.rules()[2].style.z_index, Some(ZIndex::Integer(0)));
+    assert_eq!(sheet.rules()[3].style.z_index, Some(ZIndex::Integer(10)));
+    assert_eq!(sheet.rules()[4].style.z_index, Some(ZIndex::Integer(0)));
+    assert_eq!(sheet.rules()[5].style.z_index, Some(ZIndex::Integer(0)));
+    assert_eq!(sheet.rules()[6].style.z_index, Some(ZIndex::Integer(7)));
+    assert_eq!(
+        sheet.rules()[7].style.z_index,
+        Some(ZIndex::Integer(i32::MIN))
+    );
+    assert_eq!(
+        sheet.rules()[8].style.z_index,
+        Some(ZIndex::Integer(i32::MAX))
+    );
+    let override_style = &sheet.rules()[9].style;
+    assert_eq!(override_style.z_index, Some(ZIndex::Auto));
+    assert_eq!(override_style.width, Some(Length::Px(12.0)));
+    assert_eq!(
+        override_style.background_color,
+        Some(rgui_graphics_core::Color::rgb(1, 2, 3))
+    );
 }

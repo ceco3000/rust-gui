@@ -35,5 +35,12 @@ fn main() {
         .overflow-visible { overflow: visible; }
         .overflow-hidden { overflow: hidden; }
         .overflow-last-wins { overflow: visible; overflow: hidden; overflow: visible; }
+        .z-index-values {
+            z-index: auto;
+            z-index: -2147483648;
+            z-index: +2147483647;
+            z-index: 0;
+        }
+        .z-index-last-wins { z-index: 4; z-index: +0; z-index: -0; z-index: 007; }
     " };
 }

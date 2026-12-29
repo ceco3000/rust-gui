@@ -92,3 +92,86 @@ fn clipped_layout_renders_consistently_on_cpu_and_gpu() {
         .unwrap_or(0);
     assert!(max_diff <= 3, "clipped layout max channel diff: {max_diff}");
 }
+
+#[test]
+fn overlapping_z_index_contexts_render_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::{DrawCommand, RenderTarget};
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .wrap { width: 0px; height: 0px; flex-shrink: 0; }
+        .neg { width: 90px; height: 90px; flex-shrink: 0; background-color: #0000ff; }
+        .normal { width: 80px; height: 80px; flex-shrink: 0; background-color: #00ff00; }
+        .pos-layer { width: 70px; height: 70px; flex-shrink: 0; background-color: #ff0000; }
+        .inner-high { width: 60px; height: 60px; flex-shrink: 0; background-color: #ffff00; }
+        .over { width: 45px; height: 45px; flex-shrink: 0; background-color: #ff00ff; }
+        .neg-ctx { z-index: -1; }
+        .pos-ctx { z-index: 1; }
+        .inner-ctx { z-index: 999; }
+        .over-ctx { z-index: 2; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row class="wrap neg-ctx"><Panel id="neg" class="neg" /></Row>
+            <Row class="wrap"><Panel id="normal" class="normal" /></Row>
+            <Row class="wrap pos-ctx">
+                <Row class="wrap"><Panel id="pos_layer" class="pos-layer" /></Row>
+                <Row class="wrap inner-ctx"><Panel id="inner_high" class="inner-high" /></Row>
+            </Row>
+            <Row class="wrap over-ctx"><Panel id="over" class="over" /></Row>
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &styles, RenderTarget::new(120, 100));
+    let list = tree.display_list();
+    let fill_colors: Vec<Color> = list
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.color),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        fill_colors,
+        vec![
+            Color::rgb(0, 0, 0),
+            Color::rgb(0, 0, 255),
+            Color::rgb(0, 255, 0),
+            Color::rgb(255, 0, 0),
+            Color::rgb(255, 255, 0),
+            Color::rgb(255, 0, 255),
+        ]
+    );
+
+    let cpu = CpuRenderer::new().render(&list).unwrap();
+    assert_eq!(cpu.pixel(5, 5), Some([255, 0, 255, 255]));
+    assert_eq!(cpu.pixel(50, 50), Some([255, 255, 0, 255]));
+    assert_eq!(cpu.pixel(65, 65), Some([255, 0, 0, 255]));
+    assert_eq!(cpu.pixel(75, 75), Some([0, 255, 0, 255]));
+    assert_eq!(cpu.pixel(85, 85), Some([0, 0, 255, 255]));
+    assert_eq!(cpu.pixel(95, 95), Some([0, 0, 0, 255]));
+
+    let mut gpu = match GpuRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(RenderError::GpuUnavailable(reason)) => {
+            eprintln!("SKIP GPU overlapping z-index: explicit GpuUnavailable: {reason}");
+            return;
+        }
+        Err(other) => panic!("unexpected GPU error: {other}"),
+    };
+    let gpu_frame = gpu.render(&list).unwrap();
+    assert_eq!(cpu.target, gpu_frame.target);
+    let max_diff = cpu
+        .rgba8
+        .iter()
+        .zip(&gpu_frame.rgba8)
+        .map(|(left, right)| left.abs_diff(*right))
+        .max()
+        .unwrap_or(0);
+    eprintln!("overlapping z-index max channel difference: {max_diff}");
+    assert!(
+        max_diff <= 3,
+        "overlapping z-index max channel diff: {max_diff}"
+    );
+}

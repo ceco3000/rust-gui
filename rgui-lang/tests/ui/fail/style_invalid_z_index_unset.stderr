@@ -1,0 +1,5 @@
+error: 非法 z-index 'unset'
+ --> tests/ui/fail/style_invalid_z_index_unset.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { z-index: unset; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^
