@@ -24,7 +24,7 @@ apps/rgui-vertical-slice
 - 基础绘制层由 `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` 三个独立 crate 组成。三者只向下依赖，不依赖 `rgui-lang`、`rgui-macros`、组件或应用。
 - 语言层 `rgui-lang` 与所有组件只依赖 `rgui-graphics-core`，不直接依赖具体 CPU 或 GPU 后端。
 - 运行时层 `rgui-runtime` 位于语言/布局层之上、应用之下，只依赖 `rgui-lang` 与 `rgui-graphics-core`，不依赖 CPU/GPU 后端、组件、平台层或宏解析器；组件不得依赖 `rgui-runtime`。
-- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，仍是整个工作区中唯一同时连接组件层与两个具体后端的成员；它同时组合无窗口交互运行时与语言层。
+- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，仍是整个工作区中唯一同时连接组件层与两个具体后端的成员；它同时组合无窗口交互运行时、逻辑调度器与语言层。
 - 依赖方向始终向下；不存在反向依赖或环。
 
 ## 2. 三个绘制 crate 的职责
@@ -86,7 +86,7 @@ pub trait RenderBackend {
 
 `apps/rgui-vertical-slice` 以 `320 x 200` 视口组合 `rgui-component-counter-card`，通过 `script!` 编译出的本地状态更新逻辑处理点击，再把同一显示列表分别交给 CPU 与 GPU 后端：
 
-- 既有 `VerticalSlice` 保持手动状态分发接口；新增 `VerticalSliceSession` 通过 `InteractionRuntime` 接收规范化输入，按顺序应用消息，并在状态变化后重建视图与同步布局。
+- 既有 `VerticalSlice` 保持手动状态分发接口；`VerticalSliceSession` 私有组合 `InteractionRuntime` 与 `RuntimeScheduler`，通过前者接收规范化输入，通过后者接收逻辑时间、定时器与任务消息，并在状态变化后重建视图、同步布局与标记 `LAYOUT | PAINT` 帧请求。
 - 产物路径：`artifacts/renders/vertical-slice-cpu.png` 与 `artifacts/renders/vertical-slice-gpu.png`。
 - `--backend cpu`：CPU 成功退出 `0`；渲染或写文件失败退出 `1`。
 - `--backend gpu`：硬件 GPU 可用时退出 `0`；`GpuUnavailable` 或其他渲染失败退出 `1`，不回退生成 CPU 产物。
@@ -117,9 +117,21 @@ ViewNode + StyleSheet + RenderTarget
   → reducer
   → 新 ViewNode
   → sync
+  → RuntimeScheduler::invalidate(LAYOUT | PAINT)
+  → FrameRequest
+
+LogicalTime / timer / task
+  → RuntimeScheduler::advance_to / tick
+  → SchedulerTick<M>
+  → reducer（按消息顺序）
+  → 新 ViewNode + sync
+  → RuntimeScheduler::invalidate(LAYOUT | PAINT)
+  → take_frame
 ```
 
-- `rgui-runtime` 的无窗口交互子集以当前布局修订为唯一目标几何真值，提供规范输入、命中点击、`click` 冒泡、可见按钮焦点、`Enter`/`Space` 激活、类型化消息与确定性重放；它不拥有 reducer、事件循环、异步调度或平台适配，支持边界见 `docs/interaction-runtime.md`。
+- `InteractionRuntime<M>` 以当前布局修订为唯一目标几何真值，提供规范输入、命中点击、`click` 冒泡、可见按钮焦点、`Enter`/`Space` 激活、类型化消息与确定性重放；它不拥有 reducer、事件循环或平台适配，支持边界见 `docs/interaction-runtime.md`。
+- `RuntimeScheduler<M>` 与 `InteractionRuntime<M>` 并列，提供逻辑时间、可取消定时器、任务句柄、稳定消息总序、失效分类、帧请求合并与显式销毁；它不执行回调、不应用 reducer，也不执行树级失效传播、增量布局或实际绘制，支持边界见 `docs/runtime-scheduling.md`。
+- `VerticalSliceSession` 是两者的组合示例：输入消息与调度消息都按顺序交给既有 `update`，状态变化后同步布局并合并为 `LAYOUT | PAINT` 帧请求；调度器销毁后仍保留既有输入行为，但不再生成帧请求。
 
 语言细节见 `docs/language-subset.md`。
 

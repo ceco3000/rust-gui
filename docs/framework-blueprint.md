@@ -2,9 +2,9 @@
 
 > **文档性质**：框架开发蓝图（Framework Blueprint），不是开发计划、迭代排期或 Backlog。
 > **用途**：定义“完整 GUI 框架”的目标形态、必须补齐的能力域、架构不变量与迭代判据，供每次迭代定位差距和判断进展。
-> **基线**：2026-12-29，分层架构重建后的离屏垂直切片与无窗口交互基础（11 个 workspace package）。
+> **基线**：2026-12-29，分层架构重建后的离屏垂直切片、无窗口交互与确定性调度基础（11 个 workspace package）。
 > **权威关系**：本文不替代 OpenSpec 规格、架构决策记录或验证报告；涉及行为契约的变更仍需单独形成规格并验证。
-> **关联文档**：[架构说明](architecture.md)、[交互运行时说明](interaction-runtime.md)、[编译期语言子集](language-subset.md)、[组件开发指南](component-guide.md)、[验证报告](verification.md)、[绘制基础规格](../openspec/specs/rendering-foundation/spec.md)、[编译期语言规格](../openspec/specs/compile-time-language/spec.md)、[组件包规格](../openspec/specs/component-packages/spec.md)。
+> **关联文档**：[架构说明](architecture.md)、[交互运行时说明](interaction-runtime.md)、[调度与失效说明](runtime-scheduling.md)、[编译期语言子集](language-subset.md)、[组件开发指南](component-guide.md)、[验证报告](verification.md)、[绘制基础规格](../openspec/specs/rendering-foundation/spec.md)、[编译期语言规格](../openspec/specs/compile-time-language/spec.md)、[组件包规格](../openspec/specs/component-packages/spec.md)。
 
 ## 1. 核心判断
 
@@ -42,7 +42,7 @@
 |---|---|---|---|
 | 基础绘制 | `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` | 共享几何/颜色/显示列表/帧契约；CPU 确定性光栅化；GPU `wgpu` 离屏渲染；CPU/GPU 输出一致性 | 窗口表面与呈现、路径/渐变/图片/阴影/变换、资源与场景模型、色彩管理、批处理与设备丢失恢复 |
 | 编译期语言 | `rgui-macros`、`rgui-lang` | `view!`、`style!`、`script!` 编译期展开为原生 Rust；无运行期 HTML/CSS/JS 解析器、JIT、tracing GC 或 VM；通过/失败编译测试 | 自定义组件标签、完整事件与状态契约、主题/状态选择、动画声明、异步行为与更完整的诊断体验 |
-| 交互运行时 | `rgui-runtime` | 只依赖 `rgui-lang` 与 `rgui-graphics-core`；规范输入、布局命中、`click` 冒泡、可见 `Button` 焦点、`Enter`/`Space` 激活、类型化消息与确定性重放；无窗口垂直切片接入 | 平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、异步任务/取消、时钟、失效传播、帧调度与错误边界 |
+| 状态与调度运行时 | `rgui-runtime` | 只依赖 `rgui-lang` 与 `rgui-graphics-core`；规范输入、布局命中、`click` 冒泡、可见 `Button` 焦点、`Enter`/`Space` 激活、类型化消息；逻辑时间、可取消定时器、任务句柄、失效分类、帧请求合并与确定性重放；无窗口垂直切片接入 | 平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、真实异步执行器与系统时钟集成、动画、树级失效传播、增量布局、帧绘制/呈现与错误边界 |
 | 组件层 | `rgui-component-panel`、`rgui-component-button`、`rgui-component-counter-card` | 独立 Cargo package；无环向下 DAG；静态组合与基础点击状态 | 通用属性/插槽/生命周期、焦点与禁用状态、主题化、可访问性语义、完整基础组件库 |
 | 应用与验证 | `rgui-vertical-slice`、`rgui-workspace-checks` | 既有手动状态分发与 `VerticalSliceSession` 无窗口交互会话；固定视口离屏渲染；PNG 产物；拓扑与运行期依赖审计 | 应用启动器、原生窗口与事件循环、平台输入/IME、多窗口/覆盖层、资源打包、调试与性能观测 |
 
@@ -55,9 +55,9 @@
 - `rgui-lang/src/view.rs` 的 `Tag` 固定为 `Column`、`Row`、`Panel`、`Label`、`Button`；`ViewNode` 保存静态消息绑定，尚未承载组件标识、焦点、禁用、状态或无障碍语义。
 - `rgui-lang/src/style.rs` 当前覆盖固定尺寸、基础 flex、间距、背景、边框和圆角等属性，样式按声明顺序覆盖，尚无主题令牌、继承、状态选择器和动画。
 - `rgui-macros/src/script.rs` 将白名单内的 Rust 语句直接展开为原生代码，但明确拒绝循环、`match`、闭包和异步块。
-- `rgui-runtime/src/runtime.rs` 已提供仅无窗口、显式同步的交互子集：以 `LayoutTree::hit_test` 命中、目标到根 `click` 冒泡、可见 `Button` 先序焦点与 `sync` 复核、`Enter`/`Space` 激活和确定性重放；尚无平台事件源、pointer capture、hover/disabled、快捷键优先级、异步任务、定时器、动画、失效传播或帧调度。
+- `rgui-runtime/src/runtime.rs` 已提供仅无窗口、显式同步的 `InteractionRuntime<M>`：以 `LayoutTree::hit_test` 命中、目标到根 `click` 冒泡、可见 `Button` 先序焦点与 `sync` 复核、`Enter`/`Space` 激活和确定性重放；尚无平台事件源、pointer capture、hover/disabled 或快捷键优先级。并列的 `rgui-runtime/src/schedule.rs` 提供 `RuntimeScheduler<M>` 的逻辑时间、定时器、任务句柄、失效分类与帧请求合并，但不拥有真实异步执行器、系统时钟、动画、树级失效传播、增量布局、实际绘制/呈现或错误边界。
 - `rgui-graphics-core/src/backend.rs` 的 `RenderBackend::render` 直接返回带完整 RGBA8 像素的 `Frame`；`rgui-graphics-gpu/src/lib.rs` 采用离屏纹理并向 CPU 回读，尚不存在窗口表面与直接呈现契约；当前 GPU 路径还会为绘制命令创建缓冲与绑定组，并在回读时同步等待。
-- 工作区已有无窗口交互运行时基础 crate `rgui-runtime`，但仍无窗口系统、原生平台与事件循环、IME、异步任务/时钟/帧调度、文本整形/字体/图片资源、可访问性语义或完整应用生命周期 package。
+- 工作区已有无窗口交互与确定性调度基础 crate `rgui-runtime`，但仍无窗口系统、原生平台与事件循环、IME、真实异步执行器与系统时钟集成、动画、文本整形/字体/图片资源、可访问性语义或完整应用生命周期 package。
 
 ## 3. “完整 GUI 框架”的目标定义
 
@@ -147,7 +147,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 | 样式、主题与动画 | L1 | L3–L4 | 级联语义、状态选择、主题令牌、系统外观与声明式动画 |
 | 编译期语言与宏 | L2 | L3–L4 | 自定义组件标签、丰富静态语法、事件/状态表达与诊断卫生性 |
 | 组件模型与基础组件库 | L1 | L3–L4 | 通用组件契约、生命周期、焦点/禁用/校验、主题化与通用控件库 |
-| 状态、事件与调度运行时 | L1–L2（仅无窗口交互子集） | L3–L4 | 已覆盖无窗口命中/点击冒泡、可见按钮焦点/键盘激活与确定性重放；仍缺平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、异步任务/取消、时钟、失效传播、帧调度与错误边界 |
+| 状态、事件与调度运行时 | L2（无窗口交互与确定性调度子集） | L3–L4 | 已覆盖无窗口命中/点击冒泡、可见按钮焦点/键盘激活、逻辑时间、可取消定时器、任务句柄、失效分类/帧合并与确定性重放；仍缺平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、真实异步执行器与系统时钟集成、动画、树级失效传播、增量布局、帧绘制/呈现与错误边界 |
 | 窗口、平台、输入与 IME | L0 | L3+（主平台） | 窗口/表面、事件循环、指针/键盘/IME/剪贴板/拖放/系统对话框 |
 | 无障碍与国际化 | L0 | L3–L4 | 语义树、键盘等价、屏幕阅读器桥接、本地化、RTL 与双向文本 |
 | 应用运行时与生命周期 | L0 | L3 | 启动器、多窗口/覆盖层、资源打包、关闭与错误生命周期 |
@@ -256,9 +256,9 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：提供统一的 UI 运行时，将平台输入转换为类型化事件，执行命中测试、捕获/冒泡或等价路由、焦点与快捷键处理、消息分发、状态更新、失效传播、异步任务与动画调度、帧合并和资源清理。
 
-**当前已覆盖**：独立 `rgui-runtime` crate 以 `LayoutTree` 为唯一目标几何真值，已建立规范输入、仅经 `hit_test` 的命中路由、同修订同目标点击状态机、目标到根 `click` 冒泡、可见 `Button` 先序焦点与 `sync` 复核、`Enter`/`Space` 键盘激活、类型化消息输出和确定性重放；`VerticalSliceSession` 已将这套子集接入真实布局几何并保留既有手动 `VerticalSlice` 与离屏渲染行为。该子集仍是由调用方显式驱动的无窗口运行时，不代表完整 GUI 运行时。
+**当前已覆盖**：独立 `rgui-runtime` crate 以 `LayoutTree` 为唯一目标几何真值，由 `InteractionRuntime<M>` 建立规范输入、仅经 `hit_test` 的命中路由、同修订同目标点击状态机、目标到根 `click` 冒泡、可见 `Button` 先序焦点与 `sync` 复核、`Enter`/`Space` 键盘激活、类型化消息输出和确定性重放；并列的 `RuntimeScheduler<M>` 建立单调逻辑时间、可取消定时器、任务句柄、取消/销毁、稳定消息总序、`LAYOUT`/`STYLE`/`PAINT`/`SEMANTICS` 显式失效分类、帧请求合并与确定性重放。`VerticalSliceSession` 已组合两者，在输入或定时/任务消息导致状态变化时同步布局并合并 `LAYOUT | PAINT` 帧请求，同时保留既有手动 `VerticalSlice` 与离屏渲染行为。该子集仍是由调用方显式驱动的无窗口基础，不代表完整 GUI 运行时。
 
-**当前差距**：没有平台事件循环、pointer capture、hover、disabled、右键/双击/多点触控、快捷键优先级、焦点陷阱与恢复、状态订阅、派生值、异步任务、取消、定时器、动画、失效传播、帧合并、帧调度或错误边界；GPU 渲染仍采用同步初始化与回读等待。调用方仍负责应用消息并在状态变化后显式重建视图与 `sync`。
+**当前差距**：没有平台事件循环、pointer capture、hover、disabled、右键/双击/多点触控、快捷键优先级、焦点陷阱与恢复、状态订阅、派生值、真实异步执行器/线程/后台 I/O、系统时钟集成、外部工作超时取消、动画、树级失效传播、增量布局/样式重算、帧绘制/呈现或错误边界；GPU 渲染仍采用同步初始化与回读等待。调用方仍负责应用消息并在状态变化后显式重建视图与 `sync`，`RuntimeScheduler` 不执行回调或 reducer。`Invalidation` 当前是显式分类与合并结果，不是自动传播系统。
 
 **目标契约**：
 
@@ -407,6 +407,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 | 1.0 | 2026-12-29 | 分层架构重建后的离屏垂直切片 | 初始框架开发蓝图 |
 | 1.1 | 2026-12-29 | 布局树、几何查询与命中测试基础闭环 | 布局树与命中测试形成基础闭环；不改变完整布局目标与其余差距 |
 | 1.2 | 2026-12-29 | 无窗口交互运行时基础闭环 | 补充无窗口命中/点击冒泡、可见按钮焦点/键盘激活与确定性重放基线；不改变完整运行时与平台目标 |
+| 1.3 | 2026-12-29 | 无窗口确定性调度与失效基础闭环 | 补充逻辑时间、可取消定时器、任务句柄、显式失效分类/帧合并与垂直切片接入基线；不改变平台事件循环、真实异步执行、动画与增量传播目标 |
 
 维护约定：
 

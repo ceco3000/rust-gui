@@ -368,3 +368,72 @@ cargo metadata --no-deps --format-version 1
 - 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响本命令退出码，也不是本轮引入。
 - 本轮无 UI 视觉或结构性设计改动，且交付物仍为无窗口、离屏的 Rust 交互/渲染基础，不创建浏览器页面或原生窗口，因此未执行 Chrome CDP 截图；验证采用单元/集成测试、工作区策略检查、CPU/GPU PNG 与 SHA-256 对比。
 - 本轮仅建立无窗口交互运行时子集，不代表完整 GUI 运行时；平台事件循环、pointer capture、hover/disabled、焦点陷阱、异步任务、取消、定时器、失效传播、帧调度、无障碍语义树与屏幕阅读器等仍未实现，详见 `docs/interaction-runtime.md` 与 `docs/framework-blueprint.md` 的剩余差距说明。
+
+## 13. 无窗口确定性调度与失效基础迭代验证
+
+- 验证日期：`2026-12-29`
+- Route：`T2 | OpenSpec + Superpowers + ECC/Rust`
+- 变更：`headless-scheduling-invalidation-foundation`
+- 基线 `HEAD`：`ca29701 feat(runtime): add headless interaction runtime foundation`
+- 当前状态：实现、审查与验证已完成，交付审批已通过，变更已归档至 `openspec/changes/archive/2026-12-29-headless-scheduling-invalidation-foundation/`；尚未提交、尚未推送。
+
+### 13.1 验证命令与实际结果
+
+以下命令在实现、测试、审查与验证文档写入后执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+openspec validate headless-scheduling-invalidation-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+实际结果：
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 Clippy 错误或新增警告；Cargo 仍报告既有第三方 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `51` 个 test-result 分组、`124 passed / 0 failed / 0 ignored`；较上一迭代的 `96` 项增加 `28` 项测试。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组、`9 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 均成功生成产物，当前硬件 GPU 可用，未出现 `GpuUnavailable`。
+- `openspec validate headless-scheduling-invalidation-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'headless-scheduling-invalidation-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package；`rgui-runtime` 的正常直接依赖恰好为 `rgui-graphics-core` 与 `rgui-lang`。
+
+### 13.2 CPU/GPU 垂直切片证据
+
+`rgui-vertical-slice --backend both` 生成：
+
+- `artifacts/renders/vertical-slice-cpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- `artifacts/renders/vertical-slice-gpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- 两份产物尺寸、字节数与哈希完全一致，且与上一迭代基线哈希相同，表明新增调度器与 `VerticalSliceSession` 调度接入未改变既有垂直切片的 CPU/GPU 像素输出。
+
+### 13.3 新增测试与覆盖矩阵
+
+本轮新增测试共 `28` 项，分布如下：
+
+| 位置 | 数量 | 覆盖范围 |
+|---|---:|---|
+| `rgui-runtime/tests/schedule_models.rs` | 3 | `LogicalTime` 毫秒表示与溢出边界、`Invalidation` 四分类与并集/包含/空掩码、标识/消息/错误数据模型契约 |
+| `rgui-runtime/tests/scheduler.rs` | 12 | 定时器截止时间与递增不复用 `TimerId`、零延迟、同截止时间稳定排序、取消、任务创建/完成/取消与重复或迟到完成拒绝、定时器与任务统一 `(due_at, sequence)` 排序、单调推进与回退无副作用、溢出无副作用、同一时间点新工作、`dispose` 幂等与 fail-closed、诊断计数查询 |
+| `rgui-runtime/tests/invalidation.rs` | 5 | 空失效不建帧、非空失效创建 `FrameRequest`、多次失效复用 `FrameId` 与首次 `requested_at` 并合并掩码、`take_frame` 单次消费与新帧重新编号、时间推进不隐式建帧、销毁清除帧并拒绝后续失效 |
+| `rgui-runtime/tests/schedule_replay.rs` | 2 | 独立调度器实例执行相同脚本得到逐项一致的 tick、来源、时间、标识、计数与帧请求；无共享状态与全局可变状态，单调 ID/序列按实例独立起始 |
+| `apps/rgui-vertical-slice/tests/scheduling_session.rs` | 6 | 真实按钮输入触发单次合并 `LAYOUT | PAINT` 帧、定时器与任务消息按序增量更新 `CounterCard` 状态、同时间多消息顺序、取消任务不写回状态、销毁清理后拒绝调度与不再建帧、空推进/未命中输入不建帧及既有接口回归 |
+
+### 13.4 OpenSpec、任务与依赖约束
+
+- OpenSpec 活动变更 `headless-scheduling-invalidation-foundation` 通过严格校验；`tasks.md` 为 `22/22` 已勾选，Superpowers 计划为 `35/35` 已勾选且执行状态为“已完成，等待交付确认。”。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮新增源码与测试无 `unsafe`，未引入运行期 HTML/CSS/JS 解释器、脚本引擎、动态执行器、JIT、tracing GC、线程、全局可变状态或外部 VM。
+- `rgui-runtime` 正常直接依赖仍恰好为 `rgui-lang` 与 `rgui-graphics-core`；不依赖 CPU/GPU 后端、组件、应用或宏解析依赖；组件直接与传递依赖均不包含 `rgui-runtime`；workspace 内部依赖图无环并保持向下拓扑。
+- 本轮未新增外部第三方依赖，`Cargo.toml`/`Cargo.lock` 无新增外部包记录；调度能力全部由 `rgui-runtime` 内部显式状态与标准库 `BTreeMap` 实现。
+- 既有 `InteractionRuntime<M>` 未修改（`rgui-runtime/src/runtime.rs` 不在本轮 diff 中），`VerticalSlice` 既有公开接口、显示列表内容与渲染输出契约保持不变。
+
+### 13.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响本命令退出码，也不是本轮引入。
+- 本轮无 UI 视觉或结构性设计改动，且交付物为无窗口、离屏的 Rust 调度与失效基础，不创建浏览器页面或原生窗口，因此未执行 Chrome CDP 截图；验证采用单元/集成测试、工作区策略检查、CPU/GPU PNG 尺寸与 SHA-256 对比。
+- 本轮仅建立无窗口确定性调度与失效子集，不代表完整 GUI 运行时或异步执行器；真实系统时钟、线程池、后台 I/O、`Future`/`Waker`、超时中断、panic 捕获、动画插值、过渡、增量布局、树级失效传播、实际绘制/呈现、无障碍语义树与屏幕阅读器等仍未实现，详见 `docs/runtime-scheduling.md`、`docs/interaction-runtime.md` 与 `docs/framework-blueprint.md` 的剩余差距说明。
+- 本轮已完成归档（`openspec/changes/archive/2026-12-29-headless-scheduling-invalidation-foundation/`，同步主规格 `openspec/specs/headless-scheduling-invalidation/`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。

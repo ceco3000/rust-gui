@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-12-29
+goal: 建立无窗口确定性调度与失效传播基础，覆盖逻辑时钟、可取消定时任务、失效合并与帧请求
+affected_areas:
+  - rgui-runtime
+  - rgui-vertical-slice
+  - docs
+  - openspec

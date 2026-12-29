@@ -1,12 +1,12 @@
 # rgui 无窗口交互运行时说明
 
-本文记录 `rgui-runtime` 在当前迭代中已经建立的无窗口交互子集：规范化输入、布局同步、点击路由与冒泡、可见按钮焦点、键盘激活、类型化消息输出以及确定性重放。对应行为规格位于 `openspec/changes/headless-interaction-runtime-foundation/`，本轮能力不代表完整的 GUI 运行时。
+本文记录 `rgui-runtime` 中的 `InteractionRuntime<M>` 已经建立的无窗口交互子集：规范化输入、布局同步、点击路由与冒泡、可见按钮焦点、键盘激活、类型化消息输出以及确定性重放。调度与失效合并由同 crate 并列的 `RuntimeScheduler<M>` 提供，见 [无窗口确定性调度与失效基础说明](runtime-scheduling.md)。交互行为规格位于 `openspec/changes/headless-interaction-runtime-foundation/`，本轮能力不代表完整的 GUI 运行时。
 
 ## 1. 定位与边界
 
 - `rgui-runtime` 是独立 workspace crate，正常依赖恰好为 `rgui-lang` 与 `rgui-graphics-core`，不依赖 CPU/GPU 后端、组件、平台适配、宏解析器或运行期动态引擎。
 - 运行时以当前 `ViewNode<M>`、`StyleSheet` 与 `RenderTarget` 为输入，通过 `compute_layout` 保存唯一的当前 `LayoutTree`，并返回类型化消息 `Vec<M>` 供调用方处理。
-- 运行时仅是无窗口、由调用方显式驱动的交互基础。它不拥有 reducer、不创建窗口、不运行事件循环，也不负责异步任务或帧调度。
+- `InteractionRuntime<M>` 仅是无窗口、由调用方显式驱动的交互基础。它不拥有 reducer、不创建窗口、不运行事件循环，也不负责异步任务或帧调度；逻辑时间、定时器、任务句柄、失效分类与帧请求合并由同 crate 并列的 `RuntimeScheduler<M>` 提供，二者由调用方或 `VerticalSliceSession` 组合。
 - 当前已建立的能力闭环是：输入事件 → 布局命中/焦点路由 → 类型化消息 → 调用方更新状态并重建视图 → 显式 `sync` 新布局。
 
 ## 2. 公开 API
@@ -71,7 +71,7 @@ impl<M: Clone> InteractionRuntime<M> {
 - 构造时内部修订号从 `1` 开始；每次 `sync` 以饱和递增更新修订号、替换当前视图与布局，并无条件清除尚未完成的按下次态。
 - `sync` 本身不产生消息。调用方应先按顺序应用 `dispatch` 返回的消息，自行判断状态是否变化，再重建视图并显式调用 `sync`。
 - `sync` 会按 `source_path + source_id + visible + Tag::Button` 复核焦点：同一来源路径、同一 `source_id`（包括两者均为 `None`）且仍为可见按钮时保留焦点并更新为新的节点 ID；否则清除焦点。
-- 焦点失效时不会自动转移到其他按钮。当前运行时不提供自动失效传播、布局重排调度或稳定列表 key。
+- 焦点失效时不会自动转移到其他按钮。`InteractionRuntime` 本身不提供自动失效传播、布局重排调度或稳定列表 key；`RuntimeScheduler<M>` 已提供显式失效分类与帧请求合并，但不包含树级失效传播、增量布局或稳定节点身份。
 
 ## 5. 点击状态机与冒泡
 
@@ -115,11 +115,11 @@ impl<M: Clone> InteractionRuntime<M> {
 - 运行时没有全局可变状态、时钟、随机数、线程调度或无序容器依赖；相同初始输入与相同事件/同步脚本在独立实例中应得到逐项一致的结果。
 - 重放需要保持相同的初始 `ViewNode`、`StyleSheet`、`RenderTarget`，以及相同的 `InputEvent` 序列、`sync` 边界与同步时传入的新视图/样式/视口。
 - `rgui-runtime/tests/replay.rs` 通过记录每一步的消息序列、焦点与完整 `LayoutTree`，验证两个独立实例的确定性重放一致，并验证无命中、错位、离屏与无效输入序列重复执行不产生额外消息且不 panic。
-- 无窗口确定性是当前子集的保证；平台事件循环、异步任务与帧合并的调度顺序仍需在后续运行时迭代建立。
+- 无窗口确定性是交互子集的保证；`RuntimeScheduler<M>` 为逻辑时间、定时器、任务和帧合并提供确定性顺序，但平台事件循环、真实异步执行器、系统时钟集成与动画调度仍需在后续运行时迭代建立。
 
 ## 9. 垂直切片示例
 
-`apps/rgui-vertical-slice/src/lib.rs` 在保留既有 `VerticalSlice` 手动接口与 CPU/GPU 渲染契约的同时，新增 `VerticalSliceSession`：
+`apps/rgui-vertical-slice/src/lib.rs` 在保留既有 `VerticalSlice` 手动接口与 CPU/GPU 渲染契约的同时，新增 `VerticalSliceSession`。会话私有组合 `InteractionRuntime<CounterCardEvent>` 与 `RuntimeScheduler<CounterCardEvent>`，调度入口与帧合并细节见 [无窗口确定性调度与失效基础说明](runtime-scheduling.md)：
 
 ```rust
 pub struct VerticalSliceSession { /* 私有状态 */ }
@@ -144,8 +144,8 @@ impl VerticalSliceSession {
 }
 ```
 
-- `VerticalSliceSession::new` 初始化 `CounterCardState` 与 `InteractionRuntime<CounterCardEvent>`，布局由当前 `counter_card_view`、`counter_card_styles` 和 `320 x 200` 视口计算。
-- `handle_input` 先把输入交给运行时派发，再将返回的 `CounterCardEvent` 按顺序交给既有 `update`；只有状态发生变化时才重建 `ViewNode` 并调用 `runtime.sync`，同时返回本次消息序列。
+- `VerticalSliceSession::new` 初始化 `CounterCardState`、`InteractionRuntime<CounterCardEvent>` 与 `RuntimeScheduler<CounterCardEvent>`，布局由当前 `counter_card_view`、`counter_card_styles` 和 `320 x 200` 视口计算。
+- `handle_input` 先把输入交给运行时派发，再将返回的 `CounterCardEvent` 按顺序交给既有 `update`；只有状态发生变化时才重建 `ViewNode` 并调用 `runtime.sync`，同时标记 `Invalidation::LAYOUT | Invalidation::PAINT`，并返回本次消息序列。
 - `display_list` 仍从当前状态生成既有显示列表，因此真实按钮几何上的点击或键盘激活会改变计数和按钮颜色，且不改变原有 `VerticalSlice` 接口或 CPU/GPU 渲染路径。
 - `apps/rgui-vertical-slice/tests/interaction_session.rs` 使用布局树中的真实 `Button` 边框盒中心，覆盖指针点击、`Tab`/`Shift+Tab`、`Enter`/`Space`、状态同步后的焦点保留以及无效/未命中输入不改变会话状态。
 
@@ -154,7 +154,7 @@ impl VerticalSliceSession {
 - 不实现原生窗口、操作系统事件循环、IME、剪贴板、拖放或系统对话框。
 - 不实现 pointer capture、hover、disabled 状态、右键、双击、多点触控或滚轮。
 - 不实现快捷键优先级、焦点陷阱、焦点恢复、禁用控件过滤或完整键盘导航。
-- 不实现异步任务、取消、定时器、动画、失效传播、帧合并、帧调度或错误边界。
+- `InteractionRuntime` 本身不实现异步执行器、真实时钟、后台任务、动画、失效传播或帧调度；同 crate 的 `RuntimeScheduler` 已提供逻辑时间、定时器、任务句柄、显式失效分类与帧请求合并，但不提供真实异步执行、树级失效传播、增量布局或错误边界。
 - 不实现无障碍语义树、平台无障碍桥接或国际化输入行为。
 - 不引入运行期 HTML/CSS/JS 解析器、脚本引擎、JIT、tracing GC 或外部 VM，也不改变 workspace 的 `unsafe_code = "deny"` 约束。
 - 不修改布局算法、引入增量布局或改变现有绘制后端的输出契约。
