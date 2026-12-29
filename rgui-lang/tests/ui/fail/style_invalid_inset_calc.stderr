@@ -1,0 +1,5 @@
+error: 非法 bottom 值 'calc(10px)'
+ --> tests/ui/fail/style_invalid_inset_calc.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { bottom: calc(10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

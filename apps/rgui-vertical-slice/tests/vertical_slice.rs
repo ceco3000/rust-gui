@@ -175,3 +175,65 @@ fn overlapping_z_index_contexts_render_consistently_on_cpu_and_gpu() {
         "overlapping z-index max channel diff: {max_diff}"
     );
 }
+
+#[test]
+fn relative_positioning_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .slot { width: 0px; height: 100px; flex-shrink: 0; }
+        .neg { width: 70px; height: 70px; flex-shrink: 0; position: relative; left: -10px; top: 20px; background-color: #0000ff; z-index: -1; }
+        .pos { width: 80px; height: 80px; flex-shrink: 0; position: relative; left: 20px; top: 10px; background-color: #ff0000; z-index: 1; }
+        .clip { width: 60px; height: 60px; flex-shrink: 0; overflow: hidden; position: relative; left: 10px; top: 10px; background-color: #00ff00; z-index: 2; }
+        .child { width: 100px; height: 30px; flex-shrink: 0; position: relative; left: 0px; top: 35px; background-color: #ffff00; z-index: 1; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row class="slot"><Panel id="neg" class="neg" /></Row>
+            <Row class="slot"><Panel id="pos" class="pos" /></Row>
+            <Row class="slot"><Row id="clip" class="clip"><Panel id="child" class="child" /></Row></Row>
+        </Row>
+    };
+    let target = RenderTarget::new(120, 100);
+    let tree = compute_layout(&view_node, &styles, target);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert!(!list.commands.is_empty());
+
+    let cpu = CpuRenderer::new().render(&list).unwrap();
+    assert_eq!(cpu.target, target);
+    assert_eq!(cpu.pixel(30, 50), Some([255, 255, 0, 255]));
+    assert_eq!(cpu.pixel(30, 65), Some([255, 255, 0, 255]));
+    assert_eq!(cpu.pixel(80, 50), Some([255, 0, 0, 255]));
+    assert_eq!(cpu.pixel(30, 72), Some([255, 0, 0, 255]));
+    assert_eq!(cpu.pixel(15, 15), Some([0, 255, 0, 255]));
+    assert_eq!(cpu.pixel(5, 25), Some([0, 0, 255, 255]));
+    assert_eq!(cpu.pixel(50, 80), Some([255, 0, 0, 255]));
+    assert_eq!(cpu.pixel(5, 5), Some([0, 0, 0, 255]));
+    assert_eq!(cpu.pixel(90, 95), Some([0, 0, 0, 255]));
+
+    let mut gpu = match GpuRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(RenderError::GpuUnavailable(reason)) => {
+            eprintln!("SKIP GPU relative positioning: explicit GpuUnavailable: {reason}");
+            return;
+        }
+        Err(other) => panic!("unexpected GPU error: {other}"),
+    };
+    let gpu_frame = gpu.render(&list).unwrap();
+    assert_eq!(cpu.target, gpu_frame.target);
+    let max_diff = cpu
+        .rgba8
+        .iter()
+        .zip(&gpu_frame.rgba8)
+        .map(|(left, right)| left.abs_diff(*right))
+        .max()
+        .unwrap_or(0);
+    eprintln!("relative positioning max channel difference: {max_diff}");
+    assert!(
+        max_diff <= 3,
+        "relative positioning max channel diff: {max_diff}"
+    );
+}

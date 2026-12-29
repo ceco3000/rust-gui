@@ -1,0 +1,5 @@
+error: 不支持的 position 值 'absolute'
+ --> tests/ui/fail/style_invalid_position_absolute.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { position: absolute; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

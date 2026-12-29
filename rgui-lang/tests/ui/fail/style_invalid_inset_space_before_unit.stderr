@@ -1,0 +1,5 @@
+error: 非法 right 值 '10 px'
+ --> tests/ui/fail/style_invalid_inset_space_before_unit.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { right: 10 px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^

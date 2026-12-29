@@ -1,6 +1,6 @@
 use rgui_lang::{
-    BoxSizing, Length, Overflow, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet,
-    Tag, ZIndex,
+    BoxSizing, Inset, Length, Overflow, Position, Selector, SelectorPart, Style, StyleQuery,
+    StyleRule, StyleSheet, Tag, ZIndex,
 };
 
 fn class_selector(name: &str) -> Selector {
@@ -237,4 +237,123 @@ fn apply_over_cascades_z_index_with_explicit_auto_and_none() {
     ])
     .resolve(&query);
     assert_eq!(explicit_zero.z_index, Some(ZIndex::Integer(0)));
+}
+
+fn assert_position_traits<T: std::fmt::Debug + Clone + Copy + PartialEq + Eq>() {}
+fn assert_inset_traits<T: std::fmt::Debug + Clone + Copy + PartialEq>() {}
+
+#[test]
+fn position_and_inset_are_public_reexported_and_default_to_none() {
+    assert_position_traits::<Position>();
+    assert_inset_traits::<Inset>();
+    assert_eq!(Position::Static, Position::Static);
+    assert_eq!(Position::Relative, Position::Relative);
+    assert_ne!(Position::Static, Position::Relative);
+    assert_eq!(Inset::Auto, Inset::Auto);
+    assert_eq!(Inset::Px(-4.5), Inset::Px(-4.5));
+    assert_eq!(Inset::Percent(25.0), Inset::Percent(25.0));
+    assert_ne!(Inset::Px(0.0), Inset::Auto);
+    assert_ne!(Inset::Px(25.0), Inset::Percent(25.0));
+    let copied_position = Position::Relative;
+    let copied_inset = Inset::Px(12.0);
+    assert_eq!(copied_position, Position::Relative);
+    assert_eq!(copied_inset, Inset::Px(12.0));
+    assert_eq!(Length::Px(-1.0), Length::Px(-1.0));
+
+    let style = Style::default();
+    assert_eq!(style.position, None);
+    assert_eq!(style.top, None);
+    assert_eq!(style.right, None);
+    assert_eq!(style.bottom, None);
+    assert_eq!(style.left, None);
+}
+
+#[test]
+fn apply_over_cascades_position_and_all_four_insets_independently() {
+    let base = StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            position: Some(Position::Relative),
+            top: Some(Inset::Px(10.0)),
+            right: Some(Inset::Percent(5.0)),
+            bottom: Some(Inset::Px(-3.0)),
+            left: Some(Inset::Px(7.0)),
+            width: Some(Length::Px(40.0)),
+            ..Style::default()
+        },
+    };
+    let preserve = StyleRule {
+        selector: class_selector("override"),
+        style: Style::default(),
+    };
+    let replace = StyleRule {
+        selector: class_selector("override"),
+        style: Style {
+            position: Some(Position::Static),
+            top: Some(Inset::Auto),
+            right: Some(Inset::Px(20.0)),
+            bottom: None,
+            left: Some(Inset::Percent(12.5)),
+            ..Style::default()
+        },
+    };
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+
+    let preserved = StyleSheet::new(vec![base.clone(), preserve]).resolve(&query);
+    assert_eq!(preserved.position, Some(Position::Relative));
+    assert_eq!(preserved.top, Some(Inset::Px(10.0)));
+    assert_eq!(preserved.right, Some(Inset::Percent(5.0)));
+    assert_eq!(preserved.bottom, Some(Inset::Px(-3.0)));
+    assert_eq!(preserved.left, Some(Inset::Px(7.0)));
+    assert_eq!(preserved.width, Some(Length::Px(40.0)));
+
+    let replaced = StyleSheet::new(vec![base, replace]).resolve(&query);
+    assert_eq!(replaced.position, Some(Position::Static));
+    assert_eq!(replaced.top, Some(Inset::Auto));
+    assert_eq!(replaced.right, Some(Inset::Px(20.0)));
+    assert_eq!(replaced.bottom, Some(Inset::Px(-3.0)));
+    assert_eq!(replaced.left, Some(Inset::Percent(12.5)));
+    assert_eq!(replaced.width, Some(Length::Px(40.0)));
+}
+
+#[test]
+fn apply_over_explicit_auto_overrides_inset_while_none_keeps_each_edge() {
+    let base = StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            position: Some(Position::Relative),
+            top: Some(Inset::Px(1.0)),
+            right: Some(Inset::Px(2.0)),
+            bottom: Some(Inset::Percent(3.0)),
+            left: Some(Inset::Px(4.0)),
+            ..Style::default()
+        },
+    };
+    let auto_edges = StyleRule {
+        selector: class_selector("override"),
+        style: Style {
+            top: Some(Inset::Auto),
+            right: Some(Inset::Auto),
+            bottom: Some(Inset::Auto),
+            left: Some(Inset::Auto),
+            ..Style::default()
+        },
+    };
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+    let resolved = StyleSheet::new(vec![base, auto_edges]).resolve(&query);
+    assert_eq!(resolved.position, Some(Position::Relative));
+    assert_eq!(resolved.top, Some(Inset::Auto));
+    assert_eq!(resolved.right, Some(Inset::Auto));
+    assert_eq!(resolved.bottom, Some(Inset::Auto));
+    assert_eq!(resolved.left, Some(Inset::Auto));
 }

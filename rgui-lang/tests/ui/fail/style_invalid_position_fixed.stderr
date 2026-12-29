@@ -1,0 +1,5 @@
+error: 不支持的 position 值 'fixed'
+ --> tests/ui/fail/style_invalid_position_fixed.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { position: fixed; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^

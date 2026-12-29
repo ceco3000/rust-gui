@@ -479,3 +479,82 @@ fn background_command_precedes_border_command_for_same_node() {
     assert_eq!(stroke.color, Color::rgb(171, 205, 239));
     assert_eq!(stroke.clip, Some(Clip::new(node.clip_rect)));
 }
+
+#[test]
+fn relative_offset_hit_testing_uses_final_rect_and_rejects_non_finite_points() {
+    let sheet = style! { "
+        .root { width: 200px; height: 100px; align-items: flex-start; }
+        .box { width: 60px; height: 60px; flex-shrink: 0; position: relative; left: 40px; top: 20px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root"><Panel id="box" class="box" /></Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 100));
+    let box_node = node_by_id(&tree, "box");
+
+    assert_eq!(box_node.border_box, Rect::new(40.0, 20.0, 60.0, 60.0));
+    assert_eq!(tree.hit_test(Point::new(40.0, 20.0)), Some(box_node.id));
+    assert_eq!(tree.hit_test(Point::new(99.9, 79.9)), Some(box_node.id));
+    assert_eq!(tree.hit_test(Point::new(100.0, 20.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(39.9, 20.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(50.0, 79.9)), Some(box_node.id));
+    assert_eq!(tree.hit_test(Point::new(50.0, 80.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(f32::NAN, 30.0)), None);
+    assert_eq!(tree.hit_test(Point::new(50.0, f32::INFINITY)), None);
+    assert_eq!(tree.hit_test(Point::new(f32::NEG_INFINITY, f32::NAN)), None);
+}
+
+#[test]
+fn relative_offsets_combine_with_z_index_for_hit_testing() {
+    let sheet = style! { "
+        .root { width: 200px; height: 120px; align-items: flex-start; }
+        .slot { width: 0px; height: 80px; flex-shrink: 0; }
+        .box { width: 80px; height: 50px; flex-shrink: 0; position: relative; }
+        .high { left: 40px; top: 20px; z-index: 5; background-color: #ff0000; }
+        .normal { left: 20px; top: 10px; z-index: 0; background-color: #00ff00; }
+        .low { left: 10px; top: 5px; z-index: -2; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row class="slot"><Panel id="low" class="box low" /></Row>
+            <Row class="slot"><Panel id="normal" class="box normal" /></Row>
+            <Row class="slot"><Panel id="high" class="box high" /></Row>
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 120));
+    let low = node_by_id(&tree, "low");
+    let normal = node_by_id(&tree, "normal");
+    let high = node_by_id(&tree, "high");
+
+    assert_eq!(low.border_box, Rect::new(10.0, 5.0, 80.0, 50.0));
+    assert_eq!(normal.border_box, Rect::new(20.0, 10.0, 80.0, 50.0));
+    assert_eq!(high.border_box, Rect::new(40.0, 20.0, 80.0, 50.0));
+    assert!(high.stacking_order > normal.stacking_order);
+    assert!(normal.stacking_order > low.stacking_order);
+
+    let fills: Vec<(Rect, Color)> = tree
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some((fill.rect, fill.color)),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        fills,
+        vec![
+            (low.border_box, Color::rgb(0, 0, 255)),
+            (normal.border_box, Color::rgb(0, 255, 0)),
+            (high.border_box, Color::rgb(255, 0, 0)),
+        ]
+    );
+    assert_eq!(tree.hit_test(Point::new(50.0, 30.0)), Some(high.id));
+    assert_eq!(tree.hit_test(Point::new(25.0, 15.0)), Some(normal.id));
+    assert_eq!(tree.hit_test(Point::new(12.0, 52.0)), Some(low.id));
+    assert_eq!(tree.hit_test(Point::new(95.0, 50.0)), Some(high.id));
+    assert_eq!(tree.hit_test(Point::new(30.0, 57.0)), Some(normal.id));
+    assert_eq!(tree.hit_test(Point::new(120.0, 30.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(150.0, 100.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(205.0, 30.0)), None);
+}

@@ -698,6 +698,73 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 19. 2026-12-29：相对定位与 inset 偏移基础迭代
+
+### 19.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-relative-positioning-foundation` 实现完成后、归档前真实执行：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+cargo metadata --no-deps --format-version 1
+openspec validate layout-relative-positioning-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅有既有第三方依赖 `block v0.1.6`（经 `metal v0.31.0 -> wgpu-hal v24.0.4 -> wgpu v24.0.5` 引入）的 future-incompatibility 提示，按用户指令忽略且不修改依赖链。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `58` 个 test-result 分组，`270 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 双后端运行完成，仅有上述第三方依赖提示。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，布局视口示例运行完成，仅有上述第三方依赖提示。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package、`11` 个 workspace member，未新增 crate 或第三方依赖，`Cargo.toml` / `Cargo.lock` 无变化。
+- `openspec validate layout-relative-positioning-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-relative-positioning-foundation' is valid`（归档前执行）。
+- 归档后校验：`openspec validate --archived --strict --no-interactive` 退出码 `0`，输出 `Totals: 10 passed, 0 failed (10 items)`；`openspec validate layout-relative-positioning --type spec --strict --no-interactive` 与 `openspec validate layout-tree-foundation --type spec --strict --no-interactive` 均退出码 `0`，分别输出 `Specification 'layout-relative-positioning' is valid` 与 `Specification 'layout-tree-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+
+### 19.2 CPU/GPU 渲染与兼容基线
+
+- 既有七组 CPU/GPU 渲染产物（`artifacts/renders/` 下 `vertical-slice`、`layout-desktop/mobile`、`layout-wrap-desktop/mobile`、`box-model-desktop/mobile`）的尺寸、字节数与 SHA-256 与上一迭代基线逐项一致：
+  - `vertical-slice-cpu/gpu.png`：`320 x 200`、`4902` bytes、SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`
+  - `layout-desktop-cpu/gpu.png`：`320 x 200`、`7873` bytes、SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`
+  - `layout-mobile-cpu/gpu.png`：`720 x 1280`、`78621` bytes、SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`
+  - `layout-wrap-desktop-cpu/gpu.png`：`320 x 200`、`6795` bytes、SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`
+  - `layout-wrap-mobile-cpu/gpu.png`：`720 x 1280`、`37456` bytes、SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`
+  - `box-model-desktop-cpu/gpu.png`：`320 x 200`、`6112` bytes、SHA-256 `3bd3f9bcb2fa4c497726341eb004812b073ce227e8c38206c18ff135da8a842d`
+  - `box-model-mobile-cpu/gpu.png`：`720 x 1280`、`47699` bytes、SHA-256 `b77ed0031f400d9b96d825e70dc1dea57fb1fd45318f9a32d2ea7afa2538553c`
+- 新增 `relative_positioning_renders_consistently_on_cpu_and_gpu`（`apps/rgui-vertical-slice/tests/vertical_slice.rs`）在内存帧上断言相对定位偏移后的 CPU/GPU 渲染结果一致，并断言 CPU/GPU 最大通道差在既有容差内；该场景不额外写入静态 PNG，既有七组基线与双后端运行结果均未变化。
+
+### 19.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_relative_positioning.rs`：新增 `16` 项，覆盖四方向正负偏移、同轴优先级与 `Auto` 回退、缺省/`Static` 忽略 inset、父节点正常流 `content_box` 百分比、根视口百分比与零尺寸包含块、非有限 inset 归一化且不误回退、正常流关系与 flex 顺序不变、行列换行不重排、祖先偏移累计但 `relative_offset` 仅本地、静态中间节点继承与根偏移平移全树、百分比先解析后平移、极大有限偏移保持有限且确定一致、固定视口裁剪与移出后移回、隐藏祖先按最终 `border_box` 裁剪后代、嵌套隐藏祖先空交集、`display_list` 与 `hit_test` 共享最终几何与 `z-index` 顺序。
+- `rgui-lang/tests/layout_overflow_clipping.rs`：共 `11` 项，其中新增 `4` 项覆盖相对偏移使用固定视口裁剪并在移回后恢复可见、根偏移保持目标视口裁剪、隐藏祖先最终边框盒裁剪相对后代、嵌套隐藏祖先相对偏移后交集为空。
+- `rgui-lang/tests/hit_testing.rs`：共 `12` 项，其中新增 `2` 项覆盖相对偏移命中测试使用最终矩形并拒绝非有限查询点、相对偏移与 `z-index` 组合的命中顺序。
+- `rgui-lang/tests/layout_stacking_contexts.rs`：共 `16` 项，其中新增 `1` 项覆盖相对定位不创建层叠上下文且不改变 `z_index`/`stacking_context`/`stacking_order`。
+- `rgui-lang/tests/style_model.rs`：共 `10` 项，其中新增 `3` 项覆盖 `Position`/`Inset` 公共 API、根重导出与默认值，以及 `apply_over` 五字段独立级联、显式 `Auto` 覆盖 inset 与 `None` 保留各边。
+- `rgui-lang/tests/style_macro.rs`：共 `15` 项，新增 `style_macro_parses_position_and_signed_insets_into_typed_literals`，并更新 `rgui-lang/tests/ui/pass/style_valid.rs` 覆盖 `static`/`relative`、`auto`、正负 px/百分比/裸数字、前导零与 `.5` 形式、`+0`/`-0`、按值归一化及重复声明。
+- 编译失败夹具：新增 `6` 组 `rgui-lang/tests/ui/fail/style_invalid_position_*.rs` 与对应 `.stderr`（`absolute`、`case`、`empty`、`extra_token`、`fixed`、`sticky`），以及 `16` 组 `rgui-lang/tests/ui/fail/style_invalid_inset_*.rs` 与对应 `.stderr`（`auto_case`、`calc`、`em`、`empty`、`exponent`、`extra_token`、`hex`、`infinite`、`multiple_decimals`、`nan`、`overflow`、`rem`、`space_after_sign`、`space_before_unit`、`underscore`、`vw`），诊断均包含对应属性语境。
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs`：共 `5` 项，新增 `relative_positioning_renders_consistently_on_cpu_and_gpu`。
+
+### 19.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-relative-positioning-foundation` 已通过严格校验并归档至 `openspec/changes/archive/2026-12-29-layout-relative-positioning-foundation/`，主规格已同步至 `openspec/specs/layout-relative-positioning/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`；归档后 `openspec validate --archived --strict --no-interactive` 退出码 `0`（`Totals: 10 passed, 0 failed (10 items)`），两份主规格校验均退出码 `0`。归档同步提示的 delta Purpose ignored 不影响需求同步与校验。当前尚未提交、尚未推送。
+- 已批准的 `proposal.md`、`design.md` 与 `specs/*/spec.md` 保持批准内容未修改，主规格已按 OpenSpec 归档流程同步；实现与测试覆盖按批准规格推进。
+- 归档后的任务清单 `openspec/changes/archive/2026-12-29-layout-relative-positioning-foundation/tasks.md` 全部 `31/31` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-29-layout-relative-positioning-foundation.md` 执行状态更新为“已完成实现、验证与归档。”，计划正文的规格路径保持批准时文本以维持 `plan_approved` 摘要有效，归档位置以本节与一致性报告为准。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-29-layout-relative-positioning-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-29-layout-relative-positioning-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 第 1–18 节是历史迭代记录，其中关于此前迭代的归档、审批、测试数量与能力边界属于对应历史时点；本轮结论以第 19 节、审查报告与 `.codex/delivery-state.json` 为准。
+
+### 19.5 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码，按用户指令忽略。
+- 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据来自真实 CPU/GPU 离屏渲染与测试断言，无 Chrome CDP 截图需求。
+- 本轮仅完成 `position: static|relative` 与四边有符号 `px`/百分比/裸数字/`auto` inset 的相对定位基础子集，不代表完整 CSS 定位或完整 GUI 布局系统；`absolute`/`fixed`/`sticky` 定位、完整包含块规则、inset 自动对中/拉伸求解、`transform`/`translate`、滚动偏移与滚动条、分轴溢出、完整 CSS 绘制阶段层叠、`opacity`/`transform`/`filter`/`isolation` 触发的层叠上下文、grid、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、RTL/逻辑属性、DPI 与像素网格对齐、文本测量与图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME、无障碍几何桥接均仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 当前变更已归档、主规格已同步，尚未提交、尚未推送；归档后已重新记录一致性审计与归档证据，归档改动使上一轮 `delivery_approved` 摘要失效，需按门禁流程重新取得用户显式确认后推进 `archived` 门禁。最终交付门禁与归档状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
 ## 18. 2026-12-29：静态 z-index 与层叠上下文基础迭代
 
 ### 18.1 完整质量门禁命令与结果

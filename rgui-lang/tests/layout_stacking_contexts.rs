@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Clip, DrawCommand, Point, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, LayoutNode, LayoutTree, Overflow, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Tag, ViewNode, ZIndex,
+    compute_layout, style, view, LayoutNode, LayoutTree, Overflow, Position, Selector,
+    SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode, ZIndex,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -827,4 +827,89 @@ fn high_z_index_clipping_keeps_uncovered_low_layers_drawable_and_hittable() {
     assert_eq!(tree.hit_test(Point::new(10.0, 60.0)), Some(low.id));
     assert_eq!(tree.hit_test(Point::new(150.0, 30.0)), Some(tree.root()));
     assert_eq!(tree.hit_test(Point::new(205.0, 10.0)), None);
+}
+
+#[test]
+fn relative_positioning_preserves_stacking_metadata_and_order() {
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Row).id("root").extend_child(vec![
+        ViewNode::new(Tag::Row)
+            .class_str("slot")
+            .extend_child(ViewNode::new(Tag::Panel).id("neg").class_str("box neg")),
+        ViewNode::new(Tag::Row).class_str("slot").extend_child(
+            ViewNode::new(Tag::Row)
+                .id("ctx")
+                .class_str("box ctx")
+                .extend_child(vec![
+                    ViewNode::new(Tag::Panel)
+                        .id("inner_low")
+                        .class_str("inner inner_low"),
+                    ViewNode::new(Tag::Panel)
+                        .id("inner_high")
+                        .class_str("inner inner_high"),
+                ]),
+        ),
+        ViewNode::new(Tag::Row)
+            .class_str("slot")
+            .extend_child(ViewNode::new(Tag::Panel).id("pos").class_str("box pos")),
+        ViewNode::new(Tag::Row)
+            .class_str("slot")
+            .extend_child(ViewNode::new(Tag::Panel).id("auto").class_str("box auto")),
+    ]);
+    let baseline_sheet = style! { "
+        .root { width: 200px; height: 120px; align-items: flex-start; }
+        .slot { width: 0px; height: 80px; flex-shrink: 0; }
+        .box { width: 60px; height: 60px; flex-shrink: 0; }
+        .inner { width: 20px; height: 20px; flex-shrink: 0; }
+        .neg { z-index: -2; background-color: #0000ff; }
+        .ctx { z-index: 1; }
+        .inner_low { z-index: -1; }
+        .inner_high { z-index: 2; }
+        .pos { z-index: 3; background-color: #ff0000; }
+        .auto { background-color: #00ff00; }
+    " };
+    let positioned_sheet = style! { "
+        .root { width: 200px; height: 120px; align-items: flex-start; }
+        .slot { width: 0px; height: 80px; flex-shrink: 0; }
+        .box { width: 60px; height: 60px; flex-shrink: 0; }
+        .inner { width: 20px; height: 20px; flex-shrink: 0; }
+        .neg { z-index: -2; position: relative; left: 15px; top: 5px; background-color: #0000ff; }
+        .ctx { z-index: 1; position: relative; left: 25px; top: 10px; }
+        .inner_low { z-index: -1; position: relative; left: 5px; top: 5px; }
+        .inner_high { z-index: 2; position: relative; left: 8px; top: 8px; }
+        .pos { z-index: 3; position: relative; left: 30px; top: 15px; background-color: #ff0000; }
+        .auto { position: relative; left: 10px; top: 12px; background-color: #00ff00; }
+    " };
+    let baseline = compute_layout(&view_node, &baseline_sheet, RenderTarget::new(200, 120));
+    let positioned = compute_layout(&view_node, &positioned_sheet, RenderTarget::new(200, 120));
+
+    assert_eq!(baseline.nodes().len(), positioned.nodes().len());
+    for (left, right) in baseline.nodes().iter().zip(positioned.nodes()) {
+        assert_eq!(left.id, right.id);
+        assert_eq!(left.parent, right.parent);
+        assert_eq!(left.children, right.children);
+        assert_eq!(left.tag, right.tag);
+        assert_eq!(left.source_id, right.source_id);
+        assert_eq!(left.source_path, right.source_path);
+        assert_eq!(left.z_index, right.z_index);
+        assert_eq!(left.stacking_context, right.stacking_context);
+        assert_eq!(left.stacking_order, right.stacking_order);
+    }
+    assert_eq!(ordered_ids(&baseline), ordered_ids(&positioned));
+    assert_eq!(ordered_ids(&positioned).first(), Some(&"<root>"));
+
+    let neg = node_by_id(&positioned, "neg");
+    let pos = node_by_id(&positioned, "pos");
+    let auto = node_by_id(&positioned, "auto");
+    assert_eq!(node_by_id(&baseline, "neg").border_box.x, 0.0);
+    assert_eq!(neg.border_box.x, 15.0);
+    assert_eq!(pos.border_box.x, 30.0);
+    assert_eq!(auto.border_box.x, 10.0);
+    assert_eq!(neg.z_index, ZIndex::Integer(-2));
+    assert_eq!(pos.z_index, ZIndex::Integer(3));
+    assert_eq!(auto.z_index, ZIndex::Auto);
+    assert_eq!(auto.position, Position::Relative);
+    assert!(!auto.stacking_context);
+    assert!(neg.stacking_context);
+    assert!(pos.stacking_context);
+    assert!(neg.stacking_order < pos.stacking_order);
 }

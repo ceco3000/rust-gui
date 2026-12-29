@@ -2,8 +2,8 @@ use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
-    FlexWrap, JustifyContent, Length, Overflow, Style, StyleQuery, StyleSheet, Tag, ViewNode,
-    ZIndex,
+    FlexWrap, Inset, JustifyContent, Length, Overflow, Position, Style, StyleQuery, StyleSheet,
+    Tag, ViewNode, ZIndex,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -25,6 +25,33 @@ fn normalize_optional_length(value: Option<Length>) -> Option<Length> {
         Length::Px(value) => Length::Px(normalize_length(value)),
         Length::Percent(value) => Length::Percent(normalize_length(value)),
     })
+}
+
+fn normalize_signed(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(-MAX_LAYOUT_EXTENT, MAX_LAYOUT_EXTENT)
+    } else {
+        0.0
+    }
+}
+
+fn normalize_inset(value: Option<Inset>) -> Option<Inset> {
+    value.map(|inset| match inset {
+        Inset::Auto => Inset::Auto,
+        Inset::Px(value) => Inset::Px(normalize_signed(value)),
+        Inset::Percent(value) => Inset::Percent(normalize_signed(value)),
+    })
+}
+
+fn resolve_inset_distance(inset: Option<Inset>, containing_extent: f32) -> Option<f64> {
+    match inset? {
+        Inset::Auto => None,
+        Inset::Px(value) => Some(f64::from(value)),
+        Inset::Percent(value) => {
+            let base = f64::from(normalize_length(containing_extent));
+            Some(base * f64::from(value) / 100.0)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -239,6 +266,11 @@ struct NormalizedStyle {
     align_self: AlignSelf,
     order: i32,
     z_index: ZIndex,
+    position: Position,
+    top: Option<Inset>,
+    right: Option<Inset>,
+    bottom: Option<Inset>,
+    left: Option<Inset>,
 }
 
 impl NormalizedStyle {
@@ -272,6 +304,11 @@ impl NormalizedStyle {
             align_self: style.align_self.unwrap_or(AlignSelf::Auto),
             order: style.order.unwrap_or(0),
             z_index: style.z_index.unwrap_or(ZIndex::Auto),
+            position: style.position.unwrap_or(Position::Static),
+            top: normalize_inset(style.top),
+            right: normalize_inset(style.right),
+            bottom: normalize_inset(style.bottom),
+            left: normalize_inset(style.left),
         }
     }
 
@@ -318,6 +355,27 @@ impl NormalizedStyle {
     fn direction(&self, tag: Tag) -> FlexDirection {
         self.flex_direction
             .unwrap_or_else(|| tag.default_flex_direction())
+    }
+
+    fn relative_offset(&self, containing_width: f32, containing_height: f32) -> Point {
+        if self.position != Position::Relative {
+            return Point::new(0.0, 0.0);
+        }
+        let x = if let Some(value) = resolve_inset_distance(self.left, containing_width) {
+            value
+        } else if let Some(value) = resolve_inset_distance(self.right, containing_width) {
+            -value
+        } else {
+            0.0
+        };
+        let y = if let Some(value) = resolve_inset_distance(self.top, containing_height) {
+            value
+        } else if let Some(value) = resolve_inset_distance(self.bottom, containing_height) {
+            -value
+        } else {
+            0.0
+        };
+        Point::new(clamped_coordinate(x), clamped_coordinate(y))
     }
 }
 
@@ -627,6 +685,8 @@ pub struct LayoutNode {
     pub tag: Tag,
     pub source_id: Option<String>,
     pub source_path: Vec<usize>,
+    pub position: Position,
+    pub relative_offset: Point,
     pub border_box: Rect,
     pub content_box: Rect,
     pub clip_rect: Rect,
@@ -739,6 +799,7 @@ pub fn compute_layout<M>(
     let mut builder = LayoutBuilder {
         sheet,
         nodes: Vec::new(),
+        visual_meta: Vec::new(),
     };
     let root_id = builder.build_node(
         root,
@@ -749,15 +810,76 @@ pub fn compute_layout<M>(
             source_path: Vec::new(),
             ancestors: &[],
             ancestor_clip: viewport,
+            containing_width: target_width,
+            containing_height: target_height,
         },
     );
+    let nodes = builder.nodes;
+    let visual_meta = builder.visual_meta;
     let mut tree = LayoutTree {
         target,
         root: root_id,
-        nodes: builder.nodes,
+        nodes,
     };
+    apply_visual_geometry(&mut tree, &visual_meta, viewport);
     apply_stacking_order(&mut tree);
     tree
+}
+
+#[derive(Debug, Clone, Copy)]
+struct NodeVisualMeta {
+    padding: f32,
+    overflow: Overflow,
+}
+
+fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], viewport: Rect) {
+    let node_count = tree.nodes.len();
+    let root_index = tree.root.index();
+    if node_count == 0 || root_index >= node_count {
+        return;
+    }
+
+    let mut pending = vec![(root_index, 0.0_f32, 0.0_f32, normalize_clip_rect(viewport))];
+    while let Some((index, parent_x, parent_y, inherited_clip)) = pending.pop() {
+        if index >= node_count {
+            continue;
+        }
+        let Some(meta) = visual_meta.get(index) else {
+            continue;
+        };
+        let node = &tree.nodes[index];
+        let normal_border = node.border_box;
+        let accumulated_x =
+            clamped_coordinate(f64::from(parent_x) + f64::from(node.relative_offset.x));
+        let accumulated_y =
+            clamped_coordinate(f64::from(parent_y) + f64::from(node.relative_offset.y));
+        let final_border = Rect::new(
+            clamped_coordinate(f64::from(normal_border.x) + f64::from(accumulated_x)),
+            clamped_coordinate(f64::from(normal_border.y) + f64::from(accumulated_y)),
+            normalize_length(normal_border.width),
+            normalize_length(normal_border.height),
+        );
+        let final_content = clamped_content_box(final_border, meta.padding);
+        let clip_rect = normalize_clip_rect(inherited_clip);
+        let visible = final_border.width > 0.0
+            && final_border.height > 0.0
+            && final_border.intersects(clip_rect)
+            && final_content.width >= 0.0
+            && final_content.height >= 0.0;
+
+        let node = &mut tree.nodes[index];
+        node.border_box = final_border;
+        node.content_box = final_content;
+        node.clip_rect = clip_rect;
+        node.visible = visible;
+        let child_clip = match meta.overflow {
+            Overflow::Hidden => intersect_or_empty(clip_rect, final_border),
+            Overflow::Visible => clip_rect,
+        };
+        for child in node.children.iter().rev() {
+            pending.push((child.index(), accumulated_x, accumulated_y, child_clip));
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -887,6 +1009,7 @@ fn apply_stacking_order(tree: &mut LayoutTree) {
 struct LayoutBuilder<'a> {
     sheet: &'a StyleSheet,
     nodes: Vec<LayoutNode>,
+    visual_meta: Vec<NodeVisualMeta>,
 }
 
 struct TraversalContext<'a, 'b> {
@@ -894,6 +1017,8 @@ struct TraversalContext<'a, 'b> {
     source_path: Vec<usize>,
     ancestors: &'a [AncestorQuery<'b>],
     ancestor_clip: Rect,
+    containing_width: f32,
+    containing_height: f32,
 }
 
 struct AppendNodeContext<'a> {
@@ -902,6 +1027,7 @@ struct AppendNodeContext<'a> {
     style: &'a Style,
     norm: &'a NormalizedStyle,
     clip_rect: Rect,
+    relative_offset: Point,
 }
 
 impl LayoutBuilder<'_> {
@@ -917,6 +1043,7 @@ impl LayoutBuilder<'_> {
             style,
             norm,
             clip_rect,
+            relative_offset,
         } = context;
         let id = LayoutNodeId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
@@ -941,6 +1068,8 @@ impl LayoutBuilder<'_> {
             tag: node.tag,
             source_id: node.id.clone(),
             source_path,
+            position: norm.position,
+            relative_offset,
             border_box,
             content_box,
             clip_rect,
@@ -949,6 +1078,10 @@ impl LayoutBuilder<'_> {
             z_index,
             stacking_context,
             paint,
+        });
+        self.visual_meta.push(NodeVisualMeta {
+            padding: norm.padding,
+            overflow: norm.overflow,
         });
         id
     }
@@ -965,9 +1098,12 @@ impl LayoutBuilder<'_> {
             source_path,
             ancestors,
             ancestor_clip,
+            containing_width,
+            containing_height,
         } = traversal;
         let norm = NormalizedStyle::from_style(style);
         let clip_rect = normalize_clip_rect(ancestor_clip);
+        let relative_offset = norm.relative_offset(containing_width, containing_height);
         let id = self.append_node(
             node,
             border_box,
@@ -977,6 +1113,7 @@ impl LayoutBuilder<'_> {
                 style,
                 norm: &norm,
                 clip_rect,
+                relative_offset,
             },
         );
         if node.children.is_empty() {
@@ -1248,6 +1385,8 @@ impl LayoutBuilder<'_> {
                     source_path: child_path,
                     ancestors: &child_ancestors,
                     ancestor_clip: child_ancestor_clip,
+                    containing_width: content.width,
+                    containing_height: content.height,
                 },
             );
             child_ids.push(child_id);
@@ -1374,6 +1513,8 @@ mod tests {
             tag: Tag::Panel,
             source_id: None,
             source_path: Vec::new(),
+            position: Position::Static,
+            relative_offset: Point::new(0.0, 0.0),
             border_box,
             content_box: border_box,
             clip_rect: Rect::new(0.0, 0.0, 100.0, 100.0),

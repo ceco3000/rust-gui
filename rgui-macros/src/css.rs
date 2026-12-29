@@ -29,6 +29,11 @@ struct StyleSpec {
     align_self: Option<AlignSelf>,
     order: Option<i32>,
     z_index: Option<ZIndexSpec>,
+    position: Option<PositionSpec>,
+    top: Option<InsetSpec>,
+    right: Option<InsetSpec>,
+    bottom: Option<InsetSpec>,
+    left: Option<InsetSpec>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -114,6 +119,19 @@ enum AlignSelf {
 enum ZIndexSpec {
     Auto,
     Integer(i32),
+}
+
+#[derive(Clone, Copy)]
+enum PositionSpec {
+    Static,
+    Relative,
+}
+
+#[derive(Clone, Copy)]
+enum InsetSpec {
+    Auto,
+    Px(f32),
+    Percent(f32),
 }
 
 enum SelectorPart {
@@ -384,6 +402,11 @@ impl<'a> CssParser<'a> {
             }
             "order" => style.order = Some(self.parse_order(value)?),
             "z-index" => style.z_index = Some(self.parse_z_index(value)?),
+            "position" => style.position = Some(self.parse_position(value)?),
+            "top" => style.top = Some(self.parse_inset(value, property)?),
+            "right" => style.right = Some(self.parse_inset(value, property)?),
+            "bottom" => style.bottom = Some(self.parse_inset(value, property)?),
+            "left" => style.left = Some(self.parse_inset(value, property)?),
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_pixel_length(value, property)?),
@@ -507,6 +530,49 @@ impl<'a> CssParser<'a> {
             .parse::<i32>()
             .map(ZIndexSpec::Integer)
             .map_err(|_| self.error(format!("非法 z-index '{value}'")))
+    }
+
+    fn parse_position(&self, value: &str) -> syn::Result<PositionSpec> {
+        match value {
+            "static" => Ok(PositionSpec::Static),
+            "relative" => Ok(PositionSpec::Relative),
+            _ => Err(self.error(format!("不支持的 position 值 '{value}'"))),
+        }
+    }
+
+    fn parse_inset(&self, value: &str, property: &str) -> syn::Result<InsetSpec> {
+        if value == "auto" {
+            return Ok(InsetSpec::Auto);
+        }
+        let (numeric, percent) = if let Some(numeric) = value.strip_suffix('%') {
+            (numeric, true)
+        } else if let Some(numeric) = value.strip_suffix("px") {
+            (numeric, false)
+        } else {
+            (value, false)
+        };
+        let signed = numeric.strip_prefix(['+', '-']).unwrap_or(numeric);
+        let valid_digits = !signed.is_empty()
+            && signed
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && signed.chars().filter(|character| *character == '.').count() <= 1
+            && signed.chars().any(|character| character.is_ascii_digit());
+        if !valid_digits {
+            return Err(self.error(format!("非法 {property} 值 '{value}'")));
+        }
+        let parsed = numeric
+            .parse::<f32>()
+            .map_err(|_| self.error(format!("非法 {property} 值 '{value}'")))?;
+        if !parsed.is_finite() {
+            return Err(self.error(format!("非法 {property} 值 '{value}'")));
+        }
+        let parsed = if parsed == 0.0 { 0.0 } else { parsed };
+        Ok(if percent {
+            InsetSpec::Percent(parsed)
+        } else {
+            InsetSpec::Px(parsed)
+        })
     }
 
     fn parse_color(&self, value: &str) -> syn::Result<(u8, u8, u8, u8)> {
@@ -687,6 +753,14 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             quote! { rgui_lang::ZIndex::Integer(#literal) }
         }
     }));
+    let position = expand_optional(style.position.map(|position| match position {
+        PositionSpec::Static => quote! { rgui_lang::Position::Static },
+        PositionSpec::Relative => quote! { rgui_lang::Position::Relative },
+    }));
+    let top = expand_optional(style.top.map(expand_inset));
+    let right = expand_optional(style.right.map(expand_inset));
+    let bottom = expand_optional(style.bottom.map(expand_inset));
+    let left = expand_optional(style.left.map(expand_inset));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
     let border_width = expand_optional(style.border_width.map(expand_float));
@@ -718,6 +792,11 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             align_self: #align_self,
             order: #order,
             z_index: #z_index,
+            position: #position,
+            top: #top,
+            right: #right,
+            bottom: #bottom,
+            left: #left,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,
@@ -747,6 +826,20 @@ fn expand_length(length: LengthSpec) -> TokenStream {
         LengthSpec::Percent(value) => {
             let value = expand_float(value);
             quote! { rgui_lang::Length::Percent(#value) }
+        }
+    }
+}
+
+fn expand_inset(inset: InsetSpec) -> TokenStream {
+    match inset {
+        InsetSpec::Auto => quote! { rgui_lang::Inset::Auto },
+        InsetSpec::Px(value) => {
+            let value = expand_float(value);
+            quote! { rgui_lang::Inset::Px(#value) }
+        }
+        InsetSpec::Percent(value) => {
+            let value = expand_float(value);
+            quote! { rgui_lang::Inset::Percent(#value) }
         }
     }
 }

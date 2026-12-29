@@ -84,6 +84,19 @@ pub enum ZIndex {
     Integer(i32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Position {
+    Static,
+    Relative,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Inset {
+    Auto,
+    Px(f32),
+    Percent(f32),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -116,6 +129,11 @@ pub struct Style {
     pub align_self: Option<AlignSelf>,
     pub order: Option<i32>,
     pub z_index: Option<ZIndex>,
+    pub position: Option<Position>,
+    pub top: Option<Inset>,
+    pub right: Option<Inset>,
+    pub bottom: Option<Inset>,
+    pub left: Option<Inset>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -190,6 +208,11 @@ impl Style {
         self.align_self = other.align_self.or(self.align_self);
         self.order = other.order.or(self.order);
         self.z_index = other.z_index.or(self.z_index);
+        self.position = other.position.or(self.position);
+        self.top = other.top.or(self.top);
+        self.right = other.right.or(self.right);
+        self.bottom = other.bottom.or(self.bottom);
+        self.left = other.left.or(self.left);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

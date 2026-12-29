@@ -360,3 +360,187 @@ fn implicit_none_and_explicit_visible_overflow_are_equivalent() {
     }
     assert_clips_safe(&implicit_tree);
 }
+
+#[test]
+fn relative_offsets_use_viewport_clip_and_restore_when_moved_back() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
+        .item { width: 60px; height: 20px; flex-shrink: 0; position: relative; background-color: #00ff00; }
+        .partial { left: 280px; }
+        .outside { left: 360px; }
+        .negative { left: -20px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Panel id="partial" class="item partial" />
+            <Panel id="outside" class="item outside" />
+            <Panel id="negative" class="item negative" />
+        </Column>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let viewport = Rect::new(0.0, 0.0, 320.0, 200.0);
+    let partial = node_by_id(&tree, "partial");
+    let outside = node_by_id(&tree, "outside");
+    let negative = node_by_id(&tree, "negative");
+
+    assert_eq!(partial.border_box, Rect::new(280.0, 0.0, 60.0, 20.0));
+    assert_eq!(outside.border_box, Rect::new(360.0, 20.0, 60.0, 20.0));
+    assert_eq!(negative.border_box, Rect::new(-20.0, 40.0, 60.0, 20.0));
+    assert!(partial.visible);
+    assert!(!outside.visible);
+    assert!(negative.visible);
+    for node in [partial, outside, negative] {
+        assert_eq!(node.clip_rect, viewport);
+    }
+    assert_eq!(tree.hit_test(Point::new(300.0, 5.0)), Some(partial.id));
+    assert_eq!(tree.hit_test(Point::new(0.0, 45.0)), Some(negative.id));
+    assert_eq!(tree.hit_test(Point::new(380.0, 25.0)), None);
+    assert_eq!(tree.hit_test(Point::new(100.0, 25.0)), Some(tree.root()));
+
+    let fills: Vec<Rect> = tree
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.rect),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    assert!(fills.contains(&partial.border_box));
+    assert!(fills.contains(&negative.border_box));
+    assert!(!fills.contains(&outside.border_box));
+    assert_clips_safe(&tree);
+
+    let restored_sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
+        .item { width: 60px; height: 20px; flex-shrink: 0; position: relative; background-color: #00ff00; }
+        .partial { left: 280px; }
+        .outside { left: 20px; }
+        .negative { left: -20px; }
+    " };
+    let restored = compute_layout(&view_node, &restored_sheet, RenderTarget::new(320, 200));
+    let moved_back = node_by_id(&restored, "outside");
+    assert_eq!(moved_back.border_box, Rect::new(20.0, 20.0, 60.0, 20.0));
+    assert!(moved_back.visible);
+    assert_eq!(
+        restored.hit_test(Point::new(25.0, 25.0)),
+        Some(moved_back.id)
+    );
+    assert_clips_safe(&restored);
+}
+
+#[test]
+fn root_relative_offset_keeps_target_viewport_as_clip() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; position: relative; left: 30px; top: 10px; }
+        .inside { width: 60px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .spacer { width: 250px; height: 0px; flex-shrink: 0; }
+        .outside { width: 60px; height: 20px; flex-shrink: 0; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Panel id="inside" class="inside" />
+            <Panel class="spacer" />
+            <Panel id="outside" class="outside" />
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let root = tree.node(tree.root()).unwrap();
+    let inside = node_by_id(&tree, "inside");
+    let outside = node_by_id(&tree, "outside");
+    let viewport = Rect::new(0.0, 0.0, 320.0, 200.0);
+
+    assert_eq!(root.border_box, Rect::new(30.0, 10.0, 320.0, 200.0));
+    assert_eq!(root.clip_rect, viewport);
+    assert!(root.visible);
+    assert_eq!(inside.border_box, Rect::new(30.0, 10.0, 60.0, 20.0));
+    assert_eq!(inside.clip_rect, viewport);
+    assert!(inside.visible);
+    assert_eq!(outside.border_box, Rect::new(340.0, 10.0, 60.0, 20.0));
+    assert_eq!(outside.clip_rect, viewport);
+    assert!(!outside.visible);
+    assert_eq!(tree.hit_test(Point::new(40.0, 15.0)), Some(inside.id));
+    assert_eq!(tree.hit_test(Point::new(5.0, 5.0)), None);
+    assert_eq!(tree.hit_test(Point::new(330.0, 30.0)), None);
+    assert_clips_safe(&tree);
+}
+
+#[test]
+fn hidden_ancestor_final_border_box_clips_relative_descendant() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
+        .clip { width: 100px; height: 100px; flex-shrink: 0; overflow: hidden; position: relative; left: 80px; top: 10px; background-color: #ff0000; }
+        .child { width: 120px; height: 20px; flex-shrink: 0; position: relative; left: 10px; background-color: #00ff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="clip" class="clip"><Panel id="child" class="child" /></Row>
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let clip = node_by_id(&tree, "clip");
+    let child = node_by_id(&tree, "child");
+
+    assert_eq!(clip.border_box, Rect::new(80.0, 10.0, 100.0, 100.0));
+    assert_eq!(clip.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
+    assert_eq!(child.border_box, Rect::new(90.0, 10.0, 120.0, 20.0));
+    assert_eq!(child.clip_rect, clip.border_box);
+    assert!(child.visible);
+    assert_eq!(tree.hit_test(Point::new(100.0, 15.0)), Some(child.id));
+    assert_eq!(tree.hit_test(Point::new(170.0, 15.0)), Some(child.id));
+    assert_eq!(tree.hit_test(Point::new(185.0, 15.0)), Some(tree.root()));
+    assert_eq!(tree.hit_test(Point::new(85.0, 15.0)), Some(clip.id));
+    let list = tree.display_list();
+    let fill = list
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            DrawCommand::FillRect(fill) if fill.rect == child.border_box => Some(fill),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(fill.clip, Some(Clip::new(child.clip_rect)));
+    assert_clips_safe(&tree);
+}
+
+#[test]
+fn nested_hidden_ancestors_intersect_to_empty_after_relative_offsets() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; }
+        .outer { width: 100px; height: 100px; flex-shrink: 0; overflow: hidden; background-color: #ff0000; }
+        .inner { width: 100px; height: 100px; flex-shrink: 0; overflow: hidden; position: relative; left: 200px; background-color: #00ff00; }
+        .leaf { width: 20px; height: 20px; flex-shrink: 0; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="outer" class="outer">
+                <Row id="inner" class="inner"><Panel id="leaf" class="leaf" /></Row>
+            </Row>
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let outer = node_by_id(&tree, "outer");
+    let inner = node_by_id(&tree, "inner");
+    let leaf = node_by_id(&tree, "leaf");
+
+    assert_eq!(outer.border_box, Rect::new(0.0, 0.0, 100.0, 100.0));
+    assert_eq!(inner.border_box, Rect::new(200.0, 0.0, 100.0, 100.0));
+    assert_eq!(leaf.border_box, Rect::new(200.0, 0.0, 20.0, 20.0));
+    assert!(outer.visible);
+    assert!(!inner.visible);
+    assert!(!leaf.visible);
+    assert_eq!(inner.clip_rect, outer.border_box);
+    assert_eq!(leaf.clip_rect, Rect::new(0.0, 0.0, 0.0, 0.0));
+    for target in [inner, leaf] {
+        assert!(!tree
+            .display_list()
+            .commands
+            .iter()
+            .any(|command| match command {
+                DrawCommand::FillRect(fill) => fill.rect == target.border_box,
+                DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
+            }));
+    }
+    assert_eq!(tree.hit_test(Point::new(210.0, 10.0)), Some(tree.root()));
+    assert_clips_safe(&tree);
+}

@@ -1,0 +1,5 @@
+error: 非法 left 值 '1em'
+ --> tests/ui/fail/style_invalid_inset_em.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { left: 1em; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^

@@ -42,5 +42,22 @@ fn main() {
             z-index: 0;
         }
         .z-index-last-wins { z-index: 4; z-index: +0; z-index: -0; z-index: 007; }
+        .position-static { position: static; top: 10px; }
+        .position-relative {
+            position: relative;
+            top: auto;
+            right: +12px;
+            bottom: -1.5;
+            left: -25%;
+        }
+        .position-override {
+            position: relative;
+            top: 007px;
+            right: .5%;
+            bottom: +0;
+            left: -0.0%;
+            position: static;
+            top: auto;
+        }
     " };
 }

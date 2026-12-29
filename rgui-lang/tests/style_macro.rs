@@ -1,7 +1,7 @@
 use rgui_lang::{
-    style, AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, JustifyContent,
-    Length, Overflow, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
-    ZIndex,
+    style, AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, Inset,
+    JustifyContent, Length, Overflow, Position, Selector, SelectorPart, Style, StyleQuery,
+    StyleRule, StyleSheet, Tag, ZIndex,
 };
 
 #[test]
@@ -509,4 +509,66 @@ fn style_macro_parses_z_index_keywords_and_integers() {
         override_style.background_color,
         Some(rgui_graphics_core::Color::rgb(1, 2, 3))
     );
+}
+
+#[test]
+fn style_macro_parses_position_and_signed_insets_into_typed_literals() {
+    let sheet = style! { "
+        .static { position: static; }
+        .relative { position: relative; }
+        .edges {
+            top: auto;
+            right: +12px;
+            bottom: -1.5;
+            left: -25%;
+        }
+        .normalized {
+            top: 007px;
+            right: .5%;
+            bottom: +0;
+            left: -0.0%;
+        }
+        .override {
+            position: relative;
+            top: 10px;
+            right: 20%;
+            bottom: 30;
+            left: auto;
+            position: static;
+            top: auto;
+            right: -4px;
+            bottom: +5.5%;
+            left: 6;
+        }
+    " };
+
+    assert_eq!(sheet.rules()[0].style.position, Some(Position::Static));
+    assert_eq!(sheet.rules()[1].style.position, Some(Position::Relative));
+
+    let edges = &sheet.rules()[2].style;
+    assert_eq!(edges.top, Some(Inset::Auto));
+    assert_eq!(edges.right, Some(Inset::Px(12.0)));
+    assert_eq!(edges.bottom, Some(Inset::Px(-1.5)));
+    assert_eq!(edges.left, Some(Inset::Percent(-25.0)));
+
+    let normalized = &sheet.rules()[3].style;
+    assert_eq!(normalized.top, Some(Inset::Px(7.0)));
+    assert_eq!(normalized.right, Some(Inset::Percent(0.5)));
+    assert_eq!(normalized.bottom, Some(Inset::Px(0.0)));
+    assert_eq!(normalized.left, Some(Inset::Percent(-0.0)));
+    let Inset::Px(bottom_zero) = normalized.bottom.unwrap() else {
+        panic!("expected normalized pixel zero");
+    };
+    assert!(bottom_zero.is_sign_positive());
+    let Inset::Percent(left_zero) = normalized.left.unwrap() else {
+        panic!("expected normalized percent zero");
+    };
+    assert!(left_zero.is_sign_positive());
+
+    let overridden = &sheet.rules()[4].style;
+    assert_eq!(overridden.position, Some(Position::Static));
+    assert_eq!(overridden.top, Some(Inset::Auto));
+    assert_eq!(overridden.right, Some(Inset::Px(-4.0)));
+    assert_eq!(overridden.bottom, Some(Inset::Percent(5.5)));
+    assert_eq!(overridden.left, Some(Inset::Px(6.0)));
 }

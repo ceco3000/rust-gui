@@ -1,0 +1,5 @@
+error: 非法 top 值 '1rem'
+ --> tests/ui/fail/style_invalid_inset_rem.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { top: 1rem; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^

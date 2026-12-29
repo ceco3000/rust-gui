@@ -1,0 +1,5 @@
+error: 非法 left 值 '10px 20px'
+ --> tests/ui/fail/style_invalid_inset_extra_token.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { left: 10px 20px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
