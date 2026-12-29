@@ -1,9 +1,9 @@
 # 布局与几何查询基础契约
 
-> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度与独立间距基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
+> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度、独立间距与溢出裁剪基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
 > 前置阅读：[架构说明](architecture.md)、[框架开发蓝图](framework-blueprint.md) 第 6.4 节。
-> 对应规格：`openspec/changes/layout-box-model-constraints-foundation/specs/layout-box-model/spec.md`、`.../layout-flex-wrap/spec.md`、`.../layout-constraints-flex/spec.md` 与 `.../layout-tree-foundation/spec.md`（变更待归档）；既有主规格见 `openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`。
-> 版本状态：2026-12-29，在布局树、像素约束与多行 flex 基础上新增盒模型、百分比与独立间距基础迭代：公开 `Length::{Px, Percent}` 与 `BoxSizing::{BorderBox, ContentBox}`，支持百分比尺寸/`min/max`/间距、`box-sizing` 转换、独立 `row-gap`/`column-gap` 与 `gap` 回退；完整布局能力仍按蓝图继续迭代。
+> 对应规格：`openspec/changes/layout-overflow-clipping-foundation/specs/layout-overflow-clipping/spec.md` 与 `.../layout-tree-foundation/spec.md`（变更待归档）；既有主规格见 `openspec/specs/layout-tree-foundation/spec.md`，盒模型与多行 flex 规格见 `openspec/changes/layout-box-model-constraints-foundation/`（待归档）与 `openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md`。
+> 版本状态：2026-12-29，在布局树、盒模型、百分比与多行 flex 基础上新增溢出裁剪基础迭代：公开 `Overflow::{Visible, Hidden}` 与 `Style.overflow: Option<Overflow>`，`overflow: hidden` 仅对后代生效，按 `border_box` 逐层交集裁剪，空交集归一化为 `(0,0,0,0)`；完整布局与滚动能力仍按蓝图继续迭代。
 
 ## 1. 当前基础闭环
 
@@ -26,7 +26,7 @@ ViewNode + StyleSheet + RenderTarget
 - `LayoutTree` 保存节点边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
 - `LayoutTree::display_list` 和 `LayoutTree::hit_test` 都只消费同一份布局树，不再各自推算几何。
 - `build_display_list` 保留原有函数签名，作为 `compute_layout(...).display_list()` 的兼容包装。
-- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪和基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
+- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪、`overflow: visible|hidden` 后代裁剪与基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
 
 ## 2. 公开 API
 
@@ -40,7 +40,8 @@ ViewNode + StyleSheet + RenderTarget
 | `Rect::intersects(Rect)` | `rgui-graphics-core` | 复用 `intersection`，仅当交集具有正面积时返回 `true`。 |
 | `Length::{Px(f32), Percent(f32)}` | `rgui-lang` | 公开长度类型（`Debug + Clone + Copy + PartialEq`）；用于 `gap`/`row-gap`/`column-gap`、`width`/`height` 与四向 `min/max`；`style!` 裸数字与 `px` 展开为 `Length::Px`，`%` 展开为 `Length::Percent`。 |
 | `BoxSizing::{BorderBox, ContentBox}` | `rgui-lang` | 公开盒模型枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `BorderBox`；`ContentBox` 的显式宽高按内容盒解释。 |
-| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`；`apply_over` 逐字段执行 `other.or(self)`，显式 `Px(0)`/`Percent(0)`/`ContentBox`/`BorderBox` 可覆盖前值。 |
+| `Overflow::{Visible, Hidden}` | `rgui-lang` | 公开溢出裁剪枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `Visible`；`Hidden` 仅裁剪后代，不裁剪自身。 |
+| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`，`overflow` 为 `Option<Overflow>`；`apply_over` 逐字段执行 `other.or(self)`，显式 `Px(0)`/`Percent(0)`/`ContentBox`/`BorderBox`/`Visible`/`Hidden` 可覆盖前值。 |
 | `compute_layout(root, sheet, target)` | `rgui-lang` | 解析样式并计算完整 `LayoutTree`；相同输入产生确定结果。 |
 | `LayoutTree::target()` / `root()` / `nodes()` | `rgui-lang` | 查询目标视口、根节点 ID 和按先序插入顺序保存的扁平节点表。 |
 | `LayoutTree::node(id)` / `parent(id)` / `children(id)` | `rgui-lang` | 按 ID 查询节点、父节点和直接子节点；未知 ID 返回 `None`。 |
@@ -133,7 +134,7 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - 被 `max` 钳小的 `stretch` 子项保持交叉轴起点对齐，不会因剩余空间自动居中。
 - 非 `stretch` 子项及 `stretch` 下的显式尺寸子项按外框定位：`flex-start` 的边框起点为内容起点加 `margin`；`flex-end` 使外框终点贴合内容终点；`center` 使用 `(content_cross - outer_cross) / 2` 的偏移后再加 `margin`。
 - `FlexDirection::Column` 中主轴为高度、交叉轴为宽度；`FlexDirection::Row` 中主轴为宽度、交叉轴为高度，两方向共用同一套求解规则。
-- 超尺寸子项允许有限负坐标溢出，不产生负宽高，也不新增父容器裁剪；可见性仍由视口交集决定。
+- 超尺寸子项允许有限负坐标溢出，不产生负宽高；未设置隐藏溢出祖先时不额外裁剪，`Overflow::Hidden` 才按隐藏祖先的 `border_box` 裁剪后代。
 
 ### 4.6 `order` 稳定视觉排序
 
@@ -181,11 +182,17 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 5. 裁剪与可见性
 
-- 当前每个节点的 `clip_rect` 都等于目标视口 `Rect::new(0.0, 0.0, target.width, target.height)`，尚未引入祖先裁剪、`overflow` 或滚动视口。
-- 节点边框盒必须同时具有正宽高并与视口产生正面积交集，才会标记为 `visible = true`。
-- 完全越界的节点为 `visible = false`，不产生绘制命令，也不参与命中。
-- 部分越界的节点保持完整原始 `border_box`，但绘制使用视口裁剪、命中同时检查视口裁剪，因此裁剪区外的部分既不可见也不可命中。
-- 仅与视口边界接触、没有正面积交集的节点视为完全越界；零尺寸节点同样不可见。
+- 有效裁剪继承：根节点以目标视口 `Rect::new(0.0, 0.0, target.width, target.height)` 作为初始祖先裁剪，子节点默认继承父节点的有效裁剪；根节点自身不因自身 `overflow: hidden` 被裁剪，但其 `Hidden` 会影响后代。
+- `Overflow::Visible`：不改变继承到的有效裁剪，只把当前有效裁剪原样传给后代；`Style.overflow: None` 与显式 `Visible` 在布局、显示列表与命中上完全等价。
+- `Overflow::Hidden`：当前节点自身的 `clip_rect` 仍等于继承到的祖先裁剪，因此隐藏节点自身不因自身 `overflow: hidden` 被裁剪；其后代的有效裁剪改为 `intersect(继承裁剪, 当前节点 border_box)`。
+- 嵌套隐藏祖先逐层交集：多个隐藏祖先按从根到叶的顺序逐层求交集，后代 `clip_rect` 为所有隐藏祖先 `border_box` 与初始视口的交集。
+- 盒模型近似：裁剪盒使用当前节点的 `border_box`，`padding` 与 `border_width` 不改变裁剪盒；本轮不实现基于圆角、`clip-path` 或内容盒的精确裁剪。
+- 空裁剪归一化：无正面积交集、边界接触、零面积盒子、零面积视口或非法矩形统一归一化为 `Rect::new(0.0, 0.0, 0.0, 0.0)`；所有 `clip_rect` 保持有限且宽高非负。
+- 可见性判定：节点边框盒必须同时具有正宽高并与自身有效裁剪产生正面积交集，才会标记为 `visible = true`。
+- 完全被裁掉的后代：仍保留完整 `border_box`、`content_box`、父子关系、`source_path`、层叠顺序与布局几何，但 `visible = false`，不产生绘制命令，也不参与命中。
+- 部分越界的后代：保持完整原始 `border_box`，绘制使用有效裁剪、命中同时检查有效裁剪与边框盒，因此裁剪区外的部分既不可见也不可命中。
+- 唯一真值源：`LayoutTree` 是绘制、命中与后续查询的唯一裁剪几何真值源；`display_list` 与 `hit_test` 直接消费节点的 `clip_rect` 与 `visible`，不自行读取样式或重新推算祖先裁剪。
+- 本轮未实现：滚动偏移、滚动条、分轴 `overflow-x`/`overflow-y`、`auto`/`scroll`/`clip` 关键字、`clip-path`、遮罩、圆角裁剪与剪切栈。
 
 ## 6. 层叠顺序与命中测试
 
@@ -211,9 +218,10 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - 过量 `padding` 时，内容盒左右、上下边界分别钳制在边框盒内部，必要时宽高收缩为 `0.0`。
 - 结果中的所有布局矩形保持有限，宽高非负，`content_box` 不越出 `border_box`。
 - `Rect::contains` 与 `Rect::intersection` 对非法矩形或非有限值返回 `false` / `None`；`hit_test` 对非有限查询点返回 `None`，不 panic。
+- `clip_rect` 统一经归一化：任何非有限、负宽高或无正面积的结果都收敛为 `(0.0, 0.0, 0.0, 0.0)`，因此所有裁剪区有限、宽高非负且重复计算确定一致。
 
 ## 9. 尚未实现的完整布局能力
 
-当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index` 与独立层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME，以及无障碍几何桥接。
+当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、滚动偏移与滚动条、分轴溢出、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index` 与独立层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME，以及无障碍几何桥接。
 
-这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 16 节。
+这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 17 节。

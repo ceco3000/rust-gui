@@ -1,0 +1,102 @@
+# layout-overflow-clipping Specification
+
+## Purpose
+定义静态溢出裁剪基础：公开 `Overflow` 类型与 `Style.overflow` 级联，扩展 `style!` 静态语法，明确 `overflow: hidden` 只裁剪后代、裁剪盒采用边框盒近似、嵌套隐藏祖先逐层求交、空裁剪归一化、被裁节点保留布局但不可见不可命中，以及绘制与命中共享有效裁剪几何。
+
+## Requirements
+
+### Requirement: Overflow 类型与 Style 字段公开并逐字段级联
+
+系统 SHALL 在 `rgui_lang` 公开 `Overflow::{Visible, Hidden}` 并由根模块重导出，`Overflow` SHALL 支持 `Debug`、`Clone`、`Copy`、`PartialEq` 与 `Eq`。`Style` SHALL 新增 `overflow: Option<Overflow>` 且缺省为 `None`；`Style::apply_over` SHALL 使用 `other.overflow.or(self.overflow)` 逐字段覆盖。
+
+#### Scenario: 从根模块构造与匹配 Overflow
+- **WHEN** 调用方从 `rgui_lang` 根模块导入 `Overflow`，并构造 `Overflow::Visible` 与 `Overflow::Hidden`
+- **THEN** 两个值可复制、比较并按公开变体匹配，`Style::default().overflow` 为 `None`
+
+#### Scenario: 显式溢出值覆盖而 None 保留旧值
+- **WHEN** 基础样式设置 `overflow: Some(Overflow::Hidden)`，覆盖规则分别设置 `Some(Overflow::Visible)` 与 `None`
+- **THEN** 前者合并为 `Some(Overflow::Visible)`，后者保留 `Some(Overflow::Hidden)`，且级联不影响其他样式字段
+
+### Requirement: style! 编译期接受 overflow 可见与隐藏关键字
+
+`style!` SHALL 在编译期接受 `overflow: visible` 与 `overflow: hidden`，分别展开为 `Some(Overflow::Visible)` 与 `Some(Overflow::Hidden)`；同规则内重复声明以最后一次为准。宏 SHALL 直接展开公开枚举字面量，不得引入运行期解析。
+
+#### Scenario: 展开合法 overflow 声明
+- **WHEN** 在 `style!` 中声明 `overflow: visible` 或 `overflow: hidden`，并测试同一规则连续声明两个值
+- **THEN** 宏成功展开为对应的 `Some(Overflow::...)` 字面量，重复声明以最后一次为准
+
+#### Scenario: 非法 overflow 声明编译失败
+- **WHEN** `style!` 收到 `overflow:`、`overflow: scroll`、`overflow: auto`、`overflow: clip`、`overflow: hidden 1px`、`overflow: HIDDEN`、`overflow-x: hidden` 或 `overflow-y: hidden` 之一
+- **THEN** 编译失败并给出对应声明错误，不生成可执行样式规则
+
+### Requirement: overflow hidden 只裁剪后代而不裁剪自身
+
+有效 `Overflow::Hidden` 节点的自身 `clip_rect`、可见性、背景与边框 SHALL 只受视口与更早祖先裁剪约束；其子后代的有效裁剪区 SHALL 与该节点的 `border_box` 求交。隐藏节点本身 SHALL 在继承裁剪允许时保持可见、可绘制并可命中。
+
+#### Scenario: 隐藏容器自身仍绘制并可命中
+- **WHEN** 一个位于视口内且背景与边框非透明的容器设置 `overflow: hidden`，目标点位于容器边框盒内的继承裁剪区域中
+- **THEN** 容器的 `visible` 为 `true`，显示列表保留其背景与边框命令，命中测试可返回容器节点，且其自身不因 `overflow: hidden` 被裁剪
+
+#### Scenario: 超出隐藏容器的后代被裁剪但保留完整几何
+- **WHEN** 隐藏容器边框盒为 `(0, 0, 100, 100)`，后代边框盒为 `(50, 20, 100, 40)` 且无其他裁剪祖先
+- **THEN** 后代仍保持完整 `border_box` 与布局关系，`visible` 为 `true`，`clip_rect` 为 `(0, 0, 100, 100)`，其绘制命令使用同一裁剪区域；命中点落在 `(110, 30)` 时不得命中该后代，落在 `(60, 30)` 时可命中
+
+#### Scenario: 完全超出隐藏容器的后代不可见且不可命中
+- **WHEN** 隐藏容器边框盒为 `(0, 0, 100, 100)`，后代边框盒完全位于其右侧，例如 `(120, 10, 50, 20)`
+- **THEN** 后代保留完整布局几何、父子关系、来源路径与层叠顺序，但 `visible` 为 `false`，不生成绘制命令，任何命中查询都不返回该后代
+
+### Requirement: 嵌套隐藏祖先的有效裁剪区逐层求交
+
+系统 SHALL 以目标视口与从根到节点路径上全部 `Overflow::Hidden` 祖先的 `border_box` 逐层求交得到节点有效裁剪区。若任一步没有正面积交集，`clip_rect` SHALL 归一化为有限、零宽高的确定空矩形，不得产生负尺寸、非有限坐标或 panic。
+
+#### Scenario: 多层隐藏容器与视口共同裁剪
+- **WHEN** 目标视口为 `(0, 0, 320, 200)`，祖孙两个隐藏容器的边框盒分别为 `(10, 10, 200, 150)` 与 `(50, 40, 100, 80)`，查询其子节点的 `clip_rect`
+- **THEN** 子节点 `clip_rect` 为三层矩形的交集 `(50, 40, 100, 80)`，其可见性与绘制命令均使用该交集
+
+#### Scenario: 无正面积交集产生确定空裁剪矩形
+- **WHEN** 隐藏祖先的边框盒与继承裁剪区域完全分离、仅边界接触、宽高为零，或目标视口的宽或高为零
+- **THEN** 后续节点的 `clip_rect` 为有限的确定空矩形，宽高均为零，`visible` 为 `false`，不产生负宽高、`NaN`、无穷或 panic
+
+#### Scenario: 隐藏容器越出视口时仍与视口求交
+- **WHEN** 隐藏容器边框盒为 `(-50, -20, 200, 120)` 且目标视口为 `(0, 0, 320, 200)`，其后代覆盖容器内的大范围区域
+- **THEN** 后代的有效裁剪区域被限制在 `(0, 0, 150, 100)` 与容器边框盒的正面积交集中，不会绘制到视口外
+
+### Requirement: 隐藏裁剪盒采用边框盒近似且不改变布局
+
+本轮 `Overflow::Hidden` 的裁剪边界 SHALL 使用最终 `border_box`，不得改用 `content_box` 或按 `border_width` 缩减排布。`overflow` SHALL NOT 改变任何节点的 `border_box`、`content_box`、父子关系、来源路径、层叠顺序或布局求解结果，也不提供滚动。
+
+#### Scenario: padding 与 border_width 不缩小隐藏裁剪盒
+- **WHEN** 隐藏容器设置非零 `padding` 与 `border_width`，其后代覆盖容器边框盒的内侧边缘区域
+- **THEN** 后代的裁剪边界仍为最终 `border_box`，不按 `padding` 或 `border_width` 收紧，且所有布局矩形与未设置 `overflow` 时一致
+
+#### Scenario: 仅改变 overflow 不改变布局几何与层叠
+- **WHEN** 对同一非空视图与样式分别将某容器的 `overflow` 从 `Visible` 改为 `Hidden` 后重复执行 `compute_layout`
+- **THEN** 两次布局的节点数量、标识、父子和来源路径、全部 `border_box`/`content_box` 与 `stacking_order` 逐项相同，仅有效裁剪区域与可见性按隐藏祖先规则变化
+
+### Requirement: 显示列表与命中测试共享有效裁剪几何
+
+`LayoutTree::display_list` SHALL 仅为 `visible = true` 的节点生成命令，命令的 `Clip` SHALL 等于节点 `clip_rect`；`LayoutTree::hit_test` SHALL 忽略 `visible = false` 的节点，仅当查询点同时位于节点 `border_box` 与 `clip_rect` 内时返回节点。两者 SHALL 只读取布局树有效裁剪，不重新推算祖先交集。
+
+#### Scenario: 命令裁剪与节点有效裁剪逐项一致
+- **WHEN** 对含隐藏祖先与部分越界后代的布局树调用 `display_list`，并比对每个可见后代生成命令的裁剪字段
+- **THEN** 每条对应命令的 `Clip` 与节点 `clip_rect` 完全一致，背景与边框命令都不超出该裁剪区域
+
+#### Scenario: 裁剪区外的祖先或后代不可命中
+- **WHEN** 目标点位于某节点完整 `border_box` 内但位于其有效 `clip_rect` 外，且不存在更高层可见节点覆盖该点
+- **THEN** `hit_test` 不返回该节点，返回 `None` 或其他合法可见节点；被裁到 `visible = false` 的节点永远不参与命中排序
+
+### Requirement: 缺省可见保持兼容且新裁剪场景跨后端一致
+
+`overflow: None` 与 `Some(Overflow::Visible)` SHALL 保持既有视口裁剪、可见性、布局坐标、显示列表、命中与 CPU/GPU 像素结果不变。`Hidden` 场景产生的显示列表 SHALL 继续由 CPU 与 GPU 后端共同消费并保持一致性，不引入新第三方依赖、反向边、循环依赖、`unsafe` 或运行期动态引擎。
+
+#### Scenario: 缺省与显式 Visible 结果一致
+- **WHEN** 分别使用缺省 `overflow` 与显式 `overflow: visible` 对既有 `320 x 200` 垂直切片场景执行布局、显示列表生成、命中与 CPU/GPU 渲染
+- **THEN** 两次结果的节点几何、裁剪区域、可见性、命令、命中与像素输出完全一致，且与改动前基线一致
+
+### Requirement: 文档与验证证据记录溢出裁剪迭代边界
+
+系统 SHALL 更新 `docs/layout-geometry.md`、`docs/language-subset.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与 `docs/verification.md`，准确记录本次 `Overflow` 子集、`border_box` 近似、空裁剪、实际通过的验证命令与未实现的滚动/分轴/定位能力。
+
+#### Scenario: 文档能力与真实证据一致
+- **WHEN** 本轮实现完成后核对文档、蓝图、规格与验证记录
+- **THEN** 文档一致说明仅实现了 `overflow: visible|hidden` 的后代裁剪基础，明确滚动偏移、滚动条、分轴溢出、`clip-path`、z 序、grid、定位与增量布局仍未实现，且所有测试数字与命令来自实际运行结果

@@ -72,6 +72,12 @@ pub enum BoxSizing {
     ContentBox,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overflow {
+    Visible,
+    Hidden,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -93,6 +99,7 @@ pub struct Style {
     pub min_height: Option<Length>,
     pub max_height: Option<Length>,
     pub box_sizing: Option<BoxSizing>,
+    pub overflow: Option<Overflow>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
     pub flex_basis: Option<FlexBasis>,
@@ -165,6 +172,7 @@ impl Style {
         self.min_height = other.min_height.or(self.min_height);
         self.max_height = other.max_height.or(self.max_height);
         self.box_sizing = other.box_sizing.or(self.box_sizing);
+        self.overflow = other.overflow.or(self.overflow);
         self.flex_grow = other.flex_grow.or(self.flex_grow);
         self.flex_shrink = other.flex_shrink.or(self.flex_shrink);
         self.flex_basis = other.flex_basis.or(self.flex_basis);

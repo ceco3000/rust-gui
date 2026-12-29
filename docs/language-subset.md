@@ -71,6 +71,7 @@
 | `min-height` | 非负长度（裸数字、`px` 或百分比） | 最小高度约束 |
 | `max-height` | 非负长度（裸数字、`px` 或百分比） | 最大高度约束 |
 | `box-sizing` | `border-box`、`content-box` | 显式尺寸解释方式；缺省 `border-box` |
+| `overflow` | `visible`、`hidden` | 单值溢出策略；缺省 `visible`，`hidden` 仅裁剪后代 |
 | `flex-grow` | 非负有限无单位数字 | 主轴正自由空间增长权重 |
 | `flex-shrink` | 非负有限无单位数字 | 主轴负自由空间收缩权重；缺省 `0` |
 | `flex-basis` | `auto` 或非负像素长度 | 主轴基准尺寸；编译期拒绝百分比 |
@@ -88,6 +89,7 @@
 - `gap`、`row-gap`、`column-gap`、`width`、`height` 与四向 `min/max` 接受裸数字、`px` 与 `%` 三种长度写法；数字部分必须只含 ASCII 数字和至多一个小数点、至少含一个数字，且解析后为有限非负数；裸数字按逻辑像素处理。`width`/`height`/`min-*`/`max-*` 在 `Style` 中为 `Option<Length>`，间距同样为 `Option<Length>`。
 - `padding`、`margin`、`border-width`、`border-radius` 仍只接受裸数字或 `px` 的非负有限长度，不接受百分比；`flex-basis` 仍只接受关键字 `auto` 或非负像素长度，编译期拒绝百分比、函数与其他关键字。
 - `box-sizing` 仅接受 `border-box` 与 `content-box` 两个静态关键字，未知值在编译期报错。
+- `overflow` 仅接受精确小写的 `visible` 与 `hidden` 两个静态关键字，展开为 `rgui_lang::Overflow::{Visible, Hidden}`；空值、`auto`、`scroll`、`clip`、大写形式、带单位值、额外 token、`overflow-x`、`overflow-y` 以及任何未知关键字都在编译期报错，不生成运行期解析路径。
 - `flex-grow`/`flex-shrink` 的值必须是非负有限无单位数字，禁止附带 `px`、`%` 等单位。
 - `justify-content` 与 `align-items` 只接受表中列出的静态关键字；未知关键字、非法枚举值在编译期报错。
 - `flex-wrap`、`align-content` 与 `align-self` 只接受表中列出的静态关键字，未知关键字在编译期报错。
@@ -99,10 +101,10 @@
 ### 3.3 生成语义与级联
 
 - 生成 `rgui_lang::StyleSheet::new(vec![StyleRule { selector, style }])`，规则保持书写顺序。
-- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段执行 `other.or(self)` 合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；显式 `Length::Px(0)`、`Length::Percent(0)`、`BoxSizing::ContentBox`、`BoxSizing::BorderBox`、`FlexBasis::Auto`、显式 `order: Some(0)` 与 `align_self: Some(AlignSelf::Auto)` 都可以覆盖先前的具体值，未声明字段保留前值。`gap` 与 `row_gap` / `column_gap` 分属不同字段，声明其中一个不会清除另一个。
+- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段执行 `other.or(self)` 合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；显式 `Length::Px(0)`、`Length::Percent(0)`、`BoxSizing::ContentBox`、`BoxSizing::BorderBox`、`Overflow::Visible`、`Overflow::Hidden`、`FlexBasis::Auto`、显式 `order: Some(0)` 与 `align_self: Some(AlignSelf::Auto)` 都可以覆盖先前的具体值，未声明字段保留前值。`gap` 与 `row_gap` / `column_gap` 分属不同字段，声明其中一个不会清除另一个。
 - `StyleSheet::merge` 按传入顺序拼接规则，用于复合组件组合多个组件的样式表。
 
-直接构造 `Style` 的旧调用方需要把长度字段从 `Option<f32>` 迁移为 `Option<Length>`，例如把 `width: Some(120.0)` 改为 `width: Some(Length::Px(120.0))`，或使用 `Length::Percent(...)`；`Length` 与 `BoxSizing` 由 `rgui_lang` 重导出。`style!` 中既有的裸数字与 `px` 写法保持兼容，不需要改写。
+直接构造 `Style` 的旧调用方需要把长度字段从 `Option<f32>` 迁移为 `Option<Length>`，例如把 `width: Some(120.0)` 改为 `width: Some(Length::Px(120.0))`，或使用 `Length::Percent(...)`；`Length`、`BoxSizing` 与 `Overflow` 由 `rgui_lang` 重导出。`Style.overflow` 缺省为 `None`，布局将其解释为 `Overflow::Visible`。`style!` 中既有的裸数字与 `px` 写法保持兼容，不需要改写。
 
 新增属性的缺省语义如下：
 
@@ -114,6 +116,7 @@
 | `min-width` / `min-height` | `0px` |
 | `max-width` / `max-height` | 无上限（内部按 `MAX_LAYOUT_EXTENT` 钳制） |
 | `box-sizing` | `border-box` |
+| `overflow` | `visible`（`Style.overflow` 缺省 `None`） |
 | `flex-grow` | `0` |
 | `flex-shrink` | `0`（**故意不同于 CSS 缺省 `1`**，用于保持既有允许溢出、不自动收缩的兼容行为） |
 | `flex-basis` | `auto` |
@@ -125,10 +128,10 @@
 | `order` | `0` |
 
 - `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列 flex 布局与矩形绘制命令。
-- 当前实现多行盒模型与约束基础子集：`margin`、`padding`、`gap`/`row-gap`/`column-gap`、`Length::Px` 与 `Length::Percent` 宽高及 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self` 与稳定视觉排序 `order`。
+- 当前实现多行盒模型与约束基础子集：`margin`、`padding`、`gap`/`row-gap`/`column-gap`、`Length::Px` 与 `Length::Percent` 宽高及 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self`、稳定视觉排序 `order` 与单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪。
 - 百分比宽高、`min/max` 与间距相对于包含块解析：根节点使用目标视口，子项使用直接父容器同物理轴的 `content_box`；`row-gap`/`column-gap` 优先于 `gap`，未声明时回退 `gap`。`box-sizing: content-box` 的显式尺寸先加 `2 * padding` 得到边框盒候选，再应用边框盒 `min/max`；`border-width` 仍仅用于绘制，`flex-basis: Px` 仍按边框盒基值处理。
 - 无确定包含块时，`intrinsic_size` 中的百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束；主轴累加子项外框贡献并计入 `(n - 1) * 主轴间距`，交叉轴取最大子项贡献且不计间距。`flex-wrap`、`align-content`、`align-self` 与 `order` 不改变固有尺寸推断。
-- 本轮仍不代表完整 CSS flex：百分比仅支持宽高、四向 `min/max` 与 `gap`/`row-gap`/`column-gap`，`padding`、`margin`、`border-width`、`border-radius` 与 `flex-basis` 仍只接受像素；不支持 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`direction`/书写模式、绝对/固定/粘性定位或网格布局。
+- 本轮仍不代表完整 CSS flex 或 overflow：百分比仅支持宽高、四向 `min/max` 与 `gap`/`row-gap`/`column-gap`，`padding`、`margin`、`border-width`、`border-radius` 与 `flex-basis` 仍只接受像素；`overflow` 仅支持单值 `visible`/`hidden` 的 `border_box` 后代裁剪，不支持 `overflow-x`/`overflow-y`、`auto`/`scroll`/`clip`、滚动偏移与滚动条、`clip-path` 或遮罩；不支持 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`direction`/书写模式、绝对/固定/粘性定位或网格布局。
 
 ## 4. `script!` 静态行为宏
 
@@ -171,7 +174,7 @@
 
 - `rgui-lang/tests/compile_fail.rs` 使用 `trybuild` 同时运行合法编译通过与非法编译失败用例。
 - 合法通过样例：`view_valid.rs`、`style_valid.rs`、`script_valid.rs`。
-- 非法失败样例覆盖：未知标签、未知属性、非法嵌套、闭合标签不匹配、非法颜色、未知样式属性、不支持的选择器、新增布局属性的负数/百分比/非法单位/未知关键字/缺少值/额外 token，以及 `script!` 中 `eval`/循环/未声明标识符/类型不匹配。
+- 非法失败样例覆盖：未知标签、未知属性、非法嵌套、闭合标签不匹配、非法颜色、未知样式属性、不支持的选择器、新增布局属性的负数/百分比/非法单位/未知关键字/缺少值/额外 token、`overflow` 的空值/`auto`/`scroll`/`clip`/大写/额外 token/`overflow-x`/`overflow-y`，以及 `script!` 中 `eval`/循环/未声明标识符/类型不匹配。
 - 单元测试额外验证 `script!` 拒绝全部循环、动态标识符、`match`、闭包、`unsafe`、宏调用、本地项定义，以及允许本地绑定与索引访问。
 - 宏单元测试位于 `rgui-macros/src/script.rs` 与各宏模块，宏诊断由 Rust 编译器直接输出并指向源码位置。
 

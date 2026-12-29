@@ -18,6 +18,7 @@ struct StyleSpec {
     min_height: Option<LengthSpec>,
     max_height: Option<LengthSpec>,
     box_sizing: Option<BoxSizingSpec>,
+    overflow: Option<OverflowSpec>,
     flex_grow: Option<f32>,
     flex_shrink: Option<f32>,
     flex_basis: Option<FlexBasis>,
@@ -55,6 +56,12 @@ enum LengthSpec {
 enum BoxSizingSpec {
     BorderBox,
     ContentBox,
+}
+
+#[derive(Clone, Copy)]
+enum OverflowSpec {
+    Visible,
+    Hidden,
 }
 
 #[derive(Clone, Copy)]
@@ -304,6 +311,7 @@ impl<'a> CssParser<'a> {
             "min-height" => style.min_height = Some(self.parse_length(value, property)?),
             "max-height" => style.max_height = Some(self.parse_length(value, property)?),
             "box-sizing" => style.box_sizing = Some(self.parse_box_sizing(value)?),
+            "overflow" => style.overflow = Some(self.parse_overflow(value)?),
             "flex-grow" => style.flex_grow = Some(self.parse_weight(value)?),
             "flex-shrink" => style.flex_shrink = Some(self.parse_weight(value)?),
             "flex-basis" => {
@@ -425,6 +433,14 @@ impl<'a> CssParser<'a> {
             "border-box" => Ok(BoxSizingSpec::BorderBox),
             "content-box" => Ok(BoxSizingSpec::ContentBox),
             _ => Err(self.error(format!("不支持的 box-sizing 值 '{value}'"))),
+        }
+    }
+
+    fn parse_overflow(&self, value: &str) -> syn::Result<OverflowSpec> {
+        match value {
+            "visible" => Ok(OverflowSpec::Visible),
+            "hidden" => Ok(OverflowSpec::Hidden),
+            _ => Err(self.error(format!("不支持的 overflow 值 '{value}'"))),
         }
     }
 
@@ -581,6 +597,10 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         BoxSizingSpec::BorderBox => quote! { rgui_lang::BoxSizing::BorderBox },
         BoxSizingSpec::ContentBox => quote! { rgui_lang::BoxSizing::ContentBox },
     }));
+    let overflow = expand_optional(style.overflow.map(|overflow| match overflow {
+        OverflowSpec::Visible => quote! { rgui_lang::Overflow::Visible },
+        OverflowSpec::Hidden => quote! { rgui_lang::Overflow::Hidden },
+    }));
     let flex_grow = expand_optional(style.flex_grow.map(expand_float));
     let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));
     let flex_basis = expand_optional(style.flex_basis.map(|basis| match basis {
@@ -651,6 +671,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             min_height: #min_height,
             max_height: #max_height,
             box_sizing: #box_sizing,
+            overflow: #overflow,
             flex_grow: #flex_grow,
             flex_shrink: #flex_shrink,
             flex_basis: #flex_basis,

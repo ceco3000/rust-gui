@@ -1,6 +1,6 @@
 use rgui_lang::{
     style, AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, JustifyContent,
-    Length, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
+    Length, Overflow, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
 };
 
 #[test]
@@ -457,4 +457,16 @@ fn style_macro_parses_percent_lengths_specific_gaps_and_box_sizing() {
     assert_eq!(override_style.gap, Some(Length::Percent(0.0)));
     assert_eq!(override_style.row_gap, Some(Length::Percent(5.0)));
     assert_eq!(override_style.column_gap, Some(Length::Percent(6.0)));
+}
+
+#[test]
+fn style_macro_parses_overflow_keywords_and_last_declaration_wins() {
+    let sheet = style! { "
+        .visible { overflow: visible; }
+        .hidden { overflow: hidden; }
+        .override { overflow: visible; overflow: hidden; overflow: visible; }
+    " };
+    assert_eq!(sheet.rules()[0].style.overflow, Some(Overflow::Visible));
+    assert_eq!(sheet.rules()[1].style.overflow, Some(Overflow::Hidden));
+    assert_eq!(sheet.rules()[2].style.overflow, Some(Overflow::Visible));
 }

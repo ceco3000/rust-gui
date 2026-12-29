@@ -2,7 +2,7 @@ use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
-    FlexWrap, JustifyContent, Length, Style, StyleQuery, StyleSheet, Tag, ViewNode,
+    FlexWrap, JustifyContent, Length, Overflow, Style, StyleQuery, StyleSheet, Tag, ViewNode,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -162,6 +162,28 @@ fn clamped_content_box(border_box: Rect, padding: f32) -> Rect {
     )
 }
 
+fn normalize_clip_rect(rect: Rect) -> Rect {
+    if rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+        && rect.width > 0.0
+        && rect.height > 0.0
+        && rect.right().is_finite()
+        && rect.bottom().is_finite()
+    {
+        rect
+    } else {
+        Rect::new(0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+fn intersect_or_empty(first: Rect, second: Rect) -> Rect {
+    normalize_clip_rect(first)
+        .intersection(normalize_clip_rect(second))
+        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Axis {
     Width,
@@ -204,6 +226,7 @@ struct NormalizedStyle {
     min: AxisPair<Option<Length>>,
     max: AxisPair<Option<Length>>,
     box_sizing: BoxSizing,
+    overflow: Overflow,
     flex_grow: f32,
     flex_shrink: f32,
     flex_basis: FlexBasis,
@@ -235,6 +258,7 @@ impl NormalizedStyle {
                 height: normalize_optional_length(style.max_height),
             },
             box_sizing: style.box_sizing.unwrap_or(BoxSizing::BorderBox),
+            overflow: style.overflow.unwrap_or(Overflow::Visible),
             flex_grow: normalize_weight(style.flex_grow),
             flex_shrink: normalize_weight(style.flex_shrink),
             flex_basis: normalize_basis(style.flex_basis),
@@ -709,16 +733,18 @@ pub fn compute_layout<M>(
     let viewport = Rect::new(0.0, 0.0, target_width, target_height);
     let mut builder = LayoutBuilder {
         sheet,
-        viewport,
         nodes: Vec::new(),
     };
     let root_id = builder.build_node(
         root,
         Rect::new(origin, origin, width, height),
-        None,
-        Vec::new(),
-        &[],
         &root_style,
+        TraversalContext {
+            parent: None,
+            source_path: Vec::new(),
+            ancestors: &[],
+            ancestor_clip: viewport,
+        },
     );
     LayoutTree {
         target,
@@ -729,8 +755,14 @@ pub fn compute_layout<M>(
 
 struct LayoutBuilder<'a> {
     sheet: &'a StyleSheet,
-    viewport: Rect,
     nodes: Vec<LayoutNode>,
+}
+
+struct TraversalContext<'a, 'b> {
+    parent: Option<LayoutNodeId>,
+    source_path: Vec<usize>,
+    ancestors: &'a [AncestorQuery<'b>],
+    ancestor_clip: Rect,
 }
 
 impl LayoutBuilder<'_> {
@@ -741,6 +773,7 @@ impl LayoutBuilder<'_> {
         parent: Option<LayoutNodeId>,
         source_path: Vec<usize>,
         style: &Style,
+        clip_rect: Rect,
     ) -> LayoutNodeId {
         let id = LayoutNodeId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
@@ -753,7 +786,7 @@ impl LayoutBuilder<'_> {
         };
         let visible = border_box.width > 0.0
             && border_box.height > 0.0
-            && border_box.intersects(self.viewport)
+            && border_box.intersects(clip_rect)
             && content_box.width >= 0.0
             && content_box.height >= 0.0;
         self.nodes.push(LayoutNode {
@@ -765,7 +798,7 @@ impl LayoutBuilder<'_> {
             source_path,
             border_box,
             content_box,
-            clip_rect: self.viewport,
+            clip_rect,
             visible,
             stacking_order,
             paint,
@@ -777,18 +810,34 @@ impl LayoutBuilder<'_> {
         &mut self,
         node: &ViewNode<M>,
         border_box: Rect,
-        parent: Option<LayoutNodeId>,
-        source_path: Vec<usize>,
-        ancestors: &[AncestorQuery<'_>],
         style: &Style,
+        traversal: TraversalContext<'_, '_>,
     ) -> LayoutNodeId {
-        let id = self.append_node(node, border_box, parent, source_path.clone(), style);
+        let TraversalContext {
+            parent,
+            source_path,
+            ancestors,
+            ancestor_clip,
+        } = traversal;
+        let clip_rect = normalize_clip_rect(ancestor_clip);
+        let id = self.append_node(
+            node,
+            border_box,
+            parent,
+            source_path.clone(),
+            style,
+            clip_rect,
+        );
         if node.children.is_empty() {
             return id;
         }
 
         let content = self.nodes[id.index()].content_box;
         let norm = NormalizedStyle::from_style(style);
+        let child_ancestor_clip = match norm.overflow {
+            Overflow::Hidden => intersect_or_empty(clip_rect, border_box),
+            Overflow::Visible => clip_rect,
+        };
         let physical_row_gap = f64::from(resolve_effective_gap(
             norm.row_gap,
             norm.gap,
@@ -1043,10 +1092,13 @@ impl LayoutBuilder<'_> {
             let child_id = self.build_node(
                 child,
                 child_rect,
-                Some(id),
-                child_path,
-                &child_ancestors,
                 &child_style,
+                TraversalContext {
+                    parent: Some(id),
+                    source_path: child_path,
+                    ancestors: &child_ancestors,
+                    ancestor_clip: child_ancestor_clip,
+                },
             );
             child_ids.push(child_id);
         }

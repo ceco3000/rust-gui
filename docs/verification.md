@@ -630,3 +630,70 @@ cargo metadata --no-deps --format-version 1
 - 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据使用真实 CPU/GPU 离屏渲染器生成桌面 `320 x 200` 与移动 `720 x 1280` 目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
 - 本轮仅完成盒模型、百分比长度与独立间距基础子集，不代表完整 GUI 布局系统；`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本/图片固有尺寸、增量布局、稳定节点身份、输入路由、焦点与 IME 以及无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮尚未归档、尚未提交、尚未推送；在用户显式批准 `delivery_approved` 后，仍需执行 OpenSpec 同步与归档并重新记录归档证据。上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
+## 17. 2026-12-29：溢出裁剪与嵌套裁剪区基础迭代
+
+### 17.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-overflow-clipping-foundation` 实现完成后真实执行：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+openspec validate layout-overflow-clipping-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：首次执行退出码 `101`，报告 `rgui-lang/src/layout.rs` 的 `LayoutBuilder::build_node` 因新增裁剪参数达到 8 个参数而触发 `clippy::too_many_arguments`；将该节点的 `parent`、`source_path`、`ancestors` 与裁剪上下文合并为私有 `TraversalContext` 结构体后复跑，退出码 `0`，无源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示，按用户指令忽略且不修改依赖链。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `56` 个 test-result 分组，`218 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU/GPU 垂直切片产物均生成。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，重新生成全部视口场景的 CPU/GPU PNG。
+- `openspec validate layout-overflow-clipping-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-overflow-clipping-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package、`11` 个 workspace member；`Cargo.toml`/`Cargo.lock` 无改动，未新增第三方依赖，内部依赖图无反向边或环。
+
+### 17.2 CPU/GPU 渲染与兼容基线
+
+- `rgui-vertical-slice --backend both` 与 `--example layout_viewports` 重新生成的全部既有场景产物与第 16 节基线完全一致，每对 CPU/GPU 尺寸、字节数与 SHA-256 相同：
+  - `vertical-slice-cpu.png` / `vertical-slice-gpu.png`：`320 x 200`、`4902` 字节、SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+  - `layout-desktop-cpu.png` / `layout-desktop-gpu.png`：`320 x 200`、`7873` 字节、SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`。
+  - `layout-mobile-cpu.png` / `layout-mobile-gpu.png`：`720 x 1280`、`78621` 字节、SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`。
+  - `layout-wrap-desktop-cpu.png` / `layout-wrap-desktop-gpu.png`：`320 x 200`、`6795` 字节、SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`。
+  - `layout-wrap-mobile-cpu.png` / `layout-wrap-mobile-gpu.png`：`720 x 1280`、`37456` 字节、SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`。
+  - `box-model-desktop-cpu.png` / `box-model-desktop-gpu.png`：`320 x 200`、`6112` 字节、SHA-256 `3bd3f9bcb2fa4c497726341eb004812b073ce227e8c38206c18ff135da8a842d`。
+  - `box-model-mobile-cpu.png` / `box-model-mobile-gpu.png`：`720 x 1280`、`47699` 字节、SHA-256 `b77ed0031f400d9b96d825e70dc1dea57fb1fd45318f9a32d2ea7afa2538553c`。
+- 新增裁剪场景的 CPU/GPU 一致性由 `apps/rgui-vertical-slice/tests/vertical_slice.rs` 的 `clipped_layout_renders_consistently_on_cpu_and_gpu` 验证：`100 x 100` 视口、`padding: 10px` 的 `60 x 60` 隐藏容器与 `120 x 20` 子项，断言 CPU 帧中裁剪区内像素为子项绿色、裁剪区外为父级黑色、容器自身区域为红色，且 CPU 与 GPU 帧逐像素最大通道差 `<= 3`；该测试已在全量测试中真实通过。该场景为内存断言，不额外落盘静态 PNG。
+
+### 17.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_overflow_clipping.rs` 共 `7` 项：`hidden_container_clips_only_descendants_and_keeps_full_layout_geometry`、`fully_clipped_descendant_keeps_tree_relations_but_is_not_drawn_or_hit`、`nested_hidden_ancestors_intersect_with_viewport_and_each_other`、`hidden_container_beyond_viewport_clips_descendants_to_viewport_intersection`、`separated_touching_zero_area_and_empty_viewport_have_deterministic_empty_clips`、`overflow_only_changes_clipping_and_uses_border_box_approximation`、`implicit_none_and_explicit_visible_overflow_are_equivalent`。
+- `rgui-lang/tests/style_model.rs`：`5` 项通过，新增 `Overflow` 的 `Debug + Clone + Copy + PartialEq + Eq` 特征、根模块重导出、`Style::default().overflow == None` 及 `apply_over` 的覆盖与保留断言。
+- `rgui-lang/tests/style_macro.rs`：`13` 项通过，新增 `style_macro_parses_overflow_keywords_and_last_declaration_wins`，覆盖 `visible`/`hidden` 静态展开与同规则最后声明生效。
+- `rgui-lang/tests/compile_fail.rs`：`3` 组合法通过样例与 `44` 组失败样例全部通过；本轮新增 `8` 组 `style_invalid_overflow_auto`、`style_invalid_overflow_clip`、`style_invalid_overflow_empty`、`style_invalid_overflow_extra_token`、`style_invalid_overflow_scroll`、`style_invalid_overflow_uppercase`、`style_invalid_overflow_x`、`style_invalid_overflow_y`，验证非法关键字、空值、额外 token、大写与分轴属性均在编译期失败。
+- 既有回归：`layout_tree` `12` 项、`hit_testing` `5` 项、`layout_pipeline` `21` 项、`layout_flex_wrap` `17` 项、`layout_box_model` `16` 项、`layout_spacing` `14` 项与 `vertical_slice` `3` 项全部通过，确认缺省 `overflow: None` 不改变既有几何、绘制、命中与组件行为。
+
+### 17.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-overflow-clipping-foundation` 已通过严格校验并归档至 `openspec/changes/archive/2026-12-29-layout-overflow-clipping-foundation/`，主规格已同步至 `openspec/specs/layout-overflow-clipping/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`。归档后 `openspec validate --archived --strict --no-interactive` 退出码 `0`，输出 `8 passed, 0 failed (8 items)`；`openspec validate layout-overflow-clipping --type spec --strict --no-interactive` 与 `openspec validate layout-tree-foundation --type spec --strict --no-interactive` 均退出码 `0` 并报告规格有效。全量 `openspec validate --specs --strict --no-interactive` 退出码 `1`，仅因既有 `layout-flex-wrap` 规格的 `requirements[8]`、`requirements[11]` 长需求警告，本轮未修改该历史规格。
+- 已批准规格文本（归档后位于 `openspec/changes/archive/2026-12-29-layout-overflow-clipping-foundation/specs/`）未修改；主规格已按 OpenSpec 归档流程同步。
+- 归档后的 `openspec/changes/archive/2026-12-29-layout-overflow-clipping-foundation/tasks.md` 全部 `24/24` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-29-layout-overflow-clipping-foundation.md` 无未勾选步骤，执行状态为“已完成实现、验证与归档。”。
+- `rgui-lang/src/style.rs` 新增公开 `Overflow::{Visible, Hidden}`（`Debug + Clone + Copy + PartialEq + Eq`）与 `Style.overflow: Option<Overflow>`；`rgui-lang/src/lib.rs` 重导出 `Overflow`；`Style::apply_over` 执行 `other.overflow.or(self.overflow)`；`layout.rs` 的 `NormalizedStyle::overflow` 缺省为 `Overflow::Visible`；`rgui-macros/src/css.rs` 仅接受精确小写 `visible`/`hidden` 并在过程宏展开期拒绝全部非法输入。
+- 裁剪语义：根初始祖先裁剪为目标视口；`Overflow::Hidden` 只裁剪后代，后代有效裁剪为 `intersect(祖先有效裁剪, 当前节点 border_box)`，嵌套隐藏祖先逐层求交；`padding`/`border_width` 不改变裁剪盒；无正面积、边界接触、零面积或非法矩形统一归一化为 `(0,0,0,0)`；完全被裁后代保留几何、父子关系、`source_path` 与层叠顺序，仅 `visible = false`；`display_list` 与 `hit_test` 继续消费同一份 `LayoutTree`。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮新增与修改的生产源码、宏代码与测试无 `unsafe`，无不安全 panic 路径，无运行期 HTML/CSS/JS 解析器、脚本引擎、JIT 或 tracing GC；未新增 crate 或第三方依赖。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-29-layout-overflow-clipping-foundation-review.md` 与一致性复核 `docs/superpowers/reviews/2026-12-29-layout-overflow-clipping-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md` 与 `docs/framework-blueprint.md` 第 6.1/6.4 节已同步为“仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集”，未夸大为完整 CSS overflow、分轴溢出或滚动系统。
+- 第 1–16 节是历史迭代记录；本轮交付判断以第 17 节、审查报告与 `.codex/delivery-state.json` 为准。
+
+### 17.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6`（经 `metal v0.31.0 -> wgpu-hal v24.0.4 -> wgpu v24.0.5` 引入）的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码，按用户指令忽略。
+- 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据使用真实 CPU/GPU 离屏渲染器与测试断言，而非 Chrome CDP 浏览器截图。
+- 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。

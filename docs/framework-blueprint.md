@@ -50,8 +50,8 @@
 
 以下事实来自当前源码，用于避免把局部切片误判为完整能力：
 
-- `rgui-graphics-core/src/display_list.rs` 的 `DrawCommand` 目前仍只有 `FillRect` 与 `StrokeRect`；布局派生的绘制命令已携带目标视口裁剪，但尚无路径、文本、变换或嵌套裁剪栈。
-- `rgui-lang/src/layout.rs` 已通过 `compute_layout` 返回可查询节点几何、层级、裁剪区域与命中信息的 `LayoutTree`；`build_display_list` 只是其显示列表派生的兼容包装，`hit_test` 已与绘制共用同一份布局几何，但完整布局能力尚未实现。
+- `rgui-graphics-core/src/display_list.rs` 的 `DrawCommand` 目前仍只有 `FillRect` 与 `StrokeRect`；布局派生的绘制命令已携带节点有效裁剪区域，但尚无路径、文本、变换或嵌套裁剪栈。
+- `rgui-lang/src/layout.rs` 已通过 `compute_layout` 返回可查询节点几何、层级、有效裁剪区域与命中信息的 `LayoutTree`；`build_display_list` 只是其显示列表派生的兼容包装，`hit_test` 已与绘制共用同一份布局几何，但完整布局能力尚未实现。
 - `rgui-lang/src/view.rs` 的 `Tag` 固定为 `Column`、`Row`、`Panel`、`Label`、`Button`；`ViewNode` 保存静态消息绑定，尚未承载组件标识、焦点、禁用、状态或无障碍语义。
 - `rgui-lang/src/style.rs` 当前覆盖固定尺寸、基础 flex、间距、背景、边框和圆角等属性，样式按声明顺序覆盖，尚无主题令牌、继承、状态选择器和动画。
 - `rgui-macros/src/script.rs` 将白名单内的 Rust 语句直接展开为原生代码，但明确拒绝循环、`match`、闭包和异步块。
@@ -143,7 +143,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 |---|---|---|---|
 | 绘制、场景与合成 | L1 | L4 | 基础图元之外的全套绘制、资源、变换、合成、表面呈现与批处理 |
 | 文本、字体与资源 | L0 | L3–L4 | 字体发现/回退、整形/断行、字形缓存、图片与矢量资源 |
-| 布局与几何查询 | L2（像素约束、多行 flex 与盒模型基础子集） | L4 | 已覆盖 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}`、`gap`/`row-gap`/`column-gap`、多行像素 flex 的 `flex-wrap`/`align-content`/`align-self`/`order`/`wrap-reverse`、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、`align-items` 与既有布局树/命中闭环；仍缺 `em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`、`auto` 约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、滚动与嵌套裁剪、z 序、增量布局、文本测量与 DPI 等 |
+| 布局与几何查询 | L2（像素约束、多行 flex、盒模型与溢出裁剪基础子集） | L4 | 已覆盖 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}`、`Overflow::{Visible, Hidden}` 后代裁剪与嵌套交集、`gap`/`row-gap`/`column-gap`、多行像素 flex 的 `flex-wrap`/`align-content`/`align-self`/`order`/`wrap-reverse`、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、`align-items` 与既有布局树/命中闭环；仍缺 `em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`、`auto` 约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、滚动偏移与滚动条、分轴溢出、`overflow: auto|scroll|clip`、`clip-path`、遮罩、z 序、增量布局、文本测量与 DPI 等 |
 | 样式、主题与动画 | L1 | L3–L4 | 级联语义、状态选择、主题令牌、系统外观与声明式动画 |
 | 编译期语言与宏 | L2 | L3–L4 | 自定义组件标签、丰富静态语法、事件/状态表达与诊断卫生性 |
 | 组件模型与基础组件库 | L1 | L3–L4 | 通用组件契约、生命周期、焦点/禁用/校验、主题化与通用控件库 |
@@ -190,9 +190,9 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：形成完整、可查询且可增量更新的布局系统，覆盖盒模型（margin/padding/border/box-sizing）、尺寸（`auto`/`px`/百分比/`min`/`max`/宽高比/固有尺寸）、完整 flex（换行、grow/shrink/basis、主轴与交叉轴对齐、justify）、grid、绝对/固定/粘性定位、z 序、溢出裁剪与滚动视口、逻辑属性与 RTL 镜像。
 
-**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、统一 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}` 与 `ContentBox` 显式尺寸转换、`gap`/`row-gap`/`column-gap` 及具体轴优先回退、根节点视口包含块与子项父内容盒同物理轴百分比解析、根节点边距与可用空间扣减、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化，以及单行/多行像素 flex：`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、按初始外框主轴尺寸与解析后的主轴间距贪心换行、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、行盒 `align-content` 七种模式、行内 `align-self` 与行级 `stretch`、`order` 稳定视觉排序（不重排布局树、路径与层叠）以及所有几何由同一 `LayoutTree` 供给显示列表与命中测试。其余完整布局能力仍未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/约束、宽高比、完整 flex 剩余能力（基线对齐、wrap-aware 固有尺寸、方向与书写模式）、grid、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
+**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、统一 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}` 与 `ContentBox` 显式尺寸转换、`Overflow::{Visible, Hidden}` 与 `Style.overflow` 级联、`overflow: hidden` 仅裁剪后代并以 `border_box` 逐层求交、嵌套隐藏祖先交集与空裁剪 `(0,0,0,0)` 归一化、被完全裁掉后代保留布局几何但 `visible = false`、`gap`/`row-gap`/`column-gap` 及具体轴优先回退、根节点视口包含块与子项父内容盒同物理轴百分比解析、根节点边距与可用空间扣减、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化，以及单行/多行像素 flex：`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、按初始外框主轴尺寸与解析后的主轴间距贪心换行、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、行盒 `align-content` 七种模式、行内 `align-self` 与行级 `stretch`、`order` 稳定视觉排序（不重排布局树、路径与层叠）以及所有几何由同一 `LayoutTree` 供给显示列表与命中测试。其余完整布局能力仍未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/约束、宽高比、完整 flex 剩余能力（基线对齐、wrap-aware 固有尺寸、方向与书写模式）、grid、绝对/固定/粘性定位、滚动偏移与滚动条、分轴 `overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
 
-**已验证子集与证据**：约束求解、盒模型与百分比包含块、`margin`、主轴分配、换行、行盒分布、行内对齐、溢出与未实现项的公开契约见 [`docs/layout-geometry.md`](layout-geometry.md)；新增静态语法、API 迁移与缺省差异见 [`docs/language-subset.md`](language-subset.md)；本轮命令、测试数量、CPU/GPU 垂直切片与桌面/移动 `320 x 200`、`720 x 1280` 及新增盒模型/独立间距场景渲染证据见 [`docs/verification.md`](verification.md) 第 16 节。当前仅覆盖盒模型与多行像素 flex 子集，不代表完整 flex/grid、滚动或增量布局已经完成。
+**已验证子集与证据**：约束求解、盒模型与百分比包含块、`margin`、主轴分配、换行、行盒分布、行内对齐、溢出裁剪与未实现项的公开契约见 [`docs/layout-geometry.md`](layout-geometry.md)；新增静态语法、API 迁移与缺省差异见 [`docs/language-subset.md`](language-subset.md)；本轮命令、测试数量、CPU/GPU 垂直切片与桌面/移动 `320 x 200`、`720 x 1280` 及盒模型/独立间距/溢出裁剪场景渲染证据见 [`docs/verification.md`](verification.md) 第 17 节。当前仅覆盖盒模型、多行像素 flex 与单值 `overflow: visible|hidden` 裁剪子集，不代表完整 flex/grid、滚动、分轴溢出或增量布局已经完成。
 
 **目标契约**：
 

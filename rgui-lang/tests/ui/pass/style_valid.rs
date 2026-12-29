@@ -32,5 +32,8 @@ fn main() {
             column-gap: 2.5px;
         }
         .content-box { box-sizing: content-box; }
+        .overflow-visible { overflow: visible; }
+        .overflow-hidden { overflow: hidden; }
+        .overflow-last-wins { overflow: visible; overflow: hidden; overflow: visible; }
     " };
 }
