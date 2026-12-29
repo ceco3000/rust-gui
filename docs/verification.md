@@ -437,3 +437,66 @@ cargo metadata --no-deps --format-version 1
 - 本轮无 UI 视觉或结构性设计改动，且交付物为无窗口、离屏的 Rust 调度与失效基础，不创建浏览器页面或原生窗口，因此未执行 Chrome CDP 截图；验证采用单元/集成测试、工作区策略检查、CPU/GPU PNG 尺寸与 SHA-256 对比。
 - 本轮仅建立无窗口确定性调度与失效子集，不代表完整 GUI 运行时或异步执行器；真实系统时钟、线程池、后台 I/O、`Future`/`Waker`、超时中断、panic 捕获、动画插值、过渡、增量布局、树级失效传播、实际绘制/呈现、无障碍语义树与屏幕阅读器等仍未实现，详见 `docs/runtime-scheduling.md`、`docs/interaction-runtime.md` 与 `docs/framework-blueprint.md` 的剩余差距说明。
 - 本轮已完成归档（`openspec/changes/archive/2026-12-29-headless-scheduling-invalidation-foundation/`，同步主规格 `openspec/specs/headless-scheduling-invalidation/`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
+## 14. 布局约束与单行 Flex 基础
+
+### 14.1 验证命令与实际结果
+
+以下命令在实现、测试与文档写入后执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+openspec validate layout-constraints-flex-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `51` 个测试二进制、`151 passed / 0 failed`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed`（依赖策略 `6`、运行期依赖审计 `1`、元数据约定 `2`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU/GPU 产物均生成。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，生成桌面与移动视口的 CPU/GPU 四份 PNG，并校验每对 CPU/GPU 帧像素一致。
+- `openspec validate layout-constraints-flex-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-constraints-flex-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package；无 `Cargo.toml`/`Cargo.lock` 外部依赖新增。
+
+### 14.2 CPU/GPU 垂直切片与布局视口渲染证据
+
+`rgui-vertical-slice --backend both` 重新生成的既有垂直切片产物：
+
+- `artifacts/renders/vertical-slice-cpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- `artifacts/renders/vertical-slice-gpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- 两份产物尺寸、字节数与哈希完全一致，且与上一迭代基线哈希相同，表明新增样式与布局能力未改变缺省样式的既有垂直切片像素输出。
+
+`cargo run -p rgui-vertical-slice --example layout_viewports` 使用真实 `CpuRenderer`/`GpuRenderer` 与 `write_png` 生成的布局约束展示产物，覆盖 `margin`、`min/max`、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content: space-between`、`align-items: center`/`stretch`：
+
+- `artifacts/renders/layout-desktop-cpu.png`、`artifacts/renders/layout-desktop-gpu.png`：桌面目标 `320 x 200`、PNG、`7873` 字节，SHA-256 为 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`。
+- `artifacts/renders/layout-mobile-cpu.png`、`artifacts/renders/layout-mobile-gpu.png`：移动目标 `720 x 1280`、PNG、`78621` 字节，SHA-256 为 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`。
+- 每对 CPU/GPU 帧的字节数与 SHA-256 一致；桌面与移动两份产物均已目视核对布局结果。
+
+### 14.3 新增测试与编译期诊断覆盖
+
+- `rgui-lang/tests/layout_pipeline.rs` 共 `21` 项，新增覆盖 `flex-basis` 优先级、`flex-grow` 加权与 `max` 冻结再分配、零权重、`flex-shrink` 缩放权重与 `min` 冻结、缺省不收缩与允许有限溢出、非有限/负数/极大权重归一化、六种 `justify-content` 及其非正自由空间回退、`align-items` 拉伸/显式尺寸/四模式定位/负坐标溢出、列方向主轴交叉轴映射、显示列表与命中测试同源几何以及父容器不裁剪溢出子项。
+- `rgui-lang/tests/layout_tree.rs` 共 `12` 项，新增覆盖根节点 `margin` 原点/自动尺寸/显式尺寸、`min > max` 时 `min` 优先、非法与极端程序化约束保持有限、`margin` 占位不进入 `content_box`、固有尺寸计入子项 `basis`/margin/约束以及缺省样式兼容。
+- `rgui-lang/tests/style_macro.rs` 共 `7` 项，新增覆盖 `Style::apply_over` 新字段级联与 `FlexBasis::Auto` 覆盖像素基值，以及 `style!` 静态解析全部新增声明。
+- `trybuild` 编译期诊断：合法样例 `3` 组（`view_valid.rs`、`style_valid.rs`、`script_valid.rs`）全部通过；失败样例共 `22` 组，本轮新增 `11` 组 `style_*` 样例覆盖负数、百分比、非法单位、未知值、`calc()`、缺少值与额外 token。
+
+### 14.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-constraints-flex-foundation` 通过严格校验，并已归档至 `openspec/changes/archive/2026-12-29-layout-constraints-flex-foundation/`，主规格同步至 `openspec/specs/layout-constraints-flex/spec.md`；`tasks.md` 全部 `26` 项已勾选，Superpowers 计划全部步骤已勾选且执行状态为已完成并归档。
+- 已批准规格（已归档）`openspec/changes/archive/2026-12-29-layout-constraints-flex-foundation/specs/layout-constraints-flex/spec.md` 的 `space-between`/`space-evenly` 场景存在数值笔误：容器内容宽 `300px`、三个外框各 `50px`、`gap: 10px` 时初始自由空间为 `300 - 150 - 20 = 130px`，正确结果为 `space-between` 相邻额外间距 `130 / 2 = 65px`、`space-evenly` 额外间距 `130 / 4 = 32.5px`（规格文本误写为 `35px` 与 `12.5px`）。实现、测试与本轮文档按正确值执行；未修改已批准规格文本，保留审批时的摘要一致性。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮新增源码与测试无 `unsafe`、无新增第三方依赖、无运行期 HTML/CSS/JS 解析器、脚本引擎、JIT 或 tracing GC。
+- `rgui-runtime` 正常直接依赖仍恰好为 `rgui-graphics-core` 与 `rgui-lang`；依赖策略与运行期依赖审计全部通过。
+
+### 14.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响命令退出码。
+- 本轮 `design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；因此 UI 证据使用真实 CPU/GPU 离屏渲染器生成桌面与移动目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
+- 本轮仅完成像素约束与单行 flex 子集，不代表完整 GUI 布局系统；百分比、`em`/`rem`/`calc()`、换行与多行 flex、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序、增量布局、文本与图片固有尺寸、DPI、输入/焦点/IME 与无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮已完成归档（`openspec/changes/archive/2026-12-29-layout-constraints-flex-foundation/`，同步主规格 `openspec/specs/layout-constraints-flex/`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。

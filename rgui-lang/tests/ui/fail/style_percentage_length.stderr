@@ -1,0 +1,5 @@
+error: 非法长度 '10%'
+ --> tests/ui/fail/style_percentage_length.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { margin: 10%; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^

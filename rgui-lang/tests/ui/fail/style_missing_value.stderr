@@ -1,0 +1,5 @@
+error: 非法权重 ''
+ --> tests/ui/fail/style_missing_value.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { flex-grow: ; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^

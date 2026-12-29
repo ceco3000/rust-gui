@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag,
-    ViewNode,
+    compute_layout, style, view, AlignItems, FlexBasis, LayoutNode, LayoutTree, Selector,
+    SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
 };
 
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
@@ -16,6 +16,13 @@ fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
 fn node_at_path<'a, M>(root: &'a ViewNode<M>, path: &[usize]) -> &'a ViewNode<M> {
     path.iter()
         .fold(root, |current, index| &current.children[*index])
+}
+
+fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
+    tree.nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some(id))
+        .unwrap()
 }
 
 #[test]
@@ -307,4 +314,237 @@ fn extreme_finite_lengths_remain_finite_without_panicking() {
         assert!(node.content_box.right() <= node.border_box.right());
         assert!(node.content_box.bottom() <= node.border_box.bottom());
     }
+}
+
+#[test]
+fn root_margin_applies_to_origin_auto_size_and_keeps_explicit_size() {
+    let auto_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            margin: Some(16.0),
+            padding: Some(4.0),
+            ..Style::default()
+        },
+    )]);
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Column);
+    let tree = compute_layout(&view_node, &auto_sheet, RenderTarget::new(320, 200));
+    let root = tree.node(tree.root()).unwrap();
+    assert_eq!(root.border_box, Rect::new(16.0, 16.0, 288.0, 168.0));
+    assert_eq!(root.content_box, Rect::new(20.0, 20.0, 280.0, 160.0));
+    assert_eq!(root.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
+
+    let explicit_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            width: Some(120.0),
+            height: Some(50.0),
+            margin: Some(16.0),
+            ..Style::default()
+        },
+    )]);
+    let explicit_tree = compute_layout(&view_node, &explicit_sheet, RenderTarget::new(320, 200));
+    let root = explicit_tree.node(explicit_tree.root()).unwrap();
+    assert_eq!(root.border_box, Rect::new(16.0, 16.0, 120.0, 50.0));
+    assert_eq!(root.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
+}
+
+#[test]
+fn min_max_conflict_prefers_min_on_auto_and_explicit_axes() {
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Column);
+    let auto_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            min_width: Some(80.0),
+            max_width: Some(20.0),
+            min_height: Some(90.0),
+            max_height: Some(10.0),
+            ..Style::default()
+        },
+    )]);
+    let auto_tree = compute_layout(&view_node, &auto_sheet, RenderTarget::new(320, 200));
+    let root = auto_tree.node(auto_tree.root()).unwrap();
+    assert_eq!(root.border_box, Rect::new(0.0, 0.0, 80.0, 90.0));
+
+    let explicit_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            width: Some(10.0),
+            height: Some(5.0),
+            min_width: Some(80.0),
+            max_width: Some(20.0),
+            min_height: Some(90.0),
+            max_height: Some(10.0),
+            ..Style::default()
+        },
+    )]);
+    let explicit_tree = compute_layout(&view_node, &explicit_sheet, RenderTarget::new(320, 200));
+    let root = explicit_tree.node(explicit_tree.root()).unwrap();
+    assert_eq!(root.border_box, Rect::new(0.0, 0.0, 80.0, 90.0));
+}
+
+#[test]
+fn invalid_and_extreme_programmatic_constraints_remain_finite() {
+    let invalid_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            margin: Some(f32::NAN),
+            min_width: Some(f32::NEG_INFINITY),
+            max_width: Some(f32::NAN),
+            min_height: Some(-20.0),
+            max_height: Some(f32::INFINITY),
+            ..Style::default()
+        },
+    )]);
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Column);
+    let invalid_tree = compute_layout(&view_node, &invalid_sheet, RenderTarget::new(320, 200));
+    let root = invalid_tree.node(invalid_tree.root()).unwrap();
+    assert_eq!(root.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+
+    let child_invalid_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Id("child".to_owned())],
+        Style {
+            max_width: Some(f32::NAN),
+            ..Style::default()
+        },
+    )]);
+    let row: ViewNode<()> =
+        ViewNode::new(Tag::Row).extend_child(ViewNode::new(Tag::Label).id("child"));
+    let row_tree = compute_layout(&row, &child_invalid_sheet, RenderTarget::new(300, 100));
+    assert_eq!(node_by_id(&row_tree, "child").border_box.width, 0.0);
+
+    let max_extent = f32::MAX / 4.0;
+    let extreme_sheet = StyleSheet::new(vec![rule(
+        vec![SelectorPart::Tag(Tag::Column)],
+        Style {
+            width: Some(f32::MAX),
+            height: Some(f32::MAX),
+            margin: Some(f32::MAX),
+            min_width: Some(f32::MAX),
+            max_height: Some(f32::MAX),
+            ..Style::default()
+        },
+    )]);
+    let extreme_tree = compute_layout(&view_node, &extreme_sheet, RenderTarget::new(320, 200));
+    let root = extreme_tree.node(extreme_tree.root()).unwrap();
+    assert_eq!(
+        root.border_box,
+        Rect::new(max_extent, max_extent, max_extent, max_extent)
+    );
+    for rect in [root.border_box, root.content_box, root.clip_rect] {
+        assert!(rect.x.is_finite());
+        assert!(rect.y.is_finite());
+        assert!(rect.width.is_finite());
+        assert!(rect.height.is_finite());
+        assert!(rect.right().is_finite());
+        assert!(rect.bottom().is_finite());
+        assert!(rect.width >= 0.0);
+        assert!(rect.height >= 0.0);
+    }
+}
+
+#[test]
+fn margins_occupy_outer_space_without_entering_content_box() {
+    let sheet = StyleSheet::new(vec![
+        rule(
+            vec![SelectorPart::Tag(Tag::Row)],
+            Style {
+                padding: Some(10.0),
+                gap: Some(12.0),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("first".to_owned())],
+            Style {
+                width: Some(50.0),
+                height: Some(20.0),
+                margin: Some(8.0),
+                padding: Some(5.0),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("second".to_owned())],
+            Style {
+                width: Some(50.0),
+                height: Some(20.0),
+                margin: Some(8.0),
+                ..Style::default()
+            },
+        ),
+    ]);
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Row).extend_child(vec![
+        ViewNode::new(Tag::Label).id("first"),
+        ViewNode::new(Tag::Label).id("second"),
+    ]);
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(300, 100));
+    let first = node_by_id(&tree, "first");
+    let second = node_by_id(&tree, "second");
+    assert_eq!(first.border_box, Rect::new(18.0, 18.0, 50.0, 20.0));
+    assert_eq!(first.content_box, Rect::new(23.0, 23.0, 40.0, 10.0));
+    assert_eq!(second.border_box, Rect::new(96.0, 18.0, 50.0, 20.0));
+    assert_eq!(second.border_box.x - first.border_box.right(), 28.0);
+}
+
+#[test]
+fn intrinsic_size_includes_child_basis_margin_and_constraints() {
+    let sheet = StyleSheet::new(vec![
+        rule(
+            vec![SelectorPart::Id("root".to_owned())],
+            Style {
+                align_items: Some(AlignItems::FlexStart),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("auto".to_owned())],
+            Style {
+                padding: Some(4.0),
+                gap: Some(7.0),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("a".to_owned())],
+            Style {
+                width: Some(100.0),
+                height: Some(20.0),
+                margin: Some(5.0),
+                flex_basis: Some(FlexBasis::Px(60.0)),
+                max_width: Some(50.0),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("b".to_owned())],
+            Style {
+                width: Some(20.0),
+                height: Some(10.0),
+                margin: Some(3.0),
+                min_width: Some(30.0),
+                min_height: Some(25.0),
+                ..Style::default()
+            },
+        ),
+        rule(
+            vec![SelectorPart::Id("c".to_owned())],
+            Style {
+                width: Some(0.0),
+                height: Some(0.0),
+                margin: Some(2.0),
+                ..Style::default()
+            },
+        ),
+    ]);
+    let auto_row = ViewNode::new(Tag::Row).id("auto").extend_child(vec![
+        ViewNode::new(Tag::Label).id("a"),
+        ViewNode::new(Tag::Label).id("b"),
+        ViewNode::new(Tag::Label).id("c"),
+    ]);
+    let view_node: ViewNode<()> = ViewNode::new(Tag::Row).id("root").extend_child(auto_row);
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(300, 200));
+    assert_eq!(
+        node_by_id(&tree, "auto").border_box,
+        Rect::new(0.0, 0.0, 122.0, 53.0)
+    );
 }

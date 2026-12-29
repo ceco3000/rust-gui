@@ -10,6 +10,16 @@ struct StyleSpec {
     padding: Option<f32>,
     width: Option<f32>,
     height: Option<f32>,
+    margin: Option<f32>,
+    min_width: Option<f32>,
+    max_width: Option<f32>,
+    min_height: Option<f32>,
+    max_height: Option<f32>,
+    flex_grow: Option<f32>,
+    flex_shrink: Option<f32>,
+    flex_basis: Option<FlexBasis>,
+    justify_content: Option<JustifyContent>,
+    align_items: Option<AlignItems>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -20,6 +30,30 @@ struct StyleSpec {
 enum FlexDirection {
     Row,
     Column,
+}
+
+#[derive(Clone, Copy)]
+enum FlexBasis {
+    Auto,
+    Px(f32),
+}
+
+#[derive(Clone, Copy)]
+enum JustifyContent {
+    FlexStart,
+    FlexEnd,
+    Center,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Clone, Copy)]
+enum AlignItems {
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
 }
 
 enum SelectorPart {
@@ -216,6 +250,42 @@ impl<'a> CssParser<'a> {
             "padding" => style.padding = Some(self.parse_length(value)?),
             "width" => style.width = Some(self.parse_length(value)?),
             "height" => style.height = Some(self.parse_length(value)?),
+            "margin" => style.margin = Some(self.parse_length(value)?),
+            "min-width" => style.min_width = Some(self.parse_length(value)?),
+            "max-width" => style.max_width = Some(self.parse_length(value)?),
+            "min-height" => style.min_height = Some(self.parse_length(value)?),
+            "max-height" => style.max_height = Some(self.parse_length(value)?),
+            "flex-grow" => style.flex_grow = Some(self.parse_weight(value)?),
+            "flex-shrink" => style.flex_shrink = Some(self.parse_weight(value)?),
+            "flex-basis" => {
+                style.flex_basis = Some(if value == "auto" {
+                    FlexBasis::Auto
+                } else {
+                    FlexBasis::Px(self.parse_length(value)?)
+                });
+            }
+            "justify-content" => {
+                style.justify_content = Some(match value {
+                    "flex-start" => JustifyContent::FlexStart,
+                    "flex-end" => JustifyContent::FlexEnd,
+                    "center" => JustifyContent::Center,
+                    "space-between" => JustifyContent::SpaceBetween,
+                    "space-around" => JustifyContent::SpaceAround,
+                    "space-evenly" => JustifyContent::SpaceEvenly,
+                    _ => {
+                        return Err(self.error(format!("不支持的 justify-content 值 '{value}'")));
+                    }
+                });
+            }
+            "align-items" => {
+                style.align_items = Some(match value {
+                    "stretch" => AlignItems::Stretch,
+                    "flex-start" => AlignItems::FlexStart,
+                    "flex-end" => AlignItems::FlexEnd,
+                    "center" => AlignItems::Center,
+                    _ => return Err(self.error(format!("不支持的 align-items 值 '{value}'"))),
+                });
+            }
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_length(value)?),
@@ -245,6 +315,25 @@ impl<'a> CssParser<'a> {
             .map_err(|_| self.error(format!("非法长度 '{value}'")))?;
         if !parsed.is_finite() || parsed < 0.0 {
             return Err(self.error(format!("非法长度 '{value}'")));
+        }
+        Ok(parsed)
+    }
+
+    fn parse_weight(&self, value: &str) -> syn::Result<f32> {
+        let valid_digits = !value.is_empty()
+            && value
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && value.chars().filter(|character| *character == '.').count() <= 1
+            && value.chars().any(|character| character.is_ascii_digit());
+        if !valid_digits {
+            return Err(self.error(format!("非法权重 '{value}'")));
+        }
+        let parsed = value
+            .parse::<f32>()
+            .map_err(|_| self.error(format!("非法权重 '{value}'")))?;
+        if !parsed.is_finite() || parsed < 0.0 {
+            return Err(self.error(format!("非法权重 '{value}'")));
         }
         Ok(parsed)
     }
@@ -355,6 +444,34 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let padding = expand_optional(style.padding.map(expand_float));
     let width = expand_optional(style.width.map(expand_float));
     let height = expand_optional(style.height.map(expand_float));
+    let margin = expand_optional(style.margin.map(expand_float));
+    let min_width = expand_optional(style.min_width.map(expand_float));
+    let max_width = expand_optional(style.max_width.map(expand_float));
+    let min_height = expand_optional(style.min_height.map(expand_float));
+    let max_height = expand_optional(style.max_height.map(expand_float));
+    let flex_grow = expand_optional(style.flex_grow.map(expand_float));
+    let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));
+    let flex_basis = expand_optional(style.flex_basis.map(|basis| match basis {
+        FlexBasis::Auto => quote! { rgui_lang::FlexBasis::Auto },
+        FlexBasis::Px(value) => {
+            let value = expand_float(value);
+            quote! { rgui_lang::FlexBasis::Px(#value) }
+        }
+    }));
+    let justify_content = expand_optional(style.justify_content.map(|justify| match justify {
+        JustifyContent::FlexStart => quote! { rgui_lang::JustifyContent::FlexStart },
+        JustifyContent::FlexEnd => quote! { rgui_lang::JustifyContent::FlexEnd },
+        JustifyContent::Center => quote! { rgui_lang::JustifyContent::Center },
+        JustifyContent::SpaceBetween => quote! { rgui_lang::JustifyContent::SpaceBetween },
+        JustifyContent::SpaceAround => quote! { rgui_lang::JustifyContent::SpaceAround },
+        JustifyContent::SpaceEvenly => quote! { rgui_lang::JustifyContent::SpaceEvenly },
+    }));
+    let align_items = expand_optional(style.align_items.map(|align| match align {
+        AlignItems::Stretch => quote! { rgui_lang::AlignItems::Stretch },
+        AlignItems::FlexStart => quote! { rgui_lang::AlignItems::FlexStart },
+        AlignItems::FlexEnd => quote! { rgui_lang::AlignItems::FlexEnd },
+        AlignItems::Center => quote! { rgui_lang::AlignItems::Center },
+    }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
     let border_width = expand_optional(style.border_width.map(expand_float));
@@ -367,6 +484,16 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             padding: #padding,
             width: #width,
             height: #height,
+            margin: #margin,
+            min_width: #min_width,
+            max_width: #max_width,
+            min_height: #min_height,
+            max_height: #max_height,
+            flex_grow: #flex_grow,
+            flex_shrink: #flex_shrink,
+            flex_basis: #flex_basis,
+            justify_content: #justify_content,
+            align_items: #align_items,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,

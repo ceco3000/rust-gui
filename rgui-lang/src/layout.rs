@@ -1,6 +1,9 @@
 use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 
-use crate::{AncestorQuery, FlexDirection, Style, StyleQuery, StyleSheet, Tag, ViewNode};
+use crate::{
+    AlignItems, AncestorQuery, FlexBasis, FlexDirection, JustifyContent, Style, StyleQuery,
+    StyleSheet, Tag, ViewNode,
+};
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
 
@@ -16,18 +19,60 @@ fn normalized_length(value: Option<f32>) -> f32 {
     value.map_or(0.0, normalize_length)
 }
 
-fn length_or(value: Option<f32>, fallback: f32) -> f32 {
-    value.map_or(fallback, normalize_length)
+fn normalize_max(value: Option<f32>) -> Option<f32> {
+    value.map(normalize_length)
+}
+
+fn normalize_basis(value: Option<FlexBasis>) -> FlexBasis {
+    match value {
+        Some(FlexBasis::Px(length)) => FlexBasis::Px(normalize_length(length)),
+        _ => FlexBasis::Auto,
+    }
+}
+
+fn normalize_weight(value: Option<f32>) -> f32 {
+    normalized_length(value)
+}
+
+fn clamp_axis_f64(value: f64, min: f32, max: Option<f32>) -> f64 {
+    let min = f64::from(normalize_length(min));
+    let max = max.map_or(f64::from(MAX_LAYOUT_EXTENT), |value| {
+        f64::from(normalize_length(value)).max(min)
+    });
+    let value = if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    };
+    value.max(min).min(max).min(f64::from(MAX_LAYOUT_EXTENT))
+}
+
+fn clamp_axis(value: f32, min: f32, max: Option<f32>) -> f32 {
+    clamp_axis_f64(f64::from(value), min, max) as f32
+}
+
+fn clamped_extent(value: f64) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(0.0, f64::from(MAX_LAYOUT_EXTENT)) as f32
+    }
+}
+
+fn clamped_coordinate(value: f64) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT)) as f32
+    }
 }
 
 fn clamped_add(left: f32, right: f32) -> f32 {
-    let sum = f64::from(left) + f64::from(right);
-    sum.clamp(0.0, f64::from(MAX_LAYOUT_EXTENT)) as f32
+    clamped_extent(f64::from(left) + f64::from(right))
 }
 
 fn clamped_mul(left: f32, count: usize) -> f32 {
-    let product = f64::from(left) * count as f64;
-    product.clamp(0.0, f64::from(MAX_LAYOUT_EXTENT)) as f32
+    clamped_extent(f64::from(left) * count as f64)
 }
 
 fn clamped_content_box(border_box: Rect, padding: f32) -> Rect {
@@ -48,10 +93,304 @@ fn clamped_content_box(border_box: Rect, padding: f32) -> Rect {
     )
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Axis {
     Width,
     Height,
+}
+
+impl Axis {
+    fn cross(self) -> Self {
+        match self {
+            Self::Width => Self::Height,
+            Self::Height => Self::Width,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AxisPair<T> {
+    width: T,
+    height: T,
+}
+
+impl<T: Copy> AxisPair<T> {
+    fn get(&self, axis: Axis) -> T {
+        match axis {
+            Axis::Width => self.width,
+            Axis::Height => self.height,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct NormalizedStyle {
+    padding: f32,
+    gap: f32,
+    margin: f32,
+    width: Option<f32>,
+    height: Option<f32>,
+    min: AxisPair<f32>,
+    max: AxisPair<Option<f32>>,
+    flex_grow: f32,
+    flex_shrink: f32,
+    flex_basis: FlexBasis,
+    justify_content: JustifyContent,
+    align_items: AlignItems,
+    flex_direction: Option<FlexDirection>,
+}
+
+impl NormalizedStyle {
+    fn from_style(style: &Style) -> Self {
+        Self {
+            padding: normalized_length(style.padding),
+            gap: normalized_length(style.gap),
+            margin: normalized_length(style.margin),
+            width: style.width.map(normalize_length),
+            height: style.height.map(normalize_length),
+            min: AxisPair {
+                width: normalized_length(style.min_width),
+                height: normalized_length(style.min_height),
+            },
+            max: AxisPair {
+                width: normalize_max(style.max_width),
+                height: normalize_max(style.max_height),
+            },
+            flex_grow: normalize_weight(style.flex_grow),
+            flex_shrink: normalize_weight(style.flex_shrink),
+            flex_basis: normalize_basis(style.flex_basis),
+            justify_content: style.justify_content.unwrap_or(JustifyContent::FlexStart),
+            align_items: style.align_items.unwrap_or(AlignItems::Stretch),
+            flex_direction: style.flex_direction,
+        }
+    }
+
+    fn size(&self, axis: Axis) -> Option<f32> {
+        match axis {
+            Axis::Width => self.width,
+            Axis::Height => self.height,
+        }
+    }
+
+    fn min(&self, axis: Axis) -> f32 {
+        self.min.get(axis)
+    }
+
+    fn max(&self, axis: Axis) -> Option<f32> {
+        self.max.get(axis)
+    }
+
+    fn clamp(&self, axis: Axis, value: f32) -> f32 {
+        clamp_axis(value, self.min(axis), self.max(axis))
+    }
+
+    fn direction(&self, tag: Tag) -> FlexDirection {
+        self.flex_direction
+            .unwrap_or_else(|| tag.default_flex_direction())
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FlexItem {
+    initial_main: f32,
+    margin: f32,
+    grow: f32,
+    shrink: f32,
+    min_main: f32,
+    max_main: Option<f32>,
+}
+
+impl FlexItem {
+    fn bounds(&self) -> (f64, f64) {
+        let min = f64::from(normalize_length(self.min_main));
+        let max = self.max_main.map_or(f64::from(MAX_LAYOUT_EXTENT), |value| {
+            f64::from(normalize_length(value)).max(min)
+        });
+        (min, max)
+    }
+}
+
+struct MainSolution {
+    sizes: Vec<f32>,
+    free: f64,
+}
+
+fn flex_main_free_space(items: &[FlexItem], sizes: &[f64], container_main: f64, gap: f64) -> f64 {
+    let gap_total = if items.is_empty() {
+        0.0
+    } else {
+        gap * (items.len() - 1) as f64
+    };
+    let outer_total: f64 = items
+        .iter()
+        .zip(sizes)
+        .map(|(item, size)| *size + 2.0 * f64::from(item.margin))
+        .sum();
+    container_main - gap_total - outer_total
+}
+
+fn resolve_flex_main(items: &[FlexItem], container_main: f64, gap: f64) -> MainSolution {
+    let count = items.len();
+    if count == 0 {
+        return MainSolution {
+            sizes: Vec::new(),
+            free: 0.0,
+        };
+    }
+
+    let mut sizes: Vec<f64> = items
+        .iter()
+        .map(|item| f64::from(normalize_length(item.initial_main)))
+        .collect();
+    let mut free = flex_main_free_space(items, &sizes, container_main, gap);
+
+    if free > 0.0 {
+        let mut frozen = vec![false; count];
+        for _ in 0..count {
+            if free <= 0.0 {
+                break;
+            }
+            let total_grow: f64 = items
+                .iter()
+                .zip(&frozen)
+                .filter(|(_, is_frozen)| !**is_frozen)
+                .map(|(item, _)| f64::from(item.grow))
+                .sum();
+            if total_grow <= 0.0 {
+                break;
+            }
+
+            let mut proposed_sizes = vec![0.0; count];
+            let mut violations = Vec::new();
+            for (index, (item, size)) in items.iter().zip(&sizes).enumerate() {
+                if frozen[index] {
+                    continue;
+                }
+                let weight = f64::from(item.grow);
+                if weight <= 0.0 {
+                    continue;
+                }
+                let proposed = size + free * (weight / total_grow);
+                let (min, max) = item.bounds();
+                if proposed > max {
+                    violations.push((index, max));
+                } else if proposed < min {
+                    violations.push((index, min));
+                } else {
+                    proposed_sizes[index] = proposed;
+                }
+            }
+
+            if violations.is_empty() {
+                for index in 0..count {
+                    if !frozen[index] && items[index].grow > 0.0 {
+                        sizes[index] = proposed_sizes[index];
+                    }
+                }
+                break;
+            }
+            for (index, value) in violations {
+                sizes[index] = value;
+                frozen[index] = true;
+            }
+            free = flex_main_free_space(items, &sizes, container_main, gap);
+        }
+    } else if free < 0.0 {
+        let mut frozen: Vec<bool> = items
+            .iter()
+            .map(|item| f64::from(item.shrink) * f64::from(item.initial_main) <= 0.0)
+            .collect();
+        for _ in 0..count {
+            if free >= 0.0 {
+                break;
+            }
+            let total_weight: f64 = items
+                .iter()
+                .zip(&frozen)
+                .filter(|(_, is_frozen)| !**is_frozen)
+                .map(|(item, _)| f64::from(item.shrink) * f64::from(item.initial_main))
+                .sum();
+            if total_weight <= 0.0 {
+                break;
+            }
+
+            let overflow = -free;
+            let mut proposed_sizes = vec![0.0; count];
+            let mut violations = Vec::new();
+            for (index, (item, size)) in items.iter().zip(&sizes).enumerate() {
+                if frozen[index] {
+                    continue;
+                }
+                let weight = f64::from(item.shrink) * f64::from(item.initial_main);
+                if weight <= 0.0 {
+                    continue;
+                }
+                let proposed = size - overflow * (weight / total_weight);
+                let (min, max) = item.bounds();
+                if proposed < min {
+                    violations.push((index, min));
+                } else if proposed > max {
+                    violations.push((index, max));
+                } else {
+                    proposed_sizes[index] = proposed;
+                }
+            }
+
+            if violations.is_empty() {
+                for index in 0..count {
+                    if !frozen[index] {
+                        sizes[index] = proposed_sizes[index];
+                    }
+                }
+                break;
+            }
+            for (index, value) in violations {
+                sizes[index] = value;
+                frozen[index] = true;
+            }
+            free = flex_main_free_space(items, &sizes, container_main, gap);
+        }
+    }
+
+    free = flex_main_free_space(items, &sizes, container_main, gap);
+    MainSolution {
+        sizes: sizes.into_iter().map(clamped_extent).collect(),
+        free,
+    }
+}
+
+fn justify_offsets(justify: JustifyContent, free: f64, count: usize) -> (f64, f64) {
+    if count == 0 {
+        return (0.0, 0.0);
+    }
+    let n = count as f64;
+    if free > 0.0 {
+        match justify {
+            JustifyContent::FlexStart => (0.0, 0.0),
+            JustifyContent::FlexEnd => (free, 0.0),
+            JustifyContent::Center => (free * 0.5, 0.0),
+            JustifyContent::SpaceBetween => {
+                if count == 1 {
+                    (0.0, 0.0)
+                } else {
+                    (0.0, free / (n - 1.0))
+                }
+            }
+            JustifyContent::SpaceAround => (free / (2.0 * n), free / n),
+            JustifyContent::SpaceEvenly => {
+                let extra = free / (n + 1.0);
+                (extra, extra)
+            }
+        }
+    } else {
+        match justify {
+            JustifyContent::FlexStart | JustifyContent::SpaceBetween => (0.0, 0.0),
+            JustifyContent::FlexEnd => (free, 0.0),
+            JustifyContent::Center | JustifyContent::SpaceAround | JustifyContent::SpaceEvenly => {
+                (free * 0.5, 0.0)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -175,18 +514,26 @@ pub fn compute_layout<M>(
     target: RenderTarget,
 ) -> LayoutTree {
     let root_style = resolve_style(root, sheet, &[]);
-    let width = root_style
-        .width
-        .map_or(target.size.width as f32, normalize_length);
-    let height = root_style
-        .height
-        .map_or(target.size.height as f32, normalize_length);
-    let viewport = Rect::new(
-        0.0,
-        0.0,
-        target.size.width as f32,
-        target.size.height as f32,
+    let root_norm = NormalizedStyle::from_style(&root_style);
+    let target_width = target.size.width as f32;
+    let target_height = target.size.height as f32;
+    let margin = root_norm.margin;
+    let width = root_norm.width.map_or_else(
+        || {
+            let available = clamped_extent(f64::from(target_width) - 2.0 * f64::from(margin));
+            root_norm.clamp(Axis::Width, available)
+        },
+        |value| root_norm.clamp(Axis::Width, value),
     );
+    let height = root_norm.height.map_or_else(
+        || {
+            let available = clamped_extent(f64::from(target_height) - 2.0 * f64::from(margin));
+            root_norm.clamp(Axis::Height, available)
+        },
+        |value| root_norm.clamp(Axis::Height, value),
+    );
+    let origin = clamped_coordinate(f64::from(margin));
+    let viewport = Rect::new(0.0, 0.0, target_width, target_height);
     let mut builder = LayoutBuilder {
         sheet,
         viewport,
@@ -194,7 +541,7 @@ pub fn compute_layout<M>(
     };
     let root_id = builder.build_node(
         root,
-        Rect::new(0.0, 0.0, width, height),
+        Rect::new(origin, origin, width, height),
         None,
         Vec::new(),
         &[],
@@ -268,10 +615,29 @@ impl LayoutBuilder<'_> {
         }
 
         let content = self.nodes[id.index()].content_box;
-        let gap = normalized_length(style.gap);
-        let direction = style
-            .flex_direction
-            .unwrap_or_else(|| node.tag.default_flex_direction());
+        let norm = NormalizedStyle::from_style(style);
+        let gap = f64::from(norm.gap);
+        let direction = norm.direction(node.tag);
+        let main_axis = match direction {
+            FlexDirection::Row => Axis::Width,
+            FlexDirection::Column => Axis::Height,
+        };
+        let cross_axis = main_axis.cross();
+        let (content_main_start, content_main_size, content_cross_start, content_cross_size) =
+            match direction {
+                FlexDirection::Row => (
+                    f64::from(content.x),
+                    f64::from(content.width),
+                    f64::from(content.y),
+                    f64::from(content.height),
+                ),
+                FlexDirection::Column => (
+                    f64::from(content.y),
+                    f64::from(content.height),
+                    f64::from(content.x),
+                    f64::from(content.width),
+                ),
+            };
         let classes: Vec<&str> = node.classes.iter().map(String::as_str).collect();
         let mut child_ancestors = ancestors.to_vec();
         child_ancestors.push(AncestorQuery {
@@ -280,56 +646,96 @@ impl LayoutBuilder<'_> {
             classes: &classes,
         });
 
-        let mut cursor_x = content.x;
-        let mut cursor_y = content.y;
         let child_count = node.children.len();
-        let mut child_ids = Vec::with_capacity(child_count);
-        for (index, child) in node.children.iter().enumerate() {
+        let mut resolved_children = Vec::with_capacity(child_count);
+        let mut flex_items = Vec::with_capacity(child_count);
+        for child in &node.children {
             let child_style = resolve_style(child, self.sheet, &child_ancestors);
-            let child_rect = match direction {
-                FlexDirection::Column => {
-                    let width = length_or(child_style.width, content.width);
-                    let height = child_style.height.map_or_else(
-                        || {
-                            intrinsic_size(
-                                child,
-                                &child_style,
-                                self.sheet,
-                                &child_ancestors,
-                                Axis::Height,
-                            )
-                        },
-                        normalize_length,
-                    );
-                    let rect = Rect::new(cursor_x, cursor_y, width, height);
-                    cursor_y = clamped_add(cursor_y, height);
-                    rect
+            let child_norm = NormalizedStyle::from_style(&child_style);
+            let main_border = match child_norm.flex_basis {
+                FlexBasis::Px(value) => child_norm.clamp(main_axis, value),
+                FlexBasis::Auto => match child_norm.size(main_axis) {
+                    Some(value) => child_norm.clamp(main_axis, value),
+                    None => child_norm.clamp(
+                        main_axis,
+                        intrinsic_size(
+                            child,
+                            &child_style,
+                            self.sheet,
+                            &child_ancestors,
+                            main_axis,
+                        ),
+                    ),
+                },
+            };
+            flex_items.push(FlexItem {
+                initial_main: main_border,
+                margin: child_norm.margin,
+                grow: child_norm.flex_grow,
+                shrink: child_norm.flex_shrink,
+                min_main: child_norm.min(main_axis),
+                max_main: child_norm.max(main_axis),
+            });
+            resolved_children.push((child, child_style, child_norm));
+        }
+
+        let solution = resolve_flex_main(&flex_items, content_main_size, gap);
+        let (start_offset, extra_between) =
+            justify_offsets(norm.justify_content, solution.free, child_count);
+        let mut cursor_main = content_main_start + start_offset;
+        let mut child_layouts = Vec::with_capacity(child_count);
+        for (index, ((child, child_style, child_norm), &main_border)) in resolved_children
+            .into_iter()
+            .zip(&solution.sizes)
+            .enumerate()
+        {
+            let cross_border = match child_norm.size(cross_axis) {
+                Some(value) => child_norm.clamp(cross_axis, value),
+                None if norm.align_items == AlignItems::Stretch => {
+                    let available =
+                        clamped_extent(content_cross_size - 2.0 * f64::from(child_norm.margin));
+                    child_norm.clamp(cross_axis, available)
                 }
-                FlexDirection::Row => {
-                    let width = child_style.width.map_or_else(
-                        || {
-                            intrinsic_size(
-                                child,
-                                &child_style,
-                                self.sheet,
-                                &child_ancestors,
-                                Axis::Width,
-                            )
-                        },
-                        normalize_length,
-                    );
-                    let height = length_or(child_style.height, content.height);
-                    let rect = Rect::new(cursor_x, cursor_y, width, height);
-                    cursor_x = clamped_add(cursor_x, width);
-                    rect
+                None => child_norm.clamp(
+                    cross_axis,
+                    intrinsic_size(
+                        child,
+                        &child_style,
+                        self.sheet,
+                        &child_ancestors,
+                        cross_axis,
+                    ),
+                ),
+            };
+            let margin = f64::from(child_norm.margin);
+            let outer_cross = f64::from(clamped_extent(f64::from(cross_border) + 2.0 * margin));
+            let outer_cross_start = match norm.align_items {
+                AlignItems::Stretch | AlignItems::FlexStart => content_cross_start,
+                AlignItems::FlexEnd => content_cross_start + content_cross_size - outer_cross,
+                AlignItems::Center => {
+                    content_cross_start + (content_cross_size - outer_cross) / 2.0
                 }
             };
-            if index + 1 < child_count {
-                match direction {
-                    FlexDirection::Column => cursor_y = clamped_add(cursor_y, gap),
-                    FlexDirection::Row => cursor_x = clamped_add(cursor_x, gap),
+            let border_main = clamped_coordinate(cursor_main + margin);
+            let border_cross = clamped_coordinate(outer_cross_start + margin);
+            let child_rect = match direction {
+                FlexDirection::Row => {
+                    Rect::new(border_main, border_cross, main_border, cross_border)
                 }
+                FlexDirection::Column => {
+                    Rect::new(border_cross, border_main, cross_border, main_border)
+                }
+            };
+            child_layouts.push((child, child_style, child_rect));
+            cursor_main =
+                clamped_coordinate(cursor_main + f64::from(main_border) + 2.0 * margin) as f64;
+            if index + 1 < child_count {
+                cursor_main = clamped_coordinate(cursor_main + gap + extra_between) as f64;
             }
+        }
+
+        let mut child_ids = Vec::with_capacity(child_count);
+        for (index, (child, child_style, child_rect)) in child_layouts.into_iter().enumerate() {
             let mut child_path = source_path.clone();
             child_path.push(index);
             let child_id = self.build_node(
@@ -363,16 +769,13 @@ fn intrinsic_size<M>(
     ancestors: &[AncestorQuery<'_>],
     axis: Axis,
 ) -> f32 {
-    if let Some(size) = match axis {
-        Axis::Width => style.width,
-        Axis::Height => style.height,
-    } {
-        return normalize_length(size);
+    let norm = NormalizedStyle::from_style(style);
+    if let Some(size) = norm.size(axis) {
+        return norm.clamp(axis, size);
     }
-    let padding = normalized_length(style.padding);
-    let padding_total = clamped_add(padding, padding);
+    let padding_total = clamped_add(norm.padding, norm.padding);
     if node.children.is_empty() {
-        return padding_total;
+        return norm.clamp(axis, padding_total);
     }
 
     let classes: Vec<&str> = node.classes.iter().map(String::as_str).collect();
@@ -382,31 +785,47 @@ fn intrinsic_size<M>(
         id: node.id.as_deref(),
         classes: &classes,
     });
-    let gap = normalized_length(style.gap);
-    let gaps_total = clamped_mul(gap, node.children.len().saturating_sub(1));
-    let direction = style
-        .flex_direction
-        .unwrap_or_else(|| node.tag.default_flex_direction());
-
-    let content_size = match (axis, direction) {
-        (Axis::Height, FlexDirection::Column) | (Axis::Width, FlexDirection::Row) => node
-            .children
-            .iter()
-            .map(|child| {
-                let child_style = resolve_style(child, sheet, &child_ancestors);
-                intrinsic_size(child, &child_style, sheet, &child_ancestors, axis)
-            })
-            .fold(0.0_f32, clamped_add),
-        (Axis::Height, FlexDirection::Row) | (Axis::Width, FlexDirection::Column) => node
-            .children
-            .iter()
-            .map(|child| {
-                let child_style = resolve_style(child, sheet, &child_ancestors);
-                intrinsic_size(child, &child_style, sheet, &child_ancestors, axis)
-            })
-            .fold(0.0_f32, f32::max),
+    let gaps_total = clamped_mul(norm.gap, node.children.len().saturating_sub(1));
+    let direction = norm.direction(node.tag);
+    let main_axis = match direction {
+        FlexDirection::Row => Axis::Width,
+        FlexDirection::Column => Axis::Height,
     };
-    clamped_add(padding_total, clamped_add(content_size, gaps_total))
+    let is_main = axis == main_axis;
+
+    let mut content_size = 0.0_f32;
+    for child in &node.children {
+        let child_style = resolve_style(child, sheet, &child_ancestors);
+        let child_norm = NormalizedStyle::from_style(&child_style);
+        let border = if is_main {
+            match child_norm.flex_basis {
+                FlexBasis::Px(value) => child_norm.clamp(axis, value),
+                FlexBasis::Auto => match child_norm.size(axis) {
+                    Some(value) => child_norm.clamp(axis, value),
+                    None => child_norm.clamp(
+                        axis,
+                        intrinsic_size(child, &child_style, sheet, &child_ancestors, axis),
+                    ),
+                },
+            }
+        } else {
+            match child_norm.size(axis) {
+                Some(value) => child_norm.clamp(axis, value),
+                None => child_norm.clamp(
+                    axis,
+                    intrinsic_size(child, &child_style, sheet, &child_ancestors, axis),
+                ),
+            }
+        };
+        let contribution = clamped_add(border, clamped_add(child_norm.margin, child_norm.margin));
+        content_size = if is_main {
+            clamped_add(content_size, contribution)
+        } else {
+            content_size.max(contribution)
+        };
+    }
+    let total = clamped_add(padding_total, clamped_add(content_size, gaps_total));
+    norm.clamp(axis, total)
 }
 
 fn resolve_style<M>(

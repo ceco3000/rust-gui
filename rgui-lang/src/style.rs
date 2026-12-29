@@ -9,6 +9,30 @@ pub enum SelectorPart {
     Class(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JustifyContent {
+    FlexStart,
+    FlexEnd,
+    Center,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlignItems {
+    Stretch,
+    FlexStart,
+    FlexEnd,
+    Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FlexBasis {
+    Auto,
+    Px(f32),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -22,6 +46,16 @@ pub struct Style {
     pub padding: Option<f32>,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    pub margin: Option<f32>,
+    pub min_width: Option<f32>,
+    pub max_width: Option<f32>,
+    pub min_height: Option<f32>,
+    pub max_height: Option<f32>,
+    pub flex_grow: Option<f32>,
+    pub flex_shrink: Option<f32>,
+    pub flex_basis: Option<FlexBasis>,
+    pub justify_content: Option<JustifyContent>,
+    pub align_items: Option<AlignItems>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -77,6 +111,16 @@ impl Style {
         self.padding = other.padding.or(self.padding);
         self.width = other.width.or(self.width);
         self.height = other.height.or(self.height);
+        self.margin = other.margin.or(self.margin);
+        self.min_width = other.min_width.or(self.min_width);
+        self.max_width = other.max_width.or(self.max_width);
+        self.min_height = other.min_height.or(self.min_height);
+        self.max_height = other.max_height.or(self.max_height);
+        self.flex_grow = other.flex_grow.or(self.flex_grow);
+        self.flex_shrink = other.flex_shrink.or(self.flex_shrink);
+        self.flex_basis = other.flex_basis.or(self.flex_basis);
+        self.justify_content = other.justify_content.or(self.justify_content);
+        self.align_items = other.align_items.or(self.align_items);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

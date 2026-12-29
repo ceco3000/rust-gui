@@ -104,9 +104,10 @@ pub trait RenderBackend {
 ### 6.1 布局树与几何查询
 
 - `compute_layout` 将视图与样式计算为独立 `LayoutTree`，集中保存边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
+- 布局求解按阶段推进：长度/权重归一化与 `min/max` 区间钳制 → 递归固有尺寸与主轴基础值分配（`flex-basis`/显式尺寸/固有尺寸） → `flex-grow`/`flex-shrink` 加权与冻结再分配 → `justify-content` 主轴分布与 `align-items` 交叉轴对齐 → 递归建树。每个阶段只产出有限、非负的长度，越界或负自由空间保持确定回退。
 - `LayoutTree::display_list` 与 `LayoutTree::hit_test` 共用同一份布局几何；`build_display_list` 只是 `compute_layout(...).display_list()` 的兼容包装，避免旧入口与显式两步流程产生分歧。
 - 共享几何契约位于 `rgui-graphics-core`：`Point` 与半开 `Rect::contains`、正面积 `Rect::intersection`/`intersects` 不依赖任何上层包或具体绘制后端。
-- 当前布局闭环只支持固定像素、行/列排列、统一 `padding`、`gap` 与视口裁剪；完整布局、嵌套裁剪、滚动和增量布局仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
+- 当前布局闭环支持固定像素、行/列排列、统一 `margin`/`padding`、`gap`、像素 `min/max`、单行 flex 的 `flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items` 与视口裁剪；百分比、换行、`grid`、定位、滚动、嵌套裁剪、z 序、增量布局与文本测量仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
 
 ```text
 ViewNode + StyleSheet + RenderTarget

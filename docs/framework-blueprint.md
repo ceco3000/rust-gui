@@ -143,7 +143,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 |---|---|---|---|
 | 绘制、场景与合成 | L1 | L4 | 基础图元之外的全套绘制、资源、变换、合成、表面呈现与批处理 |
 | 文本、字体与资源 | L0 | L3–L4 | 字体发现/回退、整形/断行、字形缓存、图片与矢量资源 |
-| 布局与几何查询 | L2 | L4 | `margin`/百分比/约束、完整 flex/grid、定位、滚动与嵌套裁剪、z 序、增量布局、文本测量与 DPI 等 |
+| 布局与几何查询 | L2（像素约束与单行 flex 子集） | L4 | 已覆盖 `margin`、像素 `min/max`、单行 flex 的 `flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`/`align-items` 与既有布局树/命中闭环；仍缺百分比、换行/多行、`grid`、定位、滚动与嵌套裁剪、z 序、增量布局、文本测量与 DPI 等 |
 | 样式、主题与动画 | L1 | L3–L4 | 级联语义、状态选择、主题令牌、系统外观与声明式动画 |
 | 编译期语言与宏 | L2 | L3–L4 | 自定义组件标签、丰富静态语法、事件/状态表达与诊断卫生性 |
 | 组件模型与基础组件库 | L1 | L3–L4 | 通用组件契约、生命周期、焦点/禁用/校验、主题化与通用控件库 |
@@ -190,9 +190,9 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：形成完整、可查询且可增量更新的布局系统，覆盖盒模型（margin/padding/border/box-sizing）、尺寸（`auto`/`px`/百分比/`min`/`max`/宽高比/固有尺寸）、完整 flex（换行、grow/shrink/basis、主轴与交叉轴对齐、justify）、grid、绝对/固定/粘性定位、z 序、溢出裁剪与滚动视口、逻辑属性与 RTL 镜像。
 
-**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、`padding`/`gap` 有限像素盒、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化形成的基础闭环。其余完整布局能力仍未实现：`margin`、百分比、`min/max`、宽高比、完整 flex（换行、`grow/shrink/basis`、对齐）、grid、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
+**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、统一 `margin`/`padding`、`gap`、像素 `min/max` 约束、单行像素 flex 的 `flex-basis`/`flex-grow`/`flex-shrink`、`justify-content` 与 `align-items`、根节点边距与可用空间扣减、冻结迭代分配、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化形成的基础闭环。其余完整布局能力仍未实现：百分比与 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、完整 flex（换行与多行、`order`、`align-self`、`align-content`、基线对齐、`box-sizing`）、grid、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
 
-**已验证子集与证据**：布局、显示列表与命中测试的公开契约、示例坐标、边界语义与未实现项见 [`docs/layout-geometry.md`](layout-geometry.md)；本轮命令、测试数量和 CPU/GPU 产物证据见 [`docs/verification.md`](verification.md) 第 11 节。
+**已验证子集与证据**：约束求解、`margin`、主轴分配、对齐、溢出与未实现项的公开契约见 [`docs/layout-geometry.md`](layout-geometry.md)；新增静态语法与缺省差异见 [`docs/language-subset.md`](language-subset.md)；本轮命令、测试数量、CPU/GPU 垂直切片与桌面/移动 `320 x 200`、`720 x 1280` 渲染证据见 [`docs/verification.md`](verification.md) 第 14 节。当前仅覆盖单行像素 flex 子集，不代表完整 flex/grid、滚动或增量布局已经完成。
 
 **目标契约**：
 
