@@ -13,6 +13,7 @@ workspace = true
 rgui-component-counter-card.workspace = true
 rgui-lang.workspace = true
 rgui-graphics-core.workspace = true
+rgui-runtime.workspace = true
 rgui-graphics-cpu.workspace = true
 rgui-graphics-gpu.workspace = true
 png.workspace = true

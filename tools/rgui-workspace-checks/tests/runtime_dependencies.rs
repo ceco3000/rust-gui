@@ -18,6 +18,7 @@ fn runtime_graph_bans_dynamic_engines_jit_gc_and_macro_parser_dependencies() {
     let metadata = workspace_metadata();
     let runtime_roots = [
         "rgui-lang",
+        "rgui-runtime",
         "rgui-component-panel",
         "rgui-component-button",
         "rgui-component-counter-card",
@@ -100,4 +101,39 @@ fn runtime_graph_bans_dynamic_engines_jit_gc_and_macro_parser_dependencies() {
     assert!(macro_deps.contains("syn"));
     assert!(macro_deps.contains("quote"));
     assert!(macro_deps.contains("proc-macro2"));
+}
+
+#[test]
+fn runtime_depends_only_on_language_and_graphics_core_closure() {
+    let metadata = workspace_metadata();
+    let runtime_closure = runtime_closure_without_proc_macro_children(&metadata, &["rgui-runtime"]);
+
+    assert!(runtime_closure.contains("rgui-lang"));
+    assert!(runtime_closure.contains("rgui-graphics-core"));
+    for forbidden in [
+        "rgui-graphics-cpu",
+        "rgui-graphics-gpu",
+        "rgui-component-panel",
+        "rgui-component-button",
+        "rgui-component-counter-card",
+        "rgui-vertical-slice",
+        "rgui-workspace-checks",
+    ] {
+        assert!(
+            !runtime_closure.contains(forbidden),
+            "rgui-runtime must not depend on {forbidden}"
+        );
+    }
+
+    let runtime = metadata
+        .packages
+        .iter()
+        .find(|package| package.name.as_str() == "rgui-runtime")
+        .expect("rgui-runtime package must exist");
+    let direct = rgui_workspace_checks::normal_dependency_names(runtime);
+    let expected: BTreeSet<String> = ["rgui-lang", "rgui-graphics-core"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(direct, expected);
 }

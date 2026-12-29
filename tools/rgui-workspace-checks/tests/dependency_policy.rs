@@ -51,6 +51,16 @@ fn package_by_name<'a>(packages: &'a [&'a Package], name: &str) -> &'a Package {
         .unwrap_or_else(|| panic!("missing workspace component package: {name}"))
 }
 
+fn workspace_package_by_name<'a>(metadata: &'a Metadata, name: &str) -> &'a Package {
+    metadata
+        .packages
+        .iter()
+        .find(|package| {
+            metadata.workspace_members.contains(&package.id) && package.name.as_str() == name
+        })
+        .unwrap_or_else(|| panic!("missing workspace package: {name}"))
+}
+
 fn component_names(packages: &[&Package]) -> BTreeSet<String> {
     packages
         .iter()
@@ -183,7 +193,7 @@ fn components_never_depend_on_render_backends_or_applications() {
     let metadata = workspace_metadata();
     let component_packages = workspace_packages_in_dir(&metadata, "components");
     let app_packages = workspace_packages_in_dir(&metadata, "apps");
-    let mut forbidden = name_set(&["rgui-graphics-cpu", "rgui-graphics-gpu"]);
+    let mut forbidden = name_set(&["rgui-runtime", "rgui-graphics-cpu", "rgui-graphics-gpu"]);
     forbidden.extend(app_packages.iter().map(|package| package.name.clone()));
 
     for package in &component_packages {
@@ -202,6 +212,44 @@ fn components_never_depend_on_render_backends_or_applications() {
             "component {component} normal dependency closure must include rgui-graphics-core"
         );
     }
+}
+
+#[test]
+fn workspace_internal_dependency_graph_is_acyclic() {
+    let metadata = workspace_metadata();
+    let packages: Vec<&Package> = metadata
+        .packages
+        .iter()
+        .filter(|package| metadata.workspace_members.contains(&package.id))
+        .collect();
+    let names: BTreeSet<String> = packages
+        .iter()
+        .map(|package| package.name.clone())
+        .collect();
+    let graph = component_graph(&packages, &names);
+
+    let mut visiting = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    for name in &names {
+        assert_acyclic(name, &graph, &mut visiting, &mut visited);
+    }
+
+    assert_eq!(
+        graph
+            .get("rgui-runtime")
+            .expect("rgui-runtime must be in workspace graph"),
+        &name_set(&["rgui-lang", "rgui-graphics-core"])
+    );
+    assert!(graph
+        .get("rgui-vertical-slice")
+        .expect("rgui-vertical-slice must be in workspace graph")
+        .contains("rgui-runtime"));
+    let runtime = workspace_package_by_name(&metadata, "rgui-runtime");
+    let runtime_direct = normal_dependency_names(runtime);
+    assert_eq!(
+        runtime_direct,
+        name_set(&["rgui-lang", "rgui-graphics-core"])
+    );
 }
 
 #[test]

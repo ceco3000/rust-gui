@@ -6,6 +6,7 @@ members = [
     "rgui-graphics-core",
     "rgui-graphics-cpu",
     "rgui-graphics-gpu",
+    "rgui-runtime",
     "components/rgui-component-panel",
     "components/rgui-component-button",
     "components/rgui-component-counter-card",
@@ -32,6 +33,7 @@ rgui-lang = { path = "rgui-lang", version = "0.1.0" }
 rgui-graphics-core = { path = "rgui-graphics-core", version = "0.1.0" }
 rgui-graphics-cpu = { path = "rgui-graphics-cpu", version = "0.1.0" }
 rgui-graphics-gpu = { path = "rgui-graphics-gpu", version = "0.1.0" }
+rgui-runtime = { path = "rgui-runtime", version = "0.1.0" }
 rgui-component-panel = { path = "components/rgui-component-panel", version = "0.1.0" }
 rgui-component-button = { path = "components/rgui-component-button", version = "0.1.0" }
 rgui-component-counter-card = { path = "components/rgui-component-counter-card", version = "0.1.0" }

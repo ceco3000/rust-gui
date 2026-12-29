@@ -300,3 +300,71 @@ git diff --check
 - 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响本命令退出码，也不是本轮引入。
 - 当前交付仍是离屏 Rust 渲染器与布局基础闭环，不是浏览器页面或原生窗口应用，因此本轮未执行 Chrome CDP 截图；验证采用工作区测试、垂直切片 PNG 与 SHA-256 对比。
 - 交付范围仅为基础布局树闭环，未实现能力清单见 `docs/layout-geometry.md` 第 9 节；不得将本轮结果表述为完整布局系统。
+
+## 12. 无窗口交互运行时基础迭代验证
+
+- 验证日期：2026-12-29
+- Route：`T2 | OpenSpec + Superpowers + ECC/Rust`
+- 变更范围：新增后端无关的 `rgui-runtime` crate，提供规范输入、命中点击与冒泡、可见按钮焦点、键盘激活、类型化消息输出与确定性重放；在 `apps/rgui-vertical-slice` 增加无窗口 `VerticalSliceSession`；扩展 workspace 依赖策略与运行期依赖审计；新增交互运行文档并更新架构、蓝图和 OpenSpec 材料。
+- 文档与规格范围：`docs/interaction-runtime.md`、`docs/architecture.md`、`docs/framework-blueprint.md`、`docs/superpowers/reviews/2026-12-29-headless-interaction-runtime-review.md` 与 `openspec/changes/headless-interaction-runtime-foundation/` 下的提案、设计、规格和任务。
+- 当前交付状态：实现、审查与验证已完成，但尚未提交、尚未推送、尚未归档，尚未获得 `delivery_approved`；交付门禁状态以 `.codex/delivery-state.json` 为准。
+
+### 12.1 验证命令与实际结果
+
+以下命令在实现、测试、审查与验证文档写入后执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+openspec validate headless-interaction-runtime-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+实际结果：
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 Clippy 错误或新增警告；Cargo 仍报告既有第三方 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `46` 个 test-result 分组、`96 passed / 0 failed / 0 ignored`；较上一迭代的 `69` 项增加 `27` 项测试。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `9 passed / 0 failed`，其中依赖策略 `6` 项、渲染一致性 `1` 项、运行期依赖 `2` 项。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 均成功生成产物，当前硬件 GPU 可用，未出现 `GpuUnavailable`。
+- `openspec validate headless-interaction-runtime-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'headless-interaction-runtime-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package；`rgui-runtime` 的正常直接依赖恰好为 `rgui-lang` 与 `rgui-graphics-core`。
+
+### 12.2 CPU/GPU 垂直切片证据
+
+`rgui-vertical-slice --backend both` 生成：
+
+- `artifacts/renders/vertical-slice-cpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- `artifacts/renders/vertical-slice-gpu.png`：`320 x 200`、PNG、`4902` 字节，SHA-256 为 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`。
+- 两份产物哈希一致，表明新增无窗口交互会话与运行时依赖未改变既有垂直切片的 CPU/GPU 像素输出。
+
+### 12.3 新增测试与覆盖矩阵
+
+本轮新增测试共 `27` 项，分布如下：
+
+| 位置 | 数量 | 覆盖范围 |
+|---|---:|---|
+| `rgui-runtime/tests/input_events.rs` | 2 | 输入类型可调试、复制、比较及指针/键盘事件覆盖 |
+| `rgui-runtime/tests/pointer_routing.rs` | 9 | 命中点击、目标到根冒泡、兄弟目标、指针移动惰性、错位/无按下释放、按下替换、非有限输入、布局修订隔离、透明与零尺寸节点、视口外目标 |
+| `rgui-runtime/tests/focus_keyboard.rs` | 9 | `Tab`/`Shift+Tab` 先序回绕、候选取舍、点击焦点转移、`sync` 复核与失效清除、`Enter`/`Space` 激活、`KeyUp` 不重复、按下次态保持与无焦点惰性 |
+| `rgui-runtime/tests/replay.rs` | 2 | 独立运行时脚本重放快照一致、边界与失败序列可重复且无多余消息 |
+| `apps/rgui-vertical-slice/tests/interaction_session.rs` | 3 | 真实按钮几何点击驱动状态/焦点/显示列表、键盘驱动与同步后焦点保留、无效及未命中输入不改变会话状态 |
+| `tools/rgui-workspace-checks/tests/` | 2（新增，当前共 9） | workspace 内部无环依赖与 `rgui-runtime` 正常依赖闭包隔离；运行期禁止动态引擎/JIT/GC/宏解析依赖的根集合同步扩展 |
+
+### 12.4 OpenSpec、任务与依赖约束
+
+- OpenSpec 活动变更 `headless-interaction-runtime-foundation` 通过严格校验；`tasks.md` 为 `22/22` 已勾选，Superpowers 计划为 `29/29` 已勾选且执行状态为“已完成，等待交付确认”。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮源码与测试无 `unsafe`，未引入运行期 HTML/CSS/JS 解释器、脚本引擎、动态执行器、JIT、tracing GC 或外部 VM。
+- `rgui-runtime` 不依赖具体 CPU/GPU 后端、组件、应用或宏解析器；组件直接与传递依赖均不包含 `rgui-runtime`；workspace 内部依赖图无环并保持向下拓扑。
+- 本轮未新增外部第三方依赖；`Cargo.lock` 仅新增内部 `rgui-runtime` package 记录及 `rgui-vertical-slice` 对它的依赖记录。
+
+### 12.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响本命令退出码，也不是本轮引入。
+- 本轮无 UI 视觉或结构性设计改动，且交付物仍为无窗口、离屏的 Rust 交互/渲染基础，不创建浏览器页面或原生窗口，因此未执行 Chrome CDP 截图；验证采用单元/集成测试、工作区策略检查、CPU/GPU PNG 与 SHA-256 对比。
+- 本轮仅建立无窗口交互运行时子集，不代表完整 GUI 运行时；平台事件循环、pointer capture、hover/disabled、焦点陷阱、异步任务、取消、定时器、失效传播、帧调度、无障碍语义树与屏幕阅读器等仍未实现，详见 `docs/interaction-runtime.md` 与 `docs/framework-blueprint.md` 的剩余差距说明。

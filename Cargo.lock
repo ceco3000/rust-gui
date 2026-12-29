@@ -812,6 +812,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rgui-runtime"
+version = "0.1.0"
+dependencies = [
+ "rgui-graphics-core",
+ "rgui-lang",
+]
+
+[[package]]
 name = "rgui-vertical-slice"
 version = "0.1.0"
 dependencies = [
@@ -822,6 +830,7 @@ dependencies = [
  "rgui-graphics-cpu",
  "rgui-graphics-gpu",
  "rgui-lang",
+ "rgui-runtime",
 ]
 
 [[package]]

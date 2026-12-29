@@ -5,19 +5,26 @@
 ## 1. 总体分层与依赖方向
 
 ```text
-                       apps/rgui-vertical-slice
-                        /          |          \
-     rgui-component-counter-card  rgui-lang   rgui-graphics-cpu / gpu
-        /              \            |                 |
-rgui-component-panel  rgui-component-button       rgui-graphics-core
-        \              /            |
-           rgui-lang  <----- rgui-macros（仅编译期）     |
-                \_____________________________________/
+apps/rgui-vertical-slice
+├── rgui-component-counter-card
+│   ├── rgui-component-panel
+│   └── rgui-component-button
+├── rgui-runtime
+├── rgui-lang ──> rgui-macros（仅编译期）
+├── rgui-graphics-cpu
+└── rgui-graphics-gpu
+
+共享向下依赖：
+- rgui-component-panel / rgui-component-button ──> rgui-lang、rgui-graphics-core
+- rgui-component-counter-card ──> 两个基础组件、rgui-lang、rgui-graphics-core
+- rgui-runtime ──> rgui-lang、rgui-graphics-core
+- rgui-graphics-cpu / rgui-graphics-gpu ──> rgui-graphics-core
 ```
 
 - 基础绘制层由 `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` 三个独立 crate 组成。三者只向下依赖，不依赖 `rgui-lang`、`rgui-macros`、组件或应用。
 - 语言层 `rgui-lang` 与所有组件只依赖 `rgui-graphics-core`，不直接依赖具体 CPU 或 GPU 后端。
-- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，是整个工作区中唯一同时连接语言层、组件层与两个具体后端的成员。
+- 运行时层 `rgui-runtime` 位于语言/布局层之上、应用之下，只依赖 `rgui-lang` 与 `rgui-graphics-core`，不依赖 CPU/GPU 后端、组件、平台层或宏解析器；组件不得依赖 `rgui-runtime`。
+- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，仍是整个工作区中唯一同时连接组件层与两个具体后端的成员；它同时组合无窗口交互运行时与语言层。
 - 依赖方向始终向下；不存在反向依赖或环。
 
 ## 2. 三个绘制 crate 的职责
@@ -79,6 +86,7 @@ pub trait RenderBackend {
 
 `apps/rgui-vertical-slice` 以 `320 x 200` 视口组合 `rgui-component-counter-card`，通过 `script!` 编译出的本地状态更新逻辑处理点击，再把同一显示列表分别交给 CPU 与 GPU 后端：
 
+- 既有 `VerticalSlice` 保持手动状态分发接口；新增 `VerticalSliceSession` 通过 `InteractionRuntime` 接收规范化输入，按顺序应用消息，并在状态变化后重建视图与同步布局。
 - 产物路径：`artifacts/renders/vertical-slice-cpu.png` 与 `artifacts/renders/vertical-slice-gpu.png`。
 - `--backend cpu`：CPU 成功退出 `0`；渲染或写文件失败退出 `1`。
 - `--backend gpu`：硬件 GPU 可用时退出 `0`；`GpuUnavailable` 或其他渲染失败退出 `1`，不回退生成 CPU 产物。
@@ -98,7 +106,20 @@ pub trait RenderBackend {
 - `compute_layout` 将视图与样式计算为独立 `LayoutTree`，集中保存边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
 - `LayoutTree::display_list` 与 `LayoutTree::hit_test` 共用同一份布局几何；`build_display_list` 只是 `compute_layout(...).display_list()` 的兼容包装，避免旧入口与显式两步流程产生分歧。
 - 共享几何契约位于 `rgui-graphics-core`：`Point` 与半开 `Rect::contains`、正面积 `Rect::intersection`/`intersects` 不依赖任何上层包或具体绘制后端。
-- 当前布局闭环只支持固定像素、行/列排列、统一 `padding`、`gap` 与视口裁剪；完整布局、嵌套裁剪、滚动、增量布局和运行时交互仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
+- 当前布局闭环只支持固定像素、行/列排列、统一 `padding`、`gap` 与视口裁剪；完整布局、嵌套裁剪、滚动和增量布局仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
+
+```text
+ViewNode + StyleSheet + RenderTarget
+  → compute_layout
+  → LayoutTree
+  → InteractionRuntime
+  → Vec<M>
+  → reducer
+  → 新 ViewNode
+  → sync
+```
+
+- `rgui-runtime` 的无窗口交互子集以当前布局修订为唯一目标几何真值，提供规范输入、命中点击、`click` 冒泡、可见按钮焦点、`Enter`/`Space` 激活、类型化消息与确定性重放；它不拥有 reducer、事件循环、异步调度或平台适配，支持边界见 `docs/interaction-runtime.md`。
 
 语言细节见 `docs/language-subset.md`。
 
@@ -108,6 +129,6 @@ pub trait RenderBackend {
 - **基础/叶子组件**：GUI 项目直接依赖必须恰好是 `rgui-lang` 与 `rgui-graphics-core`，不得依赖其他 UI 组件、具体 CPU/GPU 后端或上层应用。
 - **复合组件**：可依赖一个或多个基础组件或更小的复合组件，也可同时依赖 `rgui-lang` 与 `rgui-graphics-core`；通过强类型 Rust API 与宏语言静态组合视图、样式和行为。
 - **向下无环 DAG**：每条组件依赖边必须指向更低层组件，图中不得存在环；当前层级为 `Panel=0`、`Button=0`、`CounterCard=1`，`CounterCard` 依赖 `Panel` 与 `Button`。
-- **禁止依赖方向**：组件不得依赖 `apps/` 下任何应用，不得依赖 `rgui-graphics-cpu` 或 `rgui-graphics-gpu`。
+- **禁止依赖方向**：组件不得依赖 `apps/` 下任何应用，不得依赖 `rgui-runtime`、`rgui-graphics-cpu` 或 `rgui-graphics-gpu`。
 - **缓存与重编范围**：组件作为独立编译单元，修改一个基础组件只需重编该组件、其上层复合组件与最终应用；共享能力放在向下的 `rgui-lang`/`rgui-graphics-core` 中。
 - 上述规则由 `tools/rgui-workspace-checks/tests/dependency_policy.rs` 通过 `cargo metadata` 自动审计；新增组件流程见 `docs/component-guide.md`。

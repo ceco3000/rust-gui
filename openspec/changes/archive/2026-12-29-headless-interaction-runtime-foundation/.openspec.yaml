@@ -1,0 +1,11 @@
+schema: spec-driven
+created: 2026-12-29
+goal: 建立无窗口交互运行时基础，完成规范化输入、命中路由、焦点遍历、键盘激活与确定性事件重放
+affected_areas:
+  - rgui-runtime
+  - rgui-lang
+  - rgui-graphics-core
+  - rgui-vertical-slice
+  - tools/rgui-workspace-checks
+  - docs
+  - openspec
