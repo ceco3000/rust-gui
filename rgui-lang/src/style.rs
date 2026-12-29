@@ -60,6 +60,18 @@ pub enum FlexBasis {
     Px(f32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Length {
+    Px(f32),
+    Percent(f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxSizing {
+    BorderBox,
+    ContentBox,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -69,15 +81,18 @@ pub struct Selector {
 pub struct Style {
     pub display_flex: Option<bool>,
     pub flex_direction: Option<FlexDirection>,
-    pub gap: Option<f32>,
+    pub gap: Option<Length>,
+    pub row_gap: Option<Length>,
+    pub column_gap: Option<Length>,
     pub padding: Option<f32>,
-    pub width: Option<f32>,
-    pub height: Option<f32>,
+    pub width: Option<Length>,
+    pub height: Option<Length>,
     pub margin: Option<f32>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<Length>,
+    pub max_width: Option<Length>,
+    pub min_height: Option<Length>,
+    pub max_height: Option<Length>,
+    pub box_sizing: Option<BoxSizing>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
     pub flex_basis: Option<FlexBasis>,
@@ -139,6 +154,8 @@ impl Style {
         self.display_flex = other.display_flex.or(self.display_flex);
         self.flex_direction = other.flex_direction.or(self.flex_direction);
         self.gap = other.gap.or(self.gap);
+        self.row_gap = other.row_gap.or(self.row_gap);
+        self.column_gap = other.column_gap.or(self.column_gap);
         self.padding = other.padding.or(self.padding);
         self.width = other.width.or(self.width);
         self.height = other.height.or(self.height);
@@ -147,6 +164,7 @@ impl Style {
         self.max_width = other.max_width.or(self.max_width);
         self.min_height = other.min_height.or(self.min_height);
         self.max_height = other.max_height.or(self.max_height);
+        self.box_sizing = other.box_sizing.or(self.box_sizing);
         self.flex_grow = other.flex_grow.or(self.flex_grow);
         self.flex_shrink = other.flex_shrink.or(self.flex_shrink);
         self.flex_basis = other.flex_basis.or(self.flex_basis);

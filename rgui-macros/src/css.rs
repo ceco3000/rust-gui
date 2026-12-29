@@ -6,15 +6,18 @@ use syn::LitStr;
 struct StyleSpec {
     display_flex: Option<bool>,
     flex_direction: Option<FlexDirection>,
-    gap: Option<f32>,
+    gap: Option<LengthSpec>,
+    row_gap: Option<LengthSpec>,
+    column_gap: Option<LengthSpec>,
     padding: Option<f32>,
-    width: Option<f32>,
-    height: Option<f32>,
+    width: Option<LengthSpec>,
+    height: Option<LengthSpec>,
     margin: Option<f32>,
-    min_width: Option<f32>,
-    max_width: Option<f32>,
-    min_height: Option<f32>,
-    max_height: Option<f32>,
+    min_width: Option<LengthSpec>,
+    max_width: Option<LengthSpec>,
+    min_height: Option<LengthSpec>,
+    max_height: Option<LengthSpec>,
+    box_sizing: Option<BoxSizingSpec>,
     flex_grow: Option<f32>,
     flex_shrink: Option<f32>,
     flex_basis: Option<FlexBasis>,
@@ -40,6 +43,18 @@ enum FlexDirection {
 enum FlexBasis {
     Auto,
     Px(f32),
+}
+
+#[derive(Clone, Copy)]
+enum LengthSpec {
+    Px(f32),
+    Percent(f32),
+}
+
+#[derive(Clone, Copy)]
+enum BoxSizingSpec {
+    BorderBox,
+    ContentBox,
 }
 
 #[derive(Clone, Copy)]
@@ -277,22 +292,25 @@ impl<'a> CssParser<'a> {
                     _ => return Err(self.error(format!("不支持的 CSS 属性值 '{value}'"))),
                 });
             }
-            "gap" => style.gap = Some(self.parse_length(value)?),
-            "padding" => style.padding = Some(self.parse_length(value)?),
-            "width" => style.width = Some(self.parse_length(value)?),
-            "height" => style.height = Some(self.parse_length(value)?),
-            "margin" => style.margin = Some(self.parse_length(value)?),
-            "min-width" => style.min_width = Some(self.parse_length(value)?),
-            "max-width" => style.max_width = Some(self.parse_length(value)?),
-            "min-height" => style.min_height = Some(self.parse_length(value)?),
-            "max-height" => style.max_height = Some(self.parse_length(value)?),
+            "gap" => style.gap = Some(self.parse_length(value, property)?),
+            "row-gap" => style.row_gap = Some(self.parse_length(value, property)?),
+            "column-gap" => style.column_gap = Some(self.parse_length(value, property)?),
+            "padding" => style.padding = Some(self.parse_pixel_length(value, property)?),
+            "width" => style.width = Some(self.parse_length(value, property)?),
+            "height" => style.height = Some(self.parse_length(value, property)?),
+            "margin" => style.margin = Some(self.parse_pixel_length(value, property)?),
+            "min-width" => style.min_width = Some(self.parse_length(value, property)?),
+            "max-width" => style.max_width = Some(self.parse_length(value, property)?),
+            "min-height" => style.min_height = Some(self.parse_length(value, property)?),
+            "max-height" => style.max_height = Some(self.parse_length(value, property)?),
+            "box-sizing" => style.box_sizing = Some(self.parse_box_sizing(value)?),
             "flex-grow" => style.flex_grow = Some(self.parse_weight(value)?),
             "flex-shrink" => style.flex_shrink = Some(self.parse_weight(value)?),
             "flex-basis" => {
                 style.flex_basis = Some(if value == "auto" {
                     FlexBasis::Auto
                 } else {
-                    FlexBasis::Px(self.parse_length(value)?)
+                    FlexBasis::Px(self.parse_pixel_length(value, property)?)
                 });
             }
             "justify-content" => {
@@ -352,15 +370,23 @@ impl<'a> CssParser<'a> {
             "order" => style.order = Some(self.parse_order(value)?),
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
-            "border-width" => style.border_width = Some(self.parse_length(value)?),
-            "border-radius" => style.border_radius = Some(self.parse_length(value)?),
+            "border-width" => style.border_width = Some(self.parse_pixel_length(value, property)?),
+            "border-radius" => {
+                style.border_radius = Some(self.parse_pixel_length(value, property)?)
+            }
             _ => return Err(self.error(format!("不支持的 CSS 属性 '{property}'"))),
         }
         Ok(())
     }
 
-    fn parse_length(&self, value: &str) -> syn::Result<f32> {
-        let numeric = value.strip_suffix("px").unwrap_or(value);
+    fn parse_length(&self, value: &str, _property: &str) -> syn::Result<LengthSpec> {
+        let (numeric, percent) = if let Some(numeric) = value.strip_suffix('%') {
+            (numeric, true)
+        } else if let Some(numeric) = value.strip_suffix("px") {
+            (numeric, false)
+        } else {
+            (value, false)
+        };
         let valid_digits = !numeric.is_empty()
             && numeric
                 .chars()
@@ -380,7 +406,26 @@ impl<'a> CssParser<'a> {
         if !parsed.is_finite() || parsed < 0.0 {
             return Err(self.error(format!("非法长度 '{value}'")));
         }
-        Ok(parsed)
+        Ok(if percent {
+            LengthSpec::Percent(parsed)
+        } else {
+            LengthSpec::Px(parsed)
+        })
+    }
+
+    fn parse_pixel_length(&self, value: &str, property: &str) -> syn::Result<f32> {
+        match self.parse_length(value, property)? {
+            LengthSpec::Px(parsed) => Ok(parsed),
+            LengthSpec::Percent(_) => Err(self.error(format!("非法长度 '{value}'"))),
+        }
+    }
+
+    fn parse_box_sizing(&self, value: &str) -> syn::Result<BoxSizingSpec> {
+        match value {
+            "border-box" => Ok(BoxSizingSpec::BorderBox),
+            "content-box" => Ok(BoxSizingSpec::ContentBox),
+            _ => Err(self.error(format!("不支持的 box-sizing 值 '{value}'"))),
+        }
     }
 
     fn parse_weight(&self, value: &str) -> syn::Result<f32> {
@@ -521,15 +566,21 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         FlexDirection::Row => quote! { rgui_lang::FlexDirection::Row },
         FlexDirection::Column => quote! { rgui_lang::FlexDirection::Column },
     }));
-    let gap = expand_optional(style.gap.map(expand_float));
+    let gap = expand_optional(style.gap.map(expand_length));
+    let row_gap = expand_optional(style.row_gap.map(expand_length));
+    let column_gap = expand_optional(style.column_gap.map(expand_length));
     let padding = expand_optional(style.padding.map(expand_float));
-    let width = expand_optional(style.width.map(expand_float));
-    let height = expand_optional(style.height.map(expand_float));
+    let width = expand_optional(style.width.map(expand_length));
+    let height = expand_optional(style.height.map(expand_length));
     let margin = expand_optional(style.margin.map(expand_float));
-    let min_width = expand_optional(style.min_width.map(expand_float));
-    let max_width = expand_optional(style.max_width.map(expand_float));
-    let min_height = expand_optional(style.min_height.map(expand_float));
-    let max_height = expand_optional(style.max_height.map(expand_float));
+    let min_width = expand_optional(style.min_width.map(expand_length));
+    let max_width = expand_optional(style.max_width.map(expand_length));
+    let min_height = expand_optional(style.min_height.map(expand_length));
+    let max_height = expand_optional(style.max_height.map(expand_length));
+    let box_sizing = expand_optional(style.box_sizing.map(|sizing| match sizing {
+        BoxSizingSpec::BorderBox => quote! { rgui_lang::BoxSizing::BorderBox },
+        BoxSizingSpec::ContentBox => quote! { rgui_lang::BoxSizing::ContentBox },
+    }));
     let flex_grow = expand_optional(style.flex_grow.map(expand_float));
     let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));
     let flex_basis = expand_optional(style.flex_basis.map(|basis| match basis {
@@ -589,6 +640,8 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             display_flex: #display_flex,
             flex_direction: #flex_direction,
             gap: #gap,
+            row_gap: #row_gap,
+            column_gap: #column_gap,
             padding: #padding,
             width: #width,
             height: #height,
@@ -597,6 +650,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             max_width: #max_width,
             min_height: #min_height,
             max_height: #max_height,
+            box_sizing: #box_sizing,
             flex_grow: #flex_grow,
             flex_shrink: #flex_shrink,
             flex_basis: #flex_basis,
@@ -624,6 +678,19 @@ fn expand_optional(value: Option<TokenStream>) -> TokenStream {
 fn expand_float(value: f32) -> TokenStream {
     let literal = Literal::f32_suffixed(value);
     quote! { #literal }
+}
+
+fn expand_length(length: LengthSpec) -> TokenStream {
+    match length {
+        LengthSpec::Px(value) => {
+            let value = expand_float(value);
+            quote! { rgui_lang::Length::Px(#value) }
+        }
+        LengthSpec::Percent(value) => {
+            let value = expand_float(value);
+            quote! { rgui_lang::Length::Percent(#value) }
+        }
+    }
 }
 
 fn expand_color((red, green, blue, alpha): (u8, u8, u8, u8)) -> TokenStream {

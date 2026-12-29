@@ -1,6 +1,6 @@
 use rgui_lang::{
-    style, AlignContent, AlignItems, AlignSelf, FlexBasis, FlexWrap, JustifyContent, Selector,
-    SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
+    style, AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, JustifyContent,
+    Length, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag,
 };
 
 #[test]
@@ -16,7 +16,7 @@ fn style_macro_builds_ordered_typed_rules() {
         rule.selector.segments[0][0],
         rgui_lang::SelectorPart::Class("rgui-button".into())
     );
-    assert_eq!(rule.style.width, Some(180.0));
+    assert_eq!(rule.style.width, Some(Length::Px(180.0)));
     assert_eq!(
         rule.style.background_color,
         Some(rgui_graphics_core::Color::rgb(37, 99, 235))
@@ -35,8 +35,8 @@ fn later_matching_rule_overrides_earlier_fields() {
         classes: &["base", "active"],
         ancestors: &[],
     });
-    assert_eq!(resolved.width, Some(10.0));
-    assert_eq!(resolved.height, Some(20.0));
+    assert_eq!(resolved.width, Some(Length::Px(10.0)));
+    assert_eq!(resolved.height, Some(Length::Px(20.0)));
     assert_eq!(
         resolved.background_color,
         Some(rgui_graphics_core::Color::rgb(68, 85, 102))
@@ -174,10 +174,10 @@ fn apply_over_cascades_new_fields_and_auto_overrides_px() {
             },
             style: Style {
                 margin: Some(4.0),
-                min_width: Some(10.0),
-                max_width: Some(200.0),
-                min_height: Some(20.0),
-                max_height: Some(300.0),
+                min_width: Some(Length::Px(10.0)),
+                max_width: Some(Length::Px(200.0)),
+                min_height: Some(Length::Px(20.0)),
+                max_height: Some(Length::Px(300.0)),
                 flex_grow: Some(1.0),
                 flex_shrink: Some(2.0),
                 flex_basis: Some(FlexBasis::Px(120.0)),
@@ -205,10 +205,10 @@ fn apply_over_cascades_new_fields_and_auto_overrides_px() {
         ancestors: &[],
     });
     assert_eq!(resolved.margin, Some(8.0));
-    assert_eq!(resolved.min_width, Some(10.0));
-    assert_eq!(resolved.max_width, Some(200.0));
-    assert_eq!(resolved.min_height, Some(20.0));
-    assert_eq!(resolved.max_height, Some(300.0));
+    assert_eq!(resolved.min_width, Some(Length::Px(10.0)));
+    assert_eq!(resolved.max_width, Some(Length::Px(200.0)));
+    assert_eq!(resolved.min_height, Some(Length::Px(20.0)));
+    assert_eq!(resolved.max_height, Some(Length::Px(300.0)));
     assert_eq!(resolved.flex_grow, Some(1.0));
     assert_eq!(resolved.flex_shrink, Some(2.0));
     assert_eq!(resolved.flex_basis, Some(FlexBasis::Auto));
@@ -239,10 +239,10 @@ fn style_macro_parses_layout_constraints_and_flex_declarations() {
 
     let base = &sheet.rules()[0].style;
     assert_eq!(base.margin, Some(8.0));
-    assert_eq!(base.min_width, Some(20.0));
-    assert_eq!(base.max_width, Some(200.0));
-    assert_eq!(base.min_height, Some(10.0));
-    assert_eq!(base.max_height, Some(100.0));
+    assert_eq!(base.min_width, Some(Length::Px(20.0)));
+    assert_eq!(base.max_width, Some(Length::Px(200.0)));
+    assert_eq!(base.min_height, Some(Length::Px(10.0)));
+    assert_eq!(base.max_height, Some(Length::Px(100.0)));
     assert_eq!(base.flex_grow, Some(1.0));
     assert_eq!(base.flex_shrink, Some(0.5));
     assert_eq!(base.flex_basis, Some(FlexBasis::Px(120.0)));
@@ -410,4 +410,51 @@ fn style_macro_remains_static_for_all_align_content_and_align_self_values() {
         sheet.rules()[4].style.align_content,
         Some(AlignContent::SpaceEvenly)
     );
+}
+
+#[test]
+fn style_macro_parses_percent_lengths_specific_gaps_and_box_sizing() {
+    let sheet = style! { "
+        .content {
+            box-sizing: content-box;
+            width: 50%;
+            height: 120px;
+            min-width: 40;
+            max-width: 90%;
+            min-height: 10%;
+            max-height: 80px;
+            gap: 10px;
+            row-gap: 5%;
+            column-gap: 2.5%;
+        }
+        .override {
+            box-sizing: border-box;
+            width: 10px;
+            width: 20%;
+            gap: 3px;
+            gap: 0%;
+            row-gap: 7px;
+            row-gap: 5%;
+            column-gap: 8px;
+            column-gap: 6%;
+        }
+    " };
+    let content = &sheet.rules()[0].style;
+    assert_eq!(content.box_sizing, Some(BoxSizing::ContentBox));
+    assert_eq!(content.width, Some(Length::Percent(50.0)));
+    assert_eq!(content.height, Some(Length::Px(120.0)));
+    assert_eq!(content.min_width, Some(Length::Px(40.0)));
+    assert_eq!(content.max_width, Some(Length::Percent(90.0)));
+    assert_eq!(content.min_height, Some(Length::Percent(10.0)));
+    assert_eq!(content.max_height, Some(Length::Px(80.0)));
+    assert_eq!(content.gap, Some(Length::Px(10.0)));
+    assert_eq!(content.row_gap, Some(Length::Percent(5.0)));
+    assert_eq!(content.column_gap, Some(Length::Percent(2.5)));
+
+    let override_style = &sheet.rules()[1].style;
+    assert_eq!(override_style.box_sizing, Some(BoxSizing::BorderBox));
+    assert_eq!(override_style.width, Some(Length::Percent(20.0)));
+    assert_eq!(override_style.gap, Some(Length::Percent(0.0)));
+    assert_eq!(override_style.row_gap, Some(Length::Percent(5.0)));
+    assert_eq!(override_style.column_gap, Some(Length::Percent(6.0)));
 }

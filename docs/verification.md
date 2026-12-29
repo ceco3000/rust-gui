@@ -564,3 +564,69 @@ cargo metadata --no-deps --format-version 1
 - 本轮 `design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；UI 证据使用真实 CPU/GPU 离屏渲染器生成桌面 `320 x 200` 与移动 `720 x 1280` 目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
 - 本轮仅完成多行像素 flex 子集，不代表完整 GUI 布局系统；百分比、`em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、`box-sizing`、独立 `row-gap`/`column-gap`、wrap-aware 固有尺寸、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本/图片固有尺寸、增量布局、稳定节点身份、输入路由、焦点与 IME 以及无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮已完成归档（`openspec/changes/archive/2026-12-29-layout-flex-wrap-foundation/`，同步主规格 `openspec/specs/layout-flex-wrap/spec.md`），尚未提交、尚未推送；上述事实以本报告执行时的 Git 工作区与交付状态为准。
+
+## 16. 盒模型、百分比与独立间距基础
+
+### 16.1 验证命令与实际结果
+
+以下命令均在本轮工作区真实执行，退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+openspec validate layout-box-model-constraints-foundation --strict --no-interactive
+git diff --check
+cargo metadata --no-deps --format-version 1
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `55` 个 test-result 分组，`207 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU/GPU 垂直切片产物均生成。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，重新生成桌面、移动、多行换行与盒模型/独立间距场景的 CPU/GPU PNG，并校验每对 CPU/GPU 帧像素一致。
+- `openspec validate layout-box-model-constraints-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-box-model-constraints-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 共 `11` 个 package、`11` 个 workspace member；`Cargo.toml`/`Cargo.lock` 无改动，未新增第三方依赖。
+
+### 16.2 CPU/GPU 垂直切片与布局视口渲染证据
+
+`rgui-vertical-slice --backend both` 与 `--example layout_viewports` 重新生成的全部产物；每对 CPU/GPU 尺寸、字节数与 SHA-256 一致：
+
+- `artifacts/renders/vertical-slice-cpu.png`、`vertical-slice-gpu.png`：`320 x 200`、`4902` 字节，SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`；与上一迭代基线一致。
+- `artifacts/renders/layout-desktop-cpu.png`、`layout-desktop-gpu.png`：`320 x 200`、`7873` 字节，SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`；与上一迭代基线一致。
+- `artifacts/renders/layout-mobile-cpu.png`、`layout-mobile-gpu.png`：`720 x 1280`、`78621` 字节，SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`；与上一迭代基线一致。
+- `artifacts/renders/layout-wrap-desktop-cpu.png`、`layout-wrap-desktop-gpu.png`：`320 x 200`、`6795` 字节，SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`；与上一迭代基线一致。
+- `artifacts/renders/layout-wrap-mobile-cpu.png`、`layout-wrap-mobile-gpu.png`：`720 x 1280`、`37456` 字节，SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`；与上一迭代基线一致。
+- `artifacts/renders/box-model-desktop-cpu.png`、`box-model-desktop-gpu.png`：`320 x 200`、`6112` 字节，SHA-256 `3bd3f9bcb2fa4c497726341eb004812b073ce227e8c38206c18ff135da8a842d`；本轮新增盒模型、百分比与独立间距场景。
+- `artifacts/renders/box-model-mobile-cpu.png`、`box-model-mobile-gpu.png`：`720 x 1280`、`47699` 字节，SHA-256 `b77ed0031f400d9b96d825e70dc1dea57fb1fd45318f9a32d2ea7afa2538553c`；本轮新增盒模型、百分比与独立间距场景。
+
+### 16.3 新增测试与编译期诊断覆盖
+
+- `rgui-lang/tests/layout_box_model.rs` 共 `16` 项：覆盖 `display_list`/`hit_test` 共享百分比内容盒几何、非法百分比与非有限长度和零包含块的安全确定性、超 `100%`/过量 `padding`/极大 `gap` 的有限钳制、根节点视口包含块与子项父内容盒同物理轴解析、Row 父容器不交换物理轴、`ContentBox` 的先加 `2 * padding` 后应用边框盒 `min/max` 顺序、自动尺寸两盒模型一致与 `min` 优先、百分比宽与百分比 `max` 组合、像素 `flex-basis` 保持边框盒基值与 `auto` 使用内容盒尺寸、`border_width` 不影响布局几何、根节点内容盒尺寸与百分比约束、无包含块时百分比按零或忽略并只求解一次，以及无包含块固有尺寸的主轴计间距、交叉轴不计间距。
+- `rgui-lang/tests/layout_spacing.rs` 共 `14` 项：覆盖 Row 主轴 `column-gap` 与行间 `row-gap`、Column 主轴 `row-gap` 与行间 `column-gap`、百分比间距按物理内容轴解析、`ContentBox` 内边距偏移与百分比间距、显式轴间距覆盖 `gap` 且显式零有效、具体轴优先级不受声明顺序影响、统一 `gap` 回退到两个物理轴、`space-between`/`space-evenly` 与 `align-content` 分布叠加基础间距、`flex-grow` 自由空间扣减主轴间距、单子项/空容器/零尺寸/超宽子项间距稳定、`wrap-reverse` 保留交叉间距与行偏移、`stretch`/`align-self` 使用含间距的最终行高，以及 `order` 与间距交互。
+- `rgui-lang/tests/style_model.rs` 共 `3` 项：覆盖 `Length` 与 `BoxSizing` 的公开重导出和缺省值、`apply_over` 对显式零值与 `ContentBox` 的覆盖且不清除具体轴间距、`gap`/`row_gap`/`column_gap` 独立级联。
+- `rgui-lang/tests/style_macro.rs` 共 `12` 项，本轮新增并更新 `style_macro_parses_percent_lengths_specific_gaps_and_box_sizing` 等覆盖，验证 `%`、`row-gap`、`column-gap`、`box-sizing` 的静态展开与既有语法兼容。
+- 回归与迁移测试：`hit_testing.rs` `5` 项、`layout_flex_wrap.rs` `17` 项、`layout_pipeline.rs` `21` 项、`layout_tree.rs` `12` 项全部通过，确认原有多行 flex、层叠、裁剪与命中语义没有回归。
+- `trybuild` 编译期诊断：合法通过样例 `3` 组（`view_valid.rs`、`style_valid.rs`、`script_valid.rs`）全部通过；失败样例共 `36` 组，本轮新增 `6` 组：`style_invalid_box_sizing`、`style_invalid_length_negative`、`style_invalid_length_overflow`、`style_invalid_length_syntax`、`style_invalid_length_units`、`style_invalid_percent_restricted`，覆盖非法 `box-sizing`、负数、溢出、畸形数字、未知单位/不支持关键字、受限属性百分比与编译期拒绝路径。
+
+### 16.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-box-model-constraints-foundation` 通过严格校验；当前仍位于 `openspec/changes/layout-box-model-constraints-foundation/`，交付审批确认前不归档、不执行 `openspec-sync-specs`、不归档到 `openspec/changes/archive/`。
+- `openspec/changes/layout-box-model-constraints-foundation/tasks.md` 全部 `29/29` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-29-layout-box-model-constraints-foundation.md` 无未勾选步骤，执行状态为“已完成实现与验证，等待交付确认。”
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-29-layout-box-model-constraints-foundation-review.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 本轮实现语义与文档一致：`Length::{Px, Percent}` 与 `BoxSizing::{BorderBox, ContentBox}` 由 `rgui_lang` 重导出；根节点包含块为目标视口，子项为直接父容器同物理轴 `content_box`；`ContentBox` 显式尺寸先加 `2 * padding` 得边框盒候选，再应用边框盒 `min/max`，`max < min` 时 `min` 优先；`border_width` 仅绘制，`flex-basis: Px` 仍为边框盒基值；`Row` 主轴用 `column-gap`、行间用 `row-gap`，`Column` 主轴用 `row-gap`、行间用 `column-gap`，具体轴优先于 `gap` 且端点不注入间距；无包含块时百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束，主轴计入 `(n - 1) * 主轴间距`，交叉轴取最大子项贡献且不计间距（算例为 `200 x 20`）。
+- 文档一致性：`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与本报告对当前能力、公开 API、物理轴间距、百分比包含块、盒模型转换顺序和剩余差距描述一致；`docs/framework-blueprint.md` 仍作为框架迭代依据，不写成开发计划。
+- 工作区 `unsafe_code = "deny"` 保持不变；本轮新增生产源码无 `unsafe`、无 `unwrap`/`expect`、无运行期 HTML/CSS/JS 解析器、脚本引擎、JIT 或 tracing GC；未新增第三方依赖。`rgui-runtime` 正常直接依赖仍恰好为 `rgui-graphics-core` 与 `rgui-lang`，工作区内部依赖图无环；`display_list` 与 `hit_test` 继续共享同一 `LayoutTree` 几何。
+- 第 1–15 节是历史迭代记录，其中关于上一轮多行 flex 的能力边界、归档状态、提交边界与测试数量属于对应历史时点；本轮交付判断以第 16 节、当前交付状态与 `.codex/delivery-state.json` 为准。
+
+### 16.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility warning 仍存在，属于既有第三方依赖提示，不影响命令退出码。
+- 本轮 `design_change = false`、`ui = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据使用真实 CPU/GPU 离屏渲染器生成桌面 `320 x 200` 与移动 `720 x 1280` 目标尺寸 PNG，而非 Chrome CDP 浏览器截图。
+- 本轮仅完成盒模型、百分比长度与独立间距基础子集，不代表完整 GUI 布局系统；`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、`overflow`/滚动、嵌套裁剪、z 序/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本/图片固有尺寸、增量布局、稳定节点身份、输入路由、焦点与 IME 以及无障碍几何桥接等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮尚未归档、尚未提交、尚未推送；在用户显式批准 `delivery_approved` 后，仍需执行 OpenSpec 同步与归档并重新记录归档证据。上述事实以本报告执行时的 Git 工作区与交付状态为准。

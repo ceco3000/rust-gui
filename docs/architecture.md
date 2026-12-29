@@ -104,11 +104,11 @@ pub trait RenderBackend {
 ### 6.1 布局树与几何查询
 
 - `compute_layout` 将视图与样式计算为独立 `LayoutTree`，集中保存边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
-- 布局求解按阶段推进：长度/权重归一化与 `min/max` 区间钳制 → 递归固有尺寸与主轴/假设交叉轴基础值计算（`flex-basis`/显式尺寸/固有尺寸） → 按 `(order, source_index)` 稳定确定视觉定位顺序，并按初始外框主轴尺寸与统一 `gap` 贪心换行分组（`nowrap` 保持单行兼容） → 每个非空行独立执行 `flex-grow`/`flex-shrink` 加权冻结分配与 `justify-content` 主轴分布 → 计算行盒初始/最终交叉尺寸与 `align-content` 分布、`align-self` 行内覆盖（含 `wrap-reverse` 反向交叉轴映射） → 按原始 `source_index` 写回几何并递归建树。每个阶段只产出有限、非负的长度，越界或负自由空间保持确定回退。
+- 布局求解按阶段推进：长度/权重归一化与 `min/max` 区间钳制（根节点以目标视口为包含块，子项以直接父容器同物理轴的 `content_box` 为包含块；`Length::Percent` 按包含块解析，`BoxSizing::ContentBox` 显式尺寸先加 `2 * padding` 转为边框盒候选再应用边框盒 `min/max`，`flex-basis: Px` 仍为边框盒基值，`border_width` 仅参与绘制） → 递归固有尺寸与主轴/假设交叉轴基础值计算（`flex-basis`/显式尺寸/固有尺寸；无确定包含块时百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束，交叉轴取最大子项贡献且不计间距） → 按 `(order, source_index)` 稳定确定视觉定位顺序，并按初始外框主轴尺寸与解析后的主轴间距贪心换行分组（`Row` 主轴使用 `column-gap`、`Column` 主轴使用 `row-gap`，未声明时回退 `gap`；`nowrap` 保持单行兼容） → 每个非空行独立执行 `flex-grow`/`flex-shrink` 加权冻结分配与 `justify-content` 主轴分布 → 计算行盒初始/最终交叉尺寸与 `align-content` 分布、`align-self` 行内覆盖（含 `wrap-reverse` 反向交叉轴映射；`Row` 行间使用 `row-gap`、`Column` 行间使用 `column-gap`，未声明时回退 `gap`） → 按原始 `source_index` 写回几何并递归建树。每个阶段只产出有限、非负的长度，越界或负自由空间保持确定回退。
 - `order` 只重映射子项 `border_box` 的视觉位置，不重排 `LayoutTree::children`、`source_path`、节点插入顺序或 `stacking_order`；多行几何继续由同一 `LayoutTree` 输出给 `display_list` 与 `hit_test`，不新增父容器裁剪或第二套命中推算。
 - `LayoutTree::display_list` 与 `LayoutTree::hit_test` 共用同一份布局几何；`build_display_list` 只是 `compute_layout(...).display_list()` 的兼容包装，避免旧入口与显式两步流程产生分歧。
 - 共享几何契约位于 `rgui-graphics-core`：`Point` 与半开 `Rect::contains`、正面积 `Rect::intersection`/`intersects` 不依赖任何上层包或具体绘制后端。
-- 当前布局闭环支持固定像素、行/列排列、统一 `margin`/`padding`、`gap`、像素 `min/max`、`flex-basis`/`flex-grow`/`flex-shrink`、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、行内 `align-self`、稳定视觉排序 `order` 与视口裁剪；多行仍使用既有单行固有尺寸公式，百分比、独立 `row-gap`/`column-gap`、wrap-aware 固有尺寸、`grid`、定位、滚动、嵌套裁剪、z 序、增量布局与文本测量仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
+- 当前布局闭环支持像素与百分比长度（`Length::{Px, Percent}` 用于 `gap`/`row-gap`/`column-gap`、宽高与四向 `min/max`）、`BoxSizing::{BorderBox, ContentBox}`、行/列排列、统一 `margin`/`padding`、`gap` 回退与独立 `row-gap`/`column-gap`、`min/max` 约束、`flex-basis`/`flex-grow`/`flex-shrink`、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、行内 `align-self`、稳定视觉排序 `order` 与视口裁剪；固有尺寸仍使用单行公式且不感知换行，交叉轴取最大子项贡献且不计间距；`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`、`auto` 外边距与约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、滚动、嵌套裁剪、z 序、增量布局与文本测量仍属于后续迭代，契约与边界见 `docs/layout-geometry.md`。
 
 ```text
 ViewNode + StyleSheet + RenderTarget

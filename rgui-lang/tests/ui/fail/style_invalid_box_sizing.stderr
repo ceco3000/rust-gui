@@ -1,0 +1,5 @@
+error: 不支持的 box-sizing 值 'padding-box'
+ --> tests/ui/fail/style_invalid_box_sizing.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { box-sizing: padding-box; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, AlignContent, AlignItems, FlexWrap, LayoutNode, LayoutTree,
-    Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
+    Length, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
 };
 
 fn approx_eq(actual: f32, expected: f32) -> bool {
@@ -297,9 +297,9 @@ fn align_content_distributes_two_lines_in_seven_modes() {
                     segments: vec![vec![SelectorPart::Tag(Tag::Row)]],
                 },
                 style: Style {
-                    width: Some(180.0),
-                    height: Some(200.0),
-                    gap: Some(10.0),
+                    width: Some(Length::Px(180.0)),
+                    height: Some(Length::Px(200.0)),
+                    gap: Some(Length::Px(10.0)),
                     flex_wrap: Some(FlexWrap::Wrap),
                     align_content: Some(align_content),
                     align_items: Some(AlignItems::FlexStart),
@@ -311,8 +311,8 @@ fn align_content_distributes_two_lines_in_seven_modes() {
                     segments: vec![vec![SelectorPart::Tag(Tag::Panel)]],
                 },
                 style: Style {
-                    width: Some(60.0),
-                    height: Some(20.0),
+                    width: Some(Length::Px(60.0)),
+                    height: Some(Length::Px(20.0)),
                     ..Style::default()
                 },
             },
@@ -658,7 +658,7 @@ fn intrinsic_size_remains_single_line_wrap_unaware() {
     };
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(180, 100));
     let wrap = node_by_id(&tree, "wrap");
-    assert_rect_approx(wrap.border_box, Rect::new(0.0, 0.0, 200.0, 40.0));
+    assert_rect_approx(wrap.border_box, Rect::new(0.0, 0.0, 200.0, 20.0));
     assert_rect_approx(
         node_by_id(&tree, "a").border_box,
         Rect::new(0.0, 0.0, 60.0, 20.0),
@@ -681,9 +681,9 @@ fn extreme_order_gap_zero_size_and_invalid_lengths_are_finite() {
                 segments: vec![vec![SelectorPart::Class("root".into())]],
             },
             style: Style {
-                width: Some(0.0),
-                height: Some(0.0),
-                gap: Some(f32::MAX),
+                width: Some(Length::Px(0.0)),
+                height: Some(Length::Px(0.0)),
+                gap: Some(Length::Px(f32::MAX)),
                 flex_wrap: Some(FlexWrap::Wrap),
                 ..Style::default()
             },
@@ -693,10 +693,10 @@ fn extreme_order_gap_zero_size_and_invalid_lengths_are_finite() {
                 segments: vec![vec![SelectorPart::Tag(Tag::Panel)]],
             },
             style: Style {
-                width: Some(f32::NAN),
-                height: Some(-10.0),
-                min_width: Some(f32::INFINITY),
-                max_width: Some(-5.0),
+                width: Some(Length::Px(f32::NAN)),
+                height: Some(Length::Px(-10.0)),
+                min_width: Some(Length::Px(f32::INFINITY)),
+                max_width: Some(Length::Px(-5.0)),
                 flex_grow: Some(f32::NAN),
                 flex_shrink: Some(f32::INFINITY),
                 ..Style::default()

@@ -19,5 +19,18 @@ fn main() {
             align-self: flex-end;
             order: -2147483648;
         }
+        .box-model {
+            box-sizing: border-box;
+            width: 50%;
+            height: 120px;
+            min-width: 40;
+            max-width: 90%;
+            min-height: 10%;
+            max-height: 80px;
+            gap: 10px;
+            row-gap: 5%;
+            column-gap: 2.5px;
+        }
+        .content-box { box-sizing: content-box; }
     " };
 }

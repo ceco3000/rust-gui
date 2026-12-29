@@ -59,51 +59,61 @@
 |---|---|---|
 | `display` | `flex` | 仅此一个值，展开为 `display_flex = Some(true)` |
 | `flex-direction` | `row`、`column` | 行列方向 |
-| `gap` | 非负数字或带 `px` 的非负数字 | 子项间距 |
-| `padding` | 非负数字或带 `px` 的非负数字 | 四边内边距 |
-| `margin` | 非负数字或带 `px` 的非负数字 | 四边外边距 |
-| `width` | 非负数字或带 `px` 的非负数字 | 宽度 |
-| `height` | 非负数字或带 `px` 的非负数字 | 高度 |
-| `min-width` | 非负数字或带 `px` 的非负数字 | 最小宽度约束 |
-| `max-width` | 非负数字或带 `px` 的非负数字 | 最大宽度约束 |
-| `min-height` | 非负数字或带 `px` 的非负数字 | 最小高度约束 |
-| `max-height` | 非负数字或带 `px` 的非负数字 | 最大高度约束 |
+| `gap` | 非负长度（裸数字、`px` 或百分比） | 统一子项与行间间距；具体轴字段优先 |
+| `row-gap` | 非负长度（裸数字、`px` 或百分比） | 物理行间距；未声明时回退 `gap` |
+| `column-gap` | 非负长度（裸数字、`px` 或百分比） | 物理列间距；未声明时回退 `gap` |
+| `padding` | 非负数字或带 `px` 的非负数字 | 四边内边距；编译期拒绝百分比 |
+| `margin` | 非负数字或带 `px` 的非负数字 | 四边外边距；编译期拒绝百分比 |
+| `width` | 非负长度（裸数字、`px` 或百分比） | 宽度 |
+| `height` | 非负长度（裸数字、`px` 或百分比） | 高度 |
+| `min-width` | 非负长度（裸数字、`px` 或百分比） | 最小宽度约束 |
+| `max-width` | 非负长度（裸数字、`px` 或百分比） | 最大宽度约束 |
+| `min-height` | 非负长度（裸数字、`px` 或百分比） | 最小高度约束 |
+| `max-height` | 非负长度（裸数字、`px` 或百分比） | 最大高度约束 |
+| `box-sizing` | `border-box`、`content-box` | 显式尺寸解释方式；缺省 `border-box` |
 | `flex-grow` | 非负有限无单位数字 | 主轴正自由空间增长权重 |
 | `flex-shrink` | 非负有限无单位数字 | 主轴负自由空间收缩权重；缺省 `0` |
-| `flex-basis` | `auto` 或非负像素长度 | 主轴基准尺寸 |
+| `flex-basis` | `auto` 或非负像素长度 | 主轴基准尺寸；编译期拒绝百分比 |
 | `justify-content` | `flex-start`、`flex-end`、`center`、`space-between`、`space-around`、`space-evenly` | 主轴分布 |
 | `align-items` | `stretch`、`flex-start`、`flex-end`、`center` | 交叉轴对齐 |
 | `flex-wrap` | `nowrap`、`wrap`、`wrap-reverse` | 单行、换行或反向换行 |
 | `align-content` | `stretch`、`flex-start`、`flex-end`、`center`、`space-between`、`space-around`、`space-evenly` | 仅 `wrap`/`wrap-reverse` 生效的行盒交叉轴分布与拉伸 |
 | `align-self` | `auto`、`stretch`、`flex-start`、`flex-end`、`center` | 子项交叉轴对齐；`auto` 回退父级 `align-items` |
 | `order` | 可选 `+`/`-` 加 ASCII 十进制整数，解析为 `i32` | 视觉定位顺序；不重排布局树 |
-| `border-width` | 非负数字或带 `px` 的非负数字 | 边框宽度 |
-| `border-radius` | 非负数字或带 `px` 的非负数字 | 圆角半径 |
+| `border-width` | 非负数字或带 `px` 的非负数字 | 边框宽度；仅绘制，编译期拒绝百分比 |
+| `border-radius` | 非负数字或带 `px` 的非负数字 | 圆角半径；编译期拒绝百分比 |
 | `background-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 背景色 |
 | `border-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 边框色 |
 
-- 长度的数字部分必须只含 ASCII 数字和至多一个小数点、至少含一个数字，且解析后为有限非负数；`px` 可省略。不接受负值、`em`/`rem`/`%` 等其他单位或 `calc()`。
-- `flex-grow`/`flex-shrink` 的值必须是非负有限无单位数字，禁止附带 `px`、`%` 等单位；`flex-basis` 额外只接受关键字 `auto` 与像素长度，拒绝百分比、函数与其他关键字。
+- `gap`、`row-gap`、`column-gap`、`width`、`height` 与四向 `min/max` 接受裸数字、`px` 与 `%` 三种长度写法；数字部分必须只含 ASCII 数字和至多一个小数点、至少含一个数字，且解析后为有限非负数；裸数字按逻辑像素处理。`width`/`height`/`min-*`/`max-*` 在 `Style` 中为 `Option<Length>`，间距同样为 `Option<Length>`。
+- `padding`、`margin`、`border-width`、`border-radius` 仍只接受裸数字或 `px` 的非负有限长度，不接受百分比；`flex-basis` 仍只接受关键字 `auto` 或非负像素长度，编译期拒绝百分比、函数与其他关键字。
+- `box-sizing` 仅接受 `border-box` 与 `content-box` 两个静态关键字，未知值在编译期报错。
+- `flex-grow`/`flex-shrink` 的值必须是非负有限无单位数字，禁止附带 `px`、`%` 等单位。
 - `justify-content` 与 `align-items` 只接受表中列出的静态关键字；未知关键字、非法枚举值在编译期报错。
 - `flex-wrap`、`align-content` 与 `align-self` 只接受表中列出的静态关键字，未知关键字在编译期报错。
 - `order` 只接受可选 `+` 或 `-` 前缀加至少一位 ASCII 十进制数字，整数值必须落在 `i32` 范围；小数、单位、空值、额外 token、非法符号组合与超出 `i32` 的正负整数均在编译期报错，展开为 `Option<i32>` 字面量，不生成运行期解析路径。
 - 同一规则内重复声明同一属性时，以最后一条声明为准，展开为单个字段值。
 - `transparent` 展开为 `Color::rgba(0, 0, 0, 0)`；十六进制颜色必须为 6 位或 8 位十六进制数字。
-- 未知属性、未知值、非法颜色、非法长度、负数、百分比、未知单位、`calc()` 等函数、缺少值、额外 token 都会在编译期报错，不生成任何运行期解析路径。
+- 未知属性、未知值、非法颜色、非法长度、负数、溢出、畸形数字、未知单位（如 `em`/`rem`）、`calc()` 等函数、受限属性上的百分比、缺少值、额外 token 都会在编译期报错，不生成任何运行期解析路径。
 
 ### 3.3 生成语义与级联
 
 - 生成 `rgui_lang::StyleSheet::new(vec![StyleRule { selector, style }])`，规则保持书写顺序。
-- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；`FlexBasis::Auto`、显式 `order: Some(0)` 与 `align_self: Some(AlignSelf::Auto)` 都可以覆盖先前的具体值，未声明字段保留前值。
+- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段执行 `other.or(self)` 合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；显式 `Length::Px(0)`、`Length::Percent(0)`、`BoxSizing::ContentBox`、`BoxSizing::BorderBox`、`FlexBasis::Auto`、显式 `order: Some(0)` 与 `align_self: Some(AlignSelf::Auto)` 都可以覆盖先前的具体值，未声明字段保留前值。`gap` 与 `row_gap` / `column_gap` 分属不同字段，声明其中一个不会清除另一个。
 - `StyleSheet::merge` 按传入顺序拼接规则，用于复合组件组合多个组件的样式表。
+
+直接构造 `Style` 的旧调用方需要把长度字段从 `Option<f32>` 迁移为 `Option<Length>`，例如把 `width: Some(120.0)` 改为 `width: Some(Length::Px(120.0))`，或使用 `Length::Percent(...)`；`Length` 与 `BoxSizing` 由 `rgui_lang` 重导出。`style!` 中既有的裸数字与 `px` 写法保持兼容，不需要改写。
 
 新增属性的缺省语义如下：
 
 | 属性 | 缺省值 |
 |---|---|
+| `gap` | `0` |
+| `row-gap` / `column-gap` | 未声明，解析时回退 `gap` |
 | `margin` | `0px` |
 | `min-width` / `min-height` | `0px` |
 | `max-width` / `max-height` | 无上限（内部按 `MAX_LAYOUT_EXTENT` 钳制） |
+| `box-sizing` | `border-box` |
 | `flex-grow` | `0` |
 | `flex-shrink` | `0`（**故意不同于 CSS 缺省 `1`**，用于保持既有允许溢出、不自动收缩的兼容行为） |
 | `flex-basis` | `auto` |
@@ -115,8 +125,10 @@
 | `order` | `0` |
 
 - `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列 flex 布局与矩形绘制命令。
-- 当前实现多行像素 flex 子集：统一 `margin`、`padding`、`gap`、像素宽高与 `min/max` 约束、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self` 与稳定视觉排序 `order`。统一 `gap` 同时作为主轴项间距与行间距，不提供独立 `row-gap`/`column-gap`；固有尺寸仍采用既有单行公式，不感知换行。
-- 本轮仍不代表完整 CSS flex，不支持百分比、`em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、`box-sizing`、绝对/固定/粘性定位或网格布局。
+- 当前实现多行盒模型与约束基础子集：`margin`、`padding`、`gap`/`row-gap`/`column-gap`、`Length::Px` 与 `Length::Percent` 宽高及 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self` 与稳定视觉排序 `order`。
+- 百分比宽高、`min/max` 与间距相对于包含块解析：根节点使用目标视口，子项使用直接父容器同物理轴的 `content_box`；`row-gap`/`column-gap` 优先于 `gap`，未声明时回退 `gap`。`box-sizing: content-box` 的显式尺寸先加 `2 * padding` 得到边框盒候选，再应用边框盒 `min/max`；`border-width` 仍仅用于绘制，`flex-basis: Px` 仍按边框盒基值处理。
+- 无确定包含块时，`intrinsic_size` 中的百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束；主轴累加子项外框贡献并计入 `(n - 1) * 主轴间距`，交叉轴取最大子项贡献且不计间距。`flex-wrap`、`align-content`、`align-self` 与 `order` 不改变固有尺寸推断。
+- 本轮仍不代表完整 CSS flex：百分比仅支持宽高、四向 `min/max` 与 `gap`/`row-gap`/`column-gap`，`padding`、`margin`、`border-width`、`border-radius` 与 `flex-basis` 仍只接受像素；不支持 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`direction`/书写模式、绝对/固定/粘性定位或网格布局。
 
 ## 4. `script!` 静态行为宏
 

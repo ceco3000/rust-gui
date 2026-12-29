@@ -1,6 +1,6 @@
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag,
+    compute_layout, style, view, Length, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag,
     ViewNode,
 };
 
@@ -19,8 +19,8 @@ fn hit_test_returns_visible_child_and_respects_half_open_bounds() {
         rule(
             vec![SelectorPart::Tag(Tag::Panel)],
             Style {
-                width: Some(100.0),
-                height: Some(100.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(100.0)),
                 padding: Some(10.0),
                 ..Style::default()
             },
@@ -28,8 +28,8 @@ fn hit_test_returns_visible_child_and_respects_half_open_bounds() {
         rule(
             vec![SelectorPart::Id("child".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(20.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(20.0)),
                 ..Style::default()
             },
         ),
@@ -61,16 +61,16 @@ fn hit_test_ignores_invisible_nodes_and_clips_to_viewport() {
         rule(
             vec![SelectorPart::Class("spacer".to_owned())],
             Style {
-                width: Some(90.0),
-                height: Some(20.0),
+                width: Some(Length::Px(90.0)),
+                height: Some(Length::Px(20.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("partial".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(20.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(20.0)),
                 background_color: Some(Color::rgb(255, 0, 0)),
                 ..Style::default()
             },
@@ -78,8 +78,8 @@ fn hit_test_ignores_invisible_nodes_and_clips_to_viewport() {
         rule(
             vec![SelectorPart::Id("offscreen".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(20.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(20.0)),
                 background_color: Some(Color::rgb(0, 255, 0)),
                 ..Style::default()
             },
@@ -117,8 +117,8 @@ fn hit_test_geometry_matches_generated_draw_command() {
     let sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Panel)],
         Style {
-            width: Some(100.0),
-            height: Some(100.0),
+            width: Some(Length::Px(100.0)),
+            height: Some(Length::Px(100.0)),
             background_color: Some(Color::rgb(10, 20, 30)),
             ..Style::default()
         },

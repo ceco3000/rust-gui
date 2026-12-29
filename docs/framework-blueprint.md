@@ -143,7 +143,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 |---|---|---|---|
 | 绘制、场景与合成 | L1 | L4 | 基础图元之外的全套绘制、资源、变换、合成、表面呈现与批处理 |
 | 文本、字体与资源 | L0 | L3–L4 | 字体发现/回退、整形/断行、字形缓存、图片与矢量资源 |
-| 布局与几何查询 | L2（像素约束与多行 flex 子集） | L4 | 已覆盖 `margin`、像素 `min/max`、多行像素 flex 的 `flex-wrap`/`align-content`/`align-self`/`order`/`wrap-reverse`、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、`align-items` 与既有布局树/命中闭环；仍缺百分比、`auto` 约束、宽高比、基线对齐、`box-sizing`、独立行/列间距、wrap-aware 固有尺寸、`grid`、定位、滚动与嵌套裁剪、z 序、增量布局、文本测量与 DPI 等 |
+| 布局与几何查询 | L2（像素约束、多行 flex 与盒模型基础子集） | L4 | 已覆盖 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}`、`gap`/`row-gap`/`column-gap`、多行像素 flex 的 `flex-wrap`/`align-content`/`align-self`/`order`/`wrap-reverse`、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、`align-items` 与既有布局树/命中闭环；仍缺 `em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`、`auto` 约束、宽高比、基线对齐、wrap-aware 固有尺寸、`grid`、定位、滚动与嵌套裁剪、z 序、增量布局、文本测量与 DPI 等 |
 | 样式、主题与动画 | L1 | L3–L4 | 级联语义、状态选择、主题令牌、系统外观与声明式动画 |
 | 编译期语言与宏 | L2 | L3–L4 | 自定义组件标签、丰富静态语法、事件/状态表达与诊断卫生性 |
 | 组件模型与基础组件库 | L1 | L3–L4 | 通用组件契约、生命周期、焦点/禁用/校验、主题化与通用控件库 |
@@ -190,9 +190,9 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：形成完整、可查询且可增量更新的布局系统，覆盖盒模型（margin/padding/border/box-sizing）、尺寸（`auto`/`px`/百分比/`min`/`max`/宽高比/固有尺寸）、完整 flex（换行、grow/shrink/basis、主轴与交叉轴对齐、justify）、grid、绝对/固定/粘性定位、z 序、溢出裁剪与滚动视口、逻辑属性与 RTL 镜像。
 
-**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、统一 `margin`/`padding`、`gap`、像素 `min/max` 约束、根节点边距与可用空间扣减、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化，以及在单行像素 flex 之上新增的多行像素 flex：`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、按初始外框主轴尺寸与 `gap` 贪心换行、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、统一 `gap` 兼作行间基础间距、行盒 `align-content` 七种模式、行内 `align-self` 与行级 `stretch`、`order` 稳定视觉排序（不重排布局树、路径与层叠）以及多行几何继续由同一 `LayoutTree` 供给显示列表与命中测试。其余完整布局能力仍未实现：百分比与 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、完整 flex 剩余能力（基线对齐、`box-sizing`、独立 `row-gap`/`column-gap`、wrap-aware 固有尺寸、方向与书写模式）、grid、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
+**当前差距**：当前已验证的是独立 `LayoutTree`、`Point`/半开 `Rect` 查询、统一 `margin`/`padding`、`Length::{Px, Percent}` 宽高与四向 `min/max`、`BoxSizing::{BorderBox, ContentBox}` 与 `ContentBox` 显式尺寸转换、`gap`/`row-gap`/`column-gap` 及具体轴优先回退、根节点视口包含块与子项父内容盒同物理轴百分比解析、根节点边距与可用空间扣减、视口裁剪、确定性层叠顺序、透明节点命中与非法数值归一化，以及单行/多行像素 flex：`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、按初始外框主轴尺寸与解析后的主轴间距贪心换行、每行独立 `flex-basis`/`flex-grow`/`flex-shrink`/`justify-content`、行盒 `align-content` 七种模式、行内 `align-self` 与行级 `stretch`、`order` 稳定视觉排序（不重排布局树、路径与层叠）以及所有几何由同一 `LayoutTree` 供给显示列表与命中测试。其余完整布局能力仍未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/约束、宽高比、完整 flex 剩余能力（基线对齐、wrap-aware 固有尺寸、方向与书写模式）、grid、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index`/层叠上下文、RTL/逻辑属性、DPI 与像素网格、文本与图片固有尺寸、增量布局、稳定节点身份、输入路由与焦点。
 
-**已验证子集与证据**：约束求解、`margin`、主轴分配、换行、行盒分布、行内对齐、溢出与未实现项的公开契约见 [`docs/layout-geometry.md`](layout-geometry.md)；新增静态语法与缺省差异见 [`docs/language-subset.md`](language-subset.md)；本轮命令、测试数量、CPU/GPU 垂直切片与桌面/移动 `320 x 200`、`720 x 1280` 及新增多行换行场景渲染证据见 [`docs/verification.md`](verification.md) 第 15 节。当前仅覆盖多行像素 flex 子集，不代表完整 flex/grid、滚动或增量布局已经完成。
+**已验证子集与证据**：约束求解、盒模型与百分比包含块、`margin`、主轴分配、换行、行盒分布、行内对齐、溢出与未实现项的公开契约见 [`docs/layout-geometry.md`](layout-geometry.md)；新增静态语法、API 迁移与缺省差异见 [`docs/language-subset.md`](language-subset.md)；本轮命令、测试数量、CPU/GPU 垂直切片与桌面/移动 `320 x 200`、`720 x 1280` 及新增盒模型/独立间距场景渲染证据见 [`docs/verification.md`](verification.md) 第 16 节。当前仅覆盖盒模型与多行像素 flex 子集，不代表完整 flex/grid、滚动或增量布局已经完成。
 
 **目标契约**：
 
@@ -409,6 +409,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 | 1.2 | 2026-12-29 | 无窗口交互运行时基础闭环 | 补充无窗口命中/点击冒泡、可见按钮焦点/键盘激活与确定性重放基线；不改变完整运行时与平台目标 |
 | 1.3 | 2026-12-29 | 无窗口确定性调度与失效基础闭环 | 补充逻辑时间、可取消定时器、任务句柄、显式失效分类/帧合并与垂直切片接入基线；不改变平台事件循环、真实异步执行、动画与增量传播目标 |
 | 1.4 | 2026-12-29 | 多行 Flex 布局基础闭环 | 补充 `flex-wrap`/`wrap-reverse`、行盒 `align-content`、行内 `align-self`、`order` 稳定视觉排序与统一 `gap` 行间距基线；仍不改变完整布局与其余差距目标 |
+| 1.5 | 2026-12-29 | 盒模型、百分比与独立间距基础闭环 | 补充 `Length::{Px, Percent}`、`BoxSizing`、百分比尺寸/`min/max`/间距、独立 `row-gap`/`column-gap` 与 `gap` 回退基线；不改变完整布局目标与其余差距 |
 
 维护约定：
 

@@ -1,9 +1,9 @@
 # 布局与几何查询基础契约
 
-> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
+> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度与独立间距基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
 > 前置阅读：[架构说明](architecture.md)、[框架开发蓝图](framework-blueprint.md) 第 6.4 节。
-> 对应规格：`openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`。
-> 版本状态：2026-12-29，在布局树、像素约束与单行 flex 基础上新增多行 flex 子集（`flex-wrap`、`align-content`、`align-self`、`order` 与 `wrap-reverse`）；完整布局能力仍按蓝图继续迭代。
+> 对应规格：`openspec/changes/layout-box-model-constraints-foundation/specs/layout-box-model/spec.md`、`.../layout-flex-wrap/spec.md`、`.../layout-constraints-flex/spec.md` 与 `.../layout-tree-foundation/spec.md`（变更待归档）；既有主规格见 `openspec/specs/layout-flex-wrap/spec.md`、`openspec/specs/layout-constraints-flex/spec.md` 与 `openspec/specs/layout-tree-foundation/spec.md`。
+> 版本状态：2026-12-29，在布局树、像素约束与多行 flex 基础上新增盒模型、百分比与独立间距基础迭代：公开 `Length::{Px, Percent}` 与 `BoxSizing::{BorderBox, ContentBox}`，支持百分比尺寸/`min/max`/间距、`box-sizing` 转换、独立 `row-gap`/`column-gap` 与 `gap` 回退；完整布局能力仍按蓝图继续迭代。
 
 ## 1. 当前基础闭环
 
@@ -26,7 +26,7 @@ ViewNode + StyleSheet + RenderTarget
 - `LayoutTree` 保存节点边框盒、内容盒、裁剪区域、可见性、层叠顺序与绘制属性快照。
 - `LayoutTree::display_list` 和 `LayoutTree::hit_test` 都只消费同一份布局树，不再各自推算几何。
 - `build_display_list` 保留原有函数签名，作为 `compute_layout(...).display_list()` 的兼容包装。
-- 当前闭环覆盖固定像素、行/列排列、统一 `margin`/`padding`、`gap`、像素 `min/max` 约束、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪和基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
+- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪和基础命中测试；不代表完整 CSS 布局、滚动系统或交互运行时已经完成。
 
 ## 2. 公开 API
 
@@ -38,6 +38,9 @@ ViewNode + StyleSheet + RenderTarget
 | `Rect::contains(Point)` | `rgui-graphics-core` | 按左/上包含、右/下不包含的半开区间 `[x, x + width) × [y, y + height)` 判断点是否在矩形内；非有限点或非正面积矩形返回 `false`。 |
 | `Rect::intersection(Rect)` | `rgui-graphics-core` | 返回两个有限正面积矩形的交集；仅边界接触或零面积结果返回 `None`。 |
 | `Rect::intersects(Rect)` | `rgui-graphics-core` | 复用 `intersection`，仅当交集具有正面积时返回 `true`。 |
+| `Length::{Px(f32), Percent(f32)}` | `rgui-lang` | 公开长度类型（`Debug + Clone + Copy + PartialEq`）；用于 `gap`/`row-gap`/`column-gap`、`width`/`height` 与四向 `min/max`；`style!` 裸数字与 `px` 展开为 `Length::Px`，`%` 展开为 `Length::Percent`。 |
+| `BoxSizing::{BorderBox, ContentBox}` | `rgui-lang` | 公开盒模型枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `BorderBox`；`ContentBox` 的显式宽高按内容盒解释。 |
+| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`；`apply_over` 逐字段执行 `other.or(self)`，显式 `Px(0)`/`Percent(0)`/`ContentBox`/`BorderBox` 可覆盖前值。 |
 | `compute_layout(root, sheet, target)` | `rgui-lang` | 解析样式并计算完整 `LayoutTree`；相同输入产生确定结果。 |
 | `LayoutTree::target()` / `root()` / `nodes()` | `rgui-lang` | 查询目标视口、根节点 ID 和按先序插入顺序保存的扁平节点表。 |
 | `LayoutTree::node(id)` / `parent(id)` / `children(id)` | `rgui-lang` | 按 ID 查询节点、父节点和直接子节点；未知 ID 返回 `None`。 |
@@ -83,29 +86,32 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 4. 盒模型与布局语义
 
-- 坐标原点在左上角，`x` 向右递增，`y` 向下递增，单位当前为逻辑像素。
+- 坐标原点在左上角，`x` 向右递增，`y` 向下递增；`Px` 单位当前为逻辑像素，`Percent` 按包含块解析。
 - `border_box` 是布局、绘制与命中共同使用的统一边界；绘制命令矩形与命中测试都直接读取该字段。
-- `content_box` 将 `border_box` 按四边相同的 `padding` 向内收缩；`border_width` 是绘制属性，当前不缩小内容盒。
+- `content_box` 最终由 `clamped_content_box` 将 `border_box` 按四边相同的 `padding` 向内收缩并钳制在边框盒内部；`border_width` 仍只参与绘制，不缩小内容盒。
 
 ### 4.1 外边距、外框与根节点
 
 - `margin` 是统一四边外边距，位于边框盒之外：`outer_size = border_size + 2 * margin`；`margin` 不进入 `content_box`，也不参与 grow/shrink 权重。
-- `gap` 位于相邻子项外框之间，末尾不追加；相邻项间的距离是基础 `gap` 与主轴分布额外间距之和。
+- 包含块规则：根节点的包含块是目标视口；子项的包含块是直接父容器同物理轴的 `content_box`，不因 `Row`/`Column` 主轴方向交换物理轴。
+- `gap` 是统一间距回退值；`row-gap`/`column-gap` 是独立物理轴间距，优先于 `gap`。间距位于相邻子项外框之间，行首、行尾、容器端点与末尾不追加；相邻项间的距离是基础间距与主轴分布额外间距之和。
 - 根节点 `margin = m` 时，根边框原点为 `(m, m)`；未显式设置宽高时，自动尺寸为 `max(0, target_axis - 2 * m)` 后再应用该轴 `min/max`；显式尺寸直接应用 `min/max`，不再扣减 `margin`。
 - 根的 `clip_rect` 始终保持完整视口 `Rect::new(0.0, 0.0, target.width, target.height)`，不随根 `margin` 收缩。
 
 ### 4.2 尺寸约束与固有尺寸
 
 - 每个轴的有效约束是闭区间 `[min, max]`；`max` 缺省时有效上界为 `MAX_LAYOUT_EXTENT`；当 `max < min` 时以 `min` 优先，令有效上界不小于下界，结果等于 `min`。
-- 约束统一作用于根尺寸、显式尺寸、固有尺寸与 flex 候选尺寸（含 `flex-basis` 与主轴/交叉轴分配结果）。
-- 当前叶节点固有尺寸只包含自身 `padding`，不测量文本或图片；容器的固有尺寸由子项外框贡献、统一 `padding` 与 `gap` 合成，主轴累加子项外框，交叉轴取最大子项外框。
+- `Length::Px` 直接作为逻辑像素长度；`Length::Percent` 按物理轴相对包含块解析，百分比 `width`/`height`/`min-*`/`max-*` 与百分比间距均遵循该规则，超过 `100%` 允许但结果保持有限钳制。
+- `BoxSizing::BorderBox`（缺省）下显式 `width`/`height` 直接作为边框盒候选；`BoxSizing::ContentBox` 下显式尺寸先加上 `2 * padding` 得到边框盒候选，再应用边框盒的该轴 `min/max`；`max < min` 时 `min` 优先；自动尺寸在两种盒模型下走一致路径。
+- 约束统一作用于根尺寸、显式尺寸、固有尺寸与 flex 候选尺寸（含 `flex-basis` 与主轴/交叉轴分配结果）；`flex-basis: Px` 仍按既有边框盒基值语义处理，不因 `ContentBox` 改变。
+- 当前叶节点固有尺寸只包含自身 `padding`，不测量文本或图片；无确定包含块时，`intrinsic_size` 中的百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束。容器主轴累加子项外框贡献与 `(n - 1) * 主轴间距`，交叉轴取最大子项外框贡献且不计间距，两轴再统一加 `2 * padding` 并应用 `min/max`；显式宽高直接钳制返回。
 - 子项外框贡献包含 `margin`：`border_size + 2 * margin`；主轴方向优先使用 `flex-basis: Px`，其次显式主轴尺寸，再次递归固有尺寸，最后应用主轴 `min/max`。
 - `320 x 200` 示例在未声明任何新属性时坐标保持不变，仍与第 3 节表格一致。
 
 ### 4.3 主轴基准、自由空间与 grow/shrink
 
 - 主轴基础边框尺寸优先级：`flex-basis: Px` 最高，其次是显式主轴尺寸，其次递归固有主轴尺寸；候选值随后应用主轴 `min/max`。
-- 单行容器或换行后的每个非空行独立求解：初始自由空间为 `container_content_main - gap * (line_item_count - 1) - sum(child_outer_main)`，其中 `child_outer_main = initial_main + 2 * margin`，容量取容器内容主轴尺寸。
+- 单行容器或换行后的每个非空行独立求解：初始自由空间为 `container_content_main - main_gap * (line_item_count - 1) - sum(child_outer_main)`，其中 `child_outer_main = initial_main + 2 * margin`，`main_gap` 按方向取 `Row` 的 `column-gap` 或 `Column` 的 `row-gap`（未声明时回退 `gap`，均未设置时为 `0`），容量取容器内容主轴尺寸。
 - 正自由空间按 `flex-grow` 权重分配给未冻结子项；子项命中 `min`/`max` 后冻结在边界值，剩余空间继续按权重分配给未冻结项，迭代上限为子项数量；全部增长权重为 `0` 时保留初始尺寸与溢出。
 - 负自由空间仅对 `flex-shrink > 0` 且初始主轴边框尺寸为正的项收缩，权重为 `flex-shrink * initial_main`；命中 `min`/`max` 后冻结，迭代上限为子项数量；全部收缩权重为 `0` 或全部被 `min` 冻结时保留有限溢出。
 - `flex-shrink` 缺省值为 `0`（不同于 CSS 缺省 `1`），因此未声明收缩的旧场景不会自动缩小；显式收缩才会消耗负自由空间。
@@ -117,7 +123,7 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - `space-between`：首尾贴边，剩余空间均分到相邻项之间；`space-around`：每项两侧各得半分槽位余量；`space-evenly`：首端、项间与末端均分全部余量。
 - 自由空间为正时，`space-between` 单子项等价 `flex-start`，`space-around`/`space-evenly` 单子项等价居中；零子项无偏移。
 - 自由空间小于等于零时：`flex-start`/`space-between` 使用零偏移，`flex-end` 使用原始自由空间，`center`/`space-around`/`space-evenly` 使用一半自由空间（可能产生有限负坐标与首端溢出）。
-- 单行容器与多行中的每一行独立复用同一套 `justify_offsets` 规则，额外间距叠加在该行基础 `gap` 上，行首与行尾不注入 `gap`。
+- 单行容器与多行中的每一行独立复用同一套 `justify_offsets` 规则，额外间距叠加在该行基础主轴间距上，行首与行尾不注入间距。
 - **算例与规格笔误说明：** 容器内容主轴宽 `300px`、三个外框宽各 `50px`、`gap: 10px` 时，初始自由空间为 `300 - 150 - 20 = 130px`。`space-between` 每对相邻外框的额外间距为 `130 / (3 - 1) = 65px`；`space-evenly` 的首端/项间/末端额外间距均为 `130 / (3 + 1) = 32.5px`，基础 `gap: 10px` 始终保留。已批准规格中该场景的 `35px`/`12.5px` 为算术笔误，实现与测试按 `65px`/`32.5px` 执行；为保持已批准规格摘要不变，未修改 `spec.md`。
 
 ### 4.5 `align-items` 交叉轴对齐与拉伸
@@ -138,19 +144,19 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 ### 4.7 换行分组与每行主轴求解
 
 - `nowrap` 始终生成单行并忽略 `align-content`；`wrap` 与 `wrap-reverse` 按稳定视觉顺序对子项做单次前向贪心扫描分组。
-- 分组前先计算每个子项的初始主轴边框尺寸（`flex-basis: Px` → 显式主轴尺寸 → 递归固有尺寸，再应用主轴 `min/max`）与外框主轴尺寸 `border_main + 2 * margin`；分组依据初始外框尺寸与统一 `gap`，不受后续 grow/shrink 影响。
-- 当前行非空且 `current_outer + gap + item_outer > content_main_size` 时换行；相等（精确贴合）不换行。结果为空容器不建行；首个超宽子项无条件进入空行，后续同尺寸项各自新行；零尺寸容器中每个非空项独占一行，不产生空行或死循环。
-- 每个非空行独立调用 `resolve_flex_main` 与 `justify_offsets`：以容器内容主轴尺寸与统一 `gap` 计算该行自由空间、grow/shrink 冻结迭代与六种 `justify-content` 分布。行内相邻项之间保留基础 `gap` 并叠加分布余量，行首/行尾不注入 `gap`。
+- 分组前先计算每个子项的初始主轴边框尺寸（`flex-basis: Px` → 显式主轴尺寸 → 递归固有尺寸，再应用主轴 `min/max`）与外框主轴尺寸 `border_main + 2 * margin`；分组依据初始外框尺寸与解析后的主轴间距（`Row` 使用 `column-gap`，`Column` 使用 `row-gap`，具体轴优先，否则回退 `gap`），不受后续 grow/shrink 影响。
+- 当前行非空且 `current_outer + main_gap + item_outer > content_main_size` 时换行；相等（精确贴合）不换行。结果为空容器不建行；首个超宽子项无条件进入空行，后续同尺寸项各自新行；零尺寸容器中每个非空项独占一行，不产生空行或死循环。
+- 每个非空行独立调用 `resolve_flex_main` 与 `justify_offsets`：以容器内容主轴尺寸与解析后的主轴间距计算该行自由空间、grow/shrink 冻结迭代与六种 `justify-content` 分布。行内相邻项之间保留基础主轴间距并叠加分布余量，行首/行尾不注入间距。
 
 ### 4.8 `align-content` 行盒交叉尺寸与分布
 
 - `align-content` 仅在 `wrap`/`wrap-reverse` 下生效；`nowrap` 忽略它并保持既有单行几何。空容器没有行盒，不产生偏移。
-- 每行初始交叉尺寸取该行子项假设外框交叉尺寸的最大值；假设交叉尺寸来自显式交叉尺寸或递归固有交叉尺寸，外框尺寸为 `border_cross + 2 * margin`。交叉轴自由空间为 `free = content_cross - sum(initial_line_cross) - gap * (line_count - 1)`，行首、行尾与容器端点不注入 `gap`。
+- 每行初始交叉尺寸取该行子项假设外框交叉尺寸的最大值；假设交叉尺寸来自显式交叉尺寸或递归固有交叉尺寸，外框尺寸为 `border_cross + 2 * margin`。交叉轴自由空间为 `free = content_cross - sum(initial_line_cross) - cross_gap * (line_count - 1)`，其中 `cross_gap` 在 `Row` 下取 `row-gap`、在 `Column` 下取 `column-gap`，未声明时回退 `gap`；行首、行尾与容器端点不注入间距。
 - `stretch`：`free > 0` 时把 `free / line_count` 平均加到每行最终交叉尺寸，不增加额外行间距；`free <= 0` 时保持初始行高并回退起点对齐。
 - 其余六种模式保持初始行高并定位行盒：`flex-start` 起点偏移 `0`；`flex-end` 起点偏移 `free`；`center` 起点偏移 `free / 2`；`space-between` 行间额外间距 `free / (line_count - 1)`（单行退化为 `0`）；`space-around` 首端偏移 `free / (2 * line_count)`、行间额外间距 `free / line_count`；`space-evenly` 首端与行间额外间距均为 `free / (line_count + 1)`。
 - 非正自由空间回退：`stretch`/`flex-start`/`space-between` 起点偏移 `0`；`flex-end` 起点偏移 `free`；`center`/`space-around`/`space-evenly` 起点偏移 `free / 2`，可能产生有限的负坐标或首端溢出。
 - 单行容器启用 `wrap` 时仍按行盒语义处理：`space-between` 等价 `flex-start`，`space-around`/`space-evenly` 等价 `center`，`stretch` 将正自由空间分配给唯一行盒。
-- 统一 `gap` 同时充当相邻行盒的基础交叉间距；行盒分布的额外余量叠加在基础 `gap` 上，不提供独立 `row-gap`/`column-gap`。
+- 相邻行盒的基础交叉间距使用解析后的交叉间距；行盒分布的额外余量叠加在基础交叉间距上，不改变 `row-gap`/`column-gap` 对 `gap` 的优先关系。
 
 ### 4.9 `align-self` 行内交叉轴对齐与行级拉伸
 
@@ -162,15 +168,16 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 ### 4.10 `wrap-reverse` 反向交叉轴
 
 - `wrap-reverse` 保持 `order`、换行分组、行内主轴顺序与 `justify-content` 不变，把交叉轴流向定义为从物理交叉轴终点指向起点：`Row` 中首行靠近内容盒物理底部、后续行向上堆叠；`Column` 中首行靠近内容盒物理右侧、后续行向左堆叠。
-- 物理映射：`line_start = content_cross_start + content_cross_size - flow_start - final_line_cross`，其中 `flow_start` 从 `align-content` 流向起点偏移开始，并在每行后增加 `final_line_cross + gap + cross_extra_between`。`align-content` 的 `flex-start`/`flex-end`/`center`/`stretch` 与分布余量均按反转后的流向解释，`direction: row-reverse` 不在本轮范围内。
+- 物理映射：`line_start = content_cross_start + content_cross_size - flow_start - final_line_cross`，其中 `flow_start` 从 `align-content` 流向起点偏移开始，并在每行后增加 `final_line_cross + cross_gap + cross_extra_between`。`align-content` 的 `flex-start`/`flex-end`/`center`/`stretch` 与分布余量均按反转后的流向解释，`direction: row-reverse` 不在本轮范围内。
 - 行内子项同样按反转流向解释：`flex-start`/`stretch` 贴行盒物理终点侧（Row 为底部、Column 为右侧），`flex-end` 贴物理起点侧（Row 为顶部、Column 为左侧），`center` 在行盒范围内居中。
 - 规格算例：Row 内容盒 `180 x 100`、`gap: 10px`、`wrap-reverse`、`align-content: flex-start`、`align-items: flex-start`，三个宽 `60px` 子项高依次 `30px`、`10px`、`10px`；首行两项位于物理纵坐标 `70..100`（高 `30px` 项 `y = 70`、高 `10px` 项 `y = 90`），第二行位于 `50..60`，剩余 `50px` 留在物理顶部。Column 下方向对称映射到物理右侧向左堆叠。
 
-### 4.11 统一 `gap` 与固有尺寸边界
+### 4.11 独立间距、`gap` 回退与固有尺寸边界
 
-- 统一 `gap` 同时作为同一行相邻子项的主轴间距与相邻行盒之间的基础交叉间距；行首、行尾及容器端点不注入 `gap`。`justify-content` 的额外主轴余量叠加在行内基础 `gap` 上，`align-content` 的额外交叉余量叠加在行间基础 `gap` 上。
-- `intrinsic_size` 保持既有单行公式且不感知换行：主轴累加各子项外框贡献并加上 `(n - 1) * gap`，交叉轴取最大子项外框贡献但既有实现同样计入 `(n - 1) * gap`，两轴再统一加 `2 * padding` 并应用 `min/max`；显式宽高直接钳制返回。`flex-wrap`、`align-content`、`align-self` 与 `order` 不改变固有尺寸推断。
-- 自动尺寸容器在获得有限内容主轴尺寸前不会按父级可用宽度宣称完成换行拟合；只有实际布局容器拥有有限内容主轴尺寸后才按 4.7 分组。例如无内边距、`gap: 10px`、三个外框 `60 x 20` 子项的自动尺寸 `wrap` Row，固有尺寸为 `200 x 40`（交叉轴高度包含两个 `10px` 间隔），其 `border_box` 为 `200 x 40`。
+- `gap` 作为统一回退间距；`row-gap` 与 `column-gap` 是物理轴独立间距，分别优先于 `gap`，未声明时才回退 `gap`，两者均未声明时为 `0`。该优先级不受样式规则声明顺序影响，`gap` 与具体轴字段互不清除；行首、行尾及容器端点不注入间距。`justify-content` 的额外主轴余量叠加在行内基础主轴间距上，`align-content` 的额外交叉余量叠加在行间基础交叉间距上。
+- 物理轴映射：`Row` 的主轴间距取 `column-gap`、相邻行盒的交叉间距取 `row-gap`；`Column` 的主轴间距取 `row-gap`、相邻行盒的交叉间距取 `column-gap`；具体轴未声明时均回退 `gap`。百分比间距与百分比尺寸相同，相对包含块同物理轴解析。
+- `intrinsic_size` 保持单行公式且不感知换行，且在没有确定包含块时：百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束。主轴累加各子项外框贡献并加上 `(n - 1) * 主轴间距`；交叉轴取最大子项外框贡献且**不计间距**；两轴再统一加 `2 * padding` 并应用 `min/max`；显式宽高直接钳制返回。物理轴宽度使用 `column_gap.or(gap)`，高度使用 `row_gap.or(gap)`；`flex-wrap`、`align-content`、`align-self` 与 `order` 不改变固有尺寸推断。
+- 自动尺寸容器在获得有限内容主轴尺寸前不会按父级可用宽度宣称完成换行拟合；只有实际布局容器拥有有限内容主轴尺寸后才按 4.7 分组。例如无内边距、`gap: 10px`、三个外框 `60 x 20` 子项的自动尺寸 `wrap` Row，固有尺寸为 `200 x 20`（主宽 `60 * 3 + 10 * 2 = 200`，交叉轴取最大子项高度 `20` 且不计行间距），其 `border_box` 为 `200 x 20`。
 
 ## 5. 裁剪与可见性
 
@@ -199,14 +206,14 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 8. 数值归一化与安全行为
 
-- 非有限（`NaN`、正负无穷）或负的长度值统一归一化为 `0.0`。
-- 单项长度上限为 `MAX_LAYOUT_EXTENT = f32::MAX / 4.0`；累加与乘法先提升到 `f64` 再钳制到 `[0, MAX_LAYOUT_EXTENT]`，避免有限输入溢出成无穷。
+- 非有限（`NaN`、正负无穷）或负的长度值统一归一化为 `0.0`；百分比同样先经包含块换算并归一化，超百分比保持有限钳制，零尺寸包含块下得到 `0.0`。
+- 单项长度上限为 `MAX_LAYOUT_EXTENT = f32::MAX / 4.0`；百分比换算、约束应用、间距乘加、坐标累加与内容盒收缩先提升到 `f64` 再钳制到 `[0, MAX_LAYOUT_EXTENT]`，避免有限输入溢出成无穷。
 - 过量 `padding` 时，内容盒左右、上下边界分别钳制在边框盒内部，必要时宽高收缩为 `0.0`。
 - 结果中的所有布局矩形保持有限，宽高非负，`content_box` 不越出 `border_box`。
 - `Rect::contains` 与 `Rect::intersection` 对非法矩形或非有限值返回 `false` / `None`；`hit_test` 对非有限查询点返回 `None`，不 panic。
 
 ## 9. 尚未实现的完整布局能力
 
-当前明确未实现：百分比尺寸与百分比边距/约束、`em`/`rem`/`calc()`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、`box-sizing`、独立 `row-gap`/`column-gap`、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index` 与独立层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME，以及无障碍几何桥接。
+当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、绝对/固定/粘性定位、`overflow`、滚动、嵌套裁剪、`z-index` 与独立层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份、输入路由、焦点与 IME，以及无障碍几何桥接。
 
-这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 15 节。
+这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 16 节。

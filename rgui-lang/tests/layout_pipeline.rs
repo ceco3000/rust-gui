@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    build_display_list, compute_layout, style, view, Selector, SelectorPart, Style, StyleRule,
-    StyleSheet, Tag, ViewNode,
+    build_display_list, compute_layout, style, view, Length, Selector, SelectorPart, Style,
+    StyleRule, StyleSheet, Tag, ViewNode,
 };
 
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
@@ -56,16 +56,16 @@ fn partially_visible_node_keeps_full_geometry_and_offscreen_node_is_not_drawn() 
         rule(
             vec![SelectorPart::Class("spacer".to_owned())],
             Style {
-                width: Some(90.0),
-                height: Some(20.0),
+                width: Some(Length::Px(90.0)),
+                height: Some(Length::Px(20.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("partial".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(20.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(20.0)),
                 background_color: Some(Color::rgb(255, 0, 0)),
                 ..Style::default()
             },
@@ -73,8 +73,8 @@ fn partially_visible_node_keeps_full_geometry_and_offscreen_node_is_not_drawn() 
         rule(
             vec![SelectorPart::Id("offscreen".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(20.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(20.0)),
                 background_color: Some(Color::rgb(0, 255, 0)),
                 ..Style::default()
             },
@@ -161,9 +161,9 @@ fn justified_row(
         rule(
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
-                width: Some(width),
-                height: Some(100.0),
-                gap: Some(gap),
+                width: Some(Length::Px(width)),
+                height: Some(Length::Px(100.0)),
+                gap: Some(Length::Px(gap)),
                 justify_content: Some(justify),
                 align_items: Some(AlignItems::FlexStart),
                 ..Style::default()
@@ -172,8 +172,8 @@ fn justified_row(
         rule(
             vec![SelectorPart::Tag(Tag::Label)],
             Style {
-                width: Some(child_width),
-                height: Some(10.0),
+                width: Some(Length::Px(child_width)),
+                height: Some(Length::Px(10.0)),
                 ..Style::default()
             },
         ),
@@ -190,8 +190,8 @@ fn aligned_row(align: AlignItems) -> LayoutTree {
         rule(
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
-                width: Some(300.0),
-                height: Some(200.0),
+                width: Some(Length::Px(300.0)),
+                height: Some(Length::Px(200.0)),
                 align_items: Some(align),
                 ..Style::default()
             },
@@ -199,8 +199,8 @@ fn aligned_row(align: AlignItems) -> LayoutTree {
         rule(
             vec![SelectorPart::Tag(Tag::Label)],
             Style {
-                width: Some(50.0),
-                height: Some(40.0),
+                width: Some(Length::Px(50.0)),
+                height: Some(Length::Px(40.0)),
                 margin: Some(10.0),
                 ..Style::default()
             },
@@ -278,8 +278,8 @@ fn flex_grow_with_zero_weights_keeps_initial_sizes() {
         rule(
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
-                width: Some(300.0),
-                height: Some(100.0),
+                width: Some(Length::Px(300.0)),
+                height: Some(Length::Px(100.0)),
                 align_items: Some(AlignItems::FlexStart),
                 ..Style::default()
             },
@@ -287,8 +287,8 @@ fn flex_grow_with_zero_weights_keeps_initial_sizes() {
         rule(
             vec![SelectorPart::Tag(Tag::Label)],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 ..Style::default()
             },
         ),
@@ -376,8 +376,8 @@ fn non_finite_and_negative_flex_weights_normalize_to_zero() {
         rule(
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
-                width: Some(300.0),
-                height: Some(100.0),
+                width: Some(Length::Px(300.0)),
+                height: Some(Length::Px(100.0)),
                 align_items: Some(AlignItems::FlexStart),
                 ..Style::default()
             },
@@ -385,8 +385,8 @@ fn non_finite_and_negative_flex_weights_normalize_to_zero() {
         rule(
             vec![SelectorPart::Id("a".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 flex_grow: Some(f32::NAN),
                 flex_shrink: Some(f32::INFINITY),
                 ..Style::default()
@@ -395,8 +395,8 @@ fn non_finite_and_negative_flex_weights_normalize_to_zero() {
         rule(
             vec![SelectorPart::Id("b".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 flex_grow: Some(-5.0),
                 flex_shrink: Some(f32::NEG_INFINITY),
                 ..Style::default()
@@ -405,8 +405,8 @@ fn non_finite_and_negative_flex_weights_normalize_to_zero() {
         rule(
             vec![SelectorPart::Id("c".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 flex_grow: Some(f32::INFINITY),
                 flex_shrink: Some(f32::NAN),
                 ..Style::default()
@@ -431,8 +431,8 @@ fn extreme_finite_flex_weights_stay_finite() {
         rule(
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
-                width: Some(300.0),
-                height: Some(100.0),
+                width: Some(Length::Px(300.0)),
+                height: Some(Length::Px(100.0)),
                 align_items: Some(AlignItems::FlexStart),
                 ..Style::default()
             },
@@ -440,8 +440,8 @@ fn extreme_finite_flex_weights_stay_finite() {
         rule(
             vec![SelectorPart::Id("a".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 flex_grow: Some(f32::MAX),
                 ..Style::default()
             },
@@ -449,8 +449,8 @@ fn extreme_finite_flex_weights_stay_finite() {
         rule(
             vec![SelectorPart::Id("b".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 flex_grow: Some(1.0),
                 ..Style::default()
             },
@@ -672,8 +672,8 @@ fn overflowing_child_is_not_clipped_by_parent_for_draw_or_hit() {
         rule(
             vec![SelectorPart::Tag(Tag::Column)],
             Style {
-                width: Some(100.0),
-                height: Some(100.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(100.0)),
                 align_items: Some(AlignItems::Center),
                 ..Style::default()
             },
@@ -681,8 +681,8 @@ fn overflowing_child_is_not_clipped_by_parent_for_draw_or_hit() {
         rule(
             vec![SelectorPart::Tag(Tag::Label)],
             Style {
-                width: Some(160.0),
-                height: Some(20.0),
+                width: Some(Length::Px(160.0)),
+                height: Some(Length::Px(20.0)),
                 background_color: Some(Color::rgb(255, 0, 0)),
                 ..Style::default()
             },

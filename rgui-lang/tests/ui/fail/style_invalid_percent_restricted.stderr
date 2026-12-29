@@ -1,0 +1,5 @@
+error: 非法长度 '5%'
+ --> tests/ui/fail/style_invalid_percent_restricted.rs:3:9
+  |
+3 |         ".x { padding: 5%; margin: 5%; flex-basis: 50%; border-width: 10%; border-radius: 50%; }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

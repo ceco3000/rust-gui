@@ -1,6 +1,6 @@
 use rgui_graphics_core::{Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, AlignItems, FlexBasis, LayoutNode, LayoutTree, Selector,
+    compute_layout, style, view, AlignItems, FlexBasis, LayoutNode, LayoutTree, Length, Selector,
     SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
 };
 
@@ -102,7 +102,7 @@ fn row_layout_uses_content_box_and_ignores_border_width_for_geometry() {
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
                 padding: Some(10.0),
-                gap: Some(10.0),
+                gap: Some(Length::Px(10.0)),
                 border_width: Some(5.0),
                 ..Style::default()
             },
@@ -110,14 +110,14 @@ fn row_layout_uses_content_box_and_ignores_border_width_for_geometry() {
         rule(
             vec![SelectorPart::Id("first".to_owned())],
             Style {
-                width: Some(50.0),
+                width: Some(Length::Px(50.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("second".to_owned())],
             Style {
-                width: Some(50.0),
+                width: Some(Length::Px(50.0)),
                 ..Style::default()
             },
         ),
@@ -181,8 +181,8 @@ fn excessive_padding_clamps_content_box_inside_border_box() {
     let sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            width: Some(20.0),
-            height: Some(10.0),
+            width: Some(Length::Px(20.0)),
+            height: Some(Length::Px(10.0)),
             padding: Some(50.0),
             ..Style::default()
         },
@@ -205,10 +205,10 @@ fn non_finite_and_negative_lengths_normalize_to_zero() {
     let sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            width: Some(f32::NAN),
-            height: Some(f32::INFINITY),
+            width: Some(Length::Px(f32::NAN)),
+            height: Some(Length::Px(f32::INFINITY)),
             padding: Some(-12.0),
-            gap: Some(f32::NAN),
+            gap: Some(Length::Px(f32::NAN)),
             ..Style::default()
         },
     )]);
@@ -228,22 +228,22 @@ fn invalid_child_sizes_and_gap_do_not_produce_negative_geometry() {
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
                 padding: Some(f32::NAN),
-                gap: Some(-5.0),
+                gap: Some(Length::Px(-5.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Class("invalid".to_owned())],
             Style {
-                width: Some(-5.0),
-                height: Some(f32::NAN),
+                width: Some(Length::Px(-5.0)),
+                height: Some(Length::Px(f32::NAN)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Class("valid".to_owned())],
             Style {
-                width: Some(40.0),
+                width: Some(Length::Px(40.0)),
                 ..Style::default()
             },
         ),
@@ -276,18 +276,18 @@ fn extreme_finite_lengths_remain_finite_without_panicking() {
         rule(
             vec![SelectorPart::Tag(Tag::Column)],
             Style {
-                width: Some(320.0),
-                height: Some(200.0),
+                width: Some(Length::Px(320.0)),
+                height: Some(Length::Px(200.0)),
                 padding: Some(f32::MAX),
-                gap: Some(f32::MAX),
+                gap: Some(Length::Px(f32::MAX)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Class("child".to_owned())],
             Style {
-                width: Some(f32::MAX),
-                height: Some(f32::MAX),
+                width: Some(Length::Px(f32::MAX)),
+                height: Some(Length::Px(f32::MAX)),
                 ..Style::default()
             },
         ),
@@ -336,8 +336,8 @@ fn root_margin_applies_to_origin_auto_size_and_keeps_explicit_size() {
     let explicit_sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            width: Some(120.0),
-            height: Some(50.0),
+            width: Some(Length::Px(120.0)),
+            height: Some(Length::Px(50.0)),
             margin: Some(16.0),
             ..Style::default()
         },
@@ -354,10 +354,10 @@ fn min_max_conflict_prefers_min_on_auto_and_explicit_axes() {
     let auto_sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            min_width: Some(80.0),
-            max_width: Some(20.0),
-            min_height: Some(90.0),
-            max_height: Some(10.0),
+            min_width: Some(Length::Px(80.0)),
+            max_width: Some(Length::Px(20.0)),
+            min_height: Some(Length::Px(90.0)),
+            max_height: Some(Length::Px(10.0)),
             ..Style::default()
         },
     )]);
@@ -368,12 +368,12 @@ fn min_max_conflict_prefers_min_on_auto_and_explicit_axes() {
     let explicit_sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            width: Some(10.0),
-            height: Some(5.0),
-            min_width: Some(80.0),
-            max_width: Some(20.0),
-            min_height: Some(90.0),
-            max_height: Some(10.0),
+            width: Some(Length::Px(10.0)),
+            height: Some(Length::Px(5.0)),
+            min_width: Some(Length::Px(80.0)),
+            max_width: Some(Length::Px(20.0)),
+            min_height: Some(Length::Px(90.0)),
+            max_height: Some(Length::Px(10.0)),
             ..Style::default()
         },
     )]);
@@ -388,10 +388,10 @@ fn invalid_and_extreme_programmatic_constraints_remain_finite() {
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
             margin: Some(f32::NAN),
-            min_width: Some(f32::NEG_INFINITY),
-            max_width: Some(f32::NAN),
-            min_height: Some(-20.0),
-            max_height: Some(f32::INFINITY),
+            min_width: Some(Length::Px(f32::NEG_INFINITY)),
+            max_width: Some(Length::Px(f32::NAN)),
+            min_height: Some(Length::Px(-20.0)),
+            max_height: Some(Length::Px(f32::INFINITY)),
             ..Style::default()
         },
     )]);
@@ -403,7 +403,7 @@ fn invalid_and_extreme_programmatic_constraints_remain_finite() {
     let child_invalid_sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Id("child".to_owned())],
         Style {
-            max_width: Some(f32::NAN),
+            max_width: Some(Length::Px(f32::NAN)),
             ..Style::default()
         },
     )]);
@@ -416,11 +416,11 @@ fn invalid_and_extreme_programmatic_constraints_remain_finite() {
     let extreme_sheet = StyleSheet::new(vec![rule(
         vec![SelectorPart::Tag(Tag::Column)],
         Style {
-            width: Some(f32::MAX),
-            height: Some(f32::MAX),
+            width: Some(Length::Px(f32::MAX)),
+            height: Some(Length::Px(f32::MAX)),
             margin: Some(f32::MAX),
-            min_width: Some(f32::MAX),
-            max_height: Some(f32::MAX),
+            min_width: Some(Length::Px(f32::MAX)),
+            max_height: Some(Length::Px(f32::MAX)),
             ..Style::default()
         },
     )]);
@@ -449,15 +449,15 @@ fn margins_occupy_outer_space_without_entering_content_box() {
             vec![SelectorPart::Tag(Tag::Row)],
             Style {
                 padding: Some(10.0),
-                gap: Some(12.0),
+                gap: Some(Length::Px(12.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("first".to_owned())],
             Style {
-                width: Some(50.0),
-                height: Some(20.0),
+                width: Some(Length::Px(50.0)),
+                height: Some(Length::Px(20.0)),
                 margin: Some(8.0),
                 padding: Some(5.0),
                 ..Style::default()
@@ -466,8 +466,8 @@ fn margins_occupy_outer_space_without_entering_content_box() {
         rule(
             vec![SelectorPart::Id("second".to_owned())],
             Style {
-                width: Some(50.0),
-                height: Some(20.0),
+                width: Some(Length::Px(50.0)),
+                height: Some(Length::Px(20.0)),
                 margin: Some(8.0),
                 ..Style::default()
             },
@@ -500,37 +500,37 @@ fn intrinsic_size_includes_child_basis_margin_and_constraints() {
             vec![SelectorPart::Id("auto".to_owned())],
             Style {
                 padding: Some(4.0),
-                gap: Some(7.0),
+                gap: Some(Length::Px(7.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("a".to_owned())],
             Style {
-                width: Some(100.0),
-                height: Some(20.0),
+                width: Some(Length::Px(100.0)),
+                height: Some(Length::Px(20.0)),
                 margin: Some(5.0),
                 flex_basis: Some(FlexBasis::Px(60.0)),
-                max_width: Some(50.0),
+                max_width: Some(Length::Px(50.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("b".to_owned())],
             Style {
-                width: Some(20.0),
-                height: Some(10.0),
+                width: Some(Length::Px(20.0)),
+                height: Some(Length::Px(10.0)),
                 margin: Some(3.0),
-                min_width: Some(30.0),
-                min_height: Some(25.0),
+                min_width: Some(Length::Px(30.0)),
+                min_height: Some(Length::Px(25.0)),
                 ..Style::default()
             },
         ),
         rule(
             vec![SelectorPart::Id("c".to_owned())],
             Style {
-                width: Some(0.0),
-                height: Some(0.0),
+                width: Some(Length::Px(0.0)),
+                height: Some(Length::Px(0.0)),
                 margin: Some(2.0),
                 ..Style::default()
             },
@@ -545,6 +545,6 @@ fn intrinsic_size_includes_child_basis_margin_and_constraints() {
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(300, 200));
     assert_eq!(
         node_by_id(&tree, "auto").border_box,
-        Rect::new(0.0, 0.0, 122.0, 53.0)
+        Rect::new(0.0, 0.0, 122.0, 39.0)
     );
 }

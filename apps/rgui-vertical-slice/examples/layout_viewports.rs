@@ -229,6 +229,94 @@ fn wrap_scene_wraps_to_later_line(target: RenderTarget) -> bool {
     }
 }
 
+fn box_model_styles() -> StyleSheet {
+    style! { "
+        .box-stage {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px;
+            background-color: #0f172a;
+        }
+        .box-title {
+            height: 10%;
+            margin: 2px;
+            background-color: #2563eb;
+            border-radius: 4px;
+        }
+        .box-grid {
+            display: flex;
+            flex-direction: row;
+            flex-grow: 1;
+            flex-wrap: wrap;
+            row-gap: 5%;
+            column-gap: 4%;
+            padding: 8px;
+            align-content: flex-start;
+            align-items: flex-start;
+            background-color: #111827;
+            border-radius: 6px;
+        }
+        .box-card {
+            box-sizing: content-box;
+            width: 40%;
+            height: 20%;
+            padding: 6px;
+            border-radius: 5px;
+        }
+        .box-a {
+            background-color: #38bdf8;
+        }
+        .box-b {
+            background-color: #34d399;
+        }
+        .box-c {
+            background-color: #f59e0b;
+        }
+    " }
+}
+
+fn box_model_view() -> ViewNode<()> {
+    view! {
+        <Column class="box-stage">
+            <Label class="box-title" label="Box model" />
+            <Row class="box-grid">
+                <Panel id="box-a" class="box-card box-a" />
+                <Panel id="box-b" class="box-card box-b" />
+                <Panel id="box-c" class="box-card box-c" />
+            </Row>
+        </Column>
+    }
+}
+
+fn box_model_display_list(target: RenderTarget) -> Result<DisplayList, Box<dyn Error>> {
+    let tree = compute_layout(&box_model_view(), &box_model_styles(), target);
+    let first = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("box-a"));
+    let second = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("box-b"));
+    let wrapped = tree
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("box-c"));
+    let (Some(first), Some(second), Some(wrapped)) = (first, second, wrapped) else {
+        return Err("box-model scene is missing an expected card".into());
+    };
+    if second.border_box.x <= first.border_box.x + first.border_box.width + 1.0 {
+        return Err("box-model cards did not preserve the column gap".into());
+    }
+    if wrapped.border_box.y <= first.border_box.y + first.border_box.height + 1.0 {
+        return Err("box-model scene did not wrap a card onto a later line".into());
+    }
+    let mut list = tree.display_list();
+    list.set_clear(Color::rgb(15, 23, 42));
+    Ok(list)
+}
+
 fn render_viewport(
     prefix: &str,
     label: &str,
@@ -269,5 +357,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("mobile wrap scene did not wrap an item onto a later line".into());
     }
     render_viewport("layout-wrap", "mobile", &wrap_mobile, &mut cpu, &mut gpu)?;
+
+    let box_desktop = box_model_display_list(DESKTOP)?;
+    render_viewport("box-model", "desktop", &box_desktop, &mut cpu, &mut gpu)?;
+
+    let box_mobile = box_model_display_list(MOBILE)?;
+    render_viewport("box-model", "mobile", &box_mobile, &mut cpu, &mut gpu)?;
     Ok(())
 }
