@@ -80,6 +80,7 @@ fn scroll_scene(overflow: Overflow) -> (ViewNode<()>, rgui_lang::StyleSheet) {
         .auto { width: 50px; height: 40px; overflow: auto; }
         .hidden { width: 50px; height: 40px; overflow: hidden; }
         .visible { width: 50px; height: 40px; overflow: visible; }
+        .clip { width: 50px; height: 40px; overflow: clip; }
         .tall { width: 80px; height: 100px; flex-shrink: 0; }
         .small { width: 20px; height: 20px; flex-shrink: 0; }
         .sibling { width: 30px; height: 20px; flex-shrink: 0; }
@@ -89,6 +90,7 @@ fn scroll_scene(overflow: Overflow) -> (ViewNode<()>, rgui_lang::StyleSheet) {
         Overflow::Auto => ("auto", "tall"),
         Overflow::Hidden => ("hidden", "tall"),
         Overflow::Visible => ("visible", "tall"),
+        Overflow::Clip => ("clip", "tall"),
     };
     let view_node: ViewNode<()> = match (container_class, child_class) {
         ("scroll", _) => view! {
@@ -112,6 +114,15 @@ fn scroll_scene(overflow: Overflow) -> (ViewNode<()>, rgui_lang::StyleSheet) {
         ("hidden", _) => view! {
             <Row class="root">
                 <Row id="scroll" class="hidden">
+                    <Panel id="tall" class="tall" />
+                    <Panel id="sibling" class="sibling" />
+                </Row>
+                <Panel id="outside" class="sibling" />
+            </Row>
+        },
+        ("clip", _) => view! {
+            <Row class="root">
+                <Row id="scroll" class="clip">
                     <Panel id="tall" class="tall" />
                     <Panel id="sibling" class="sibling" />
                 </Row>

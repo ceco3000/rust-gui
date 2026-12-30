@@ -1,0 +1,5 @@
+error: 非法 overflow-clip-margin 值 '4px extra'
+ --> tests/ui/fail/style_invalid_overflow_clip_margin_extra_token.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { overflow-clip-margin: 4px extra; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

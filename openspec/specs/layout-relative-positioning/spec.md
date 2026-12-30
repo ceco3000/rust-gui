@@ -7,22 +7,27 @@
 
 ### Requirement: Position 与 Inset 类型公开并逐字段级联
 
-系统 SHALL 在 `rgui_lang` 公开 `Position::{Static, Relative, Absolute, Fixed, Sticky}` 与 `Inset::{Auto, Px(f32), Percent(f32)}` 并由根模块重导出。`Position` SHALL 支持 `Debug + Clone + Copy + PartialEq + Eq`，`Inset` SHALL 支持 `Debug + Clone + Copy + PartialEq`。`Style` SHALL 保持 `position: Option<Position>` 与 `top`/`right`/`bottom`/`left: Option<Inset>` 五个定位字段，五个字段缺省均为 `None`，`Style` 保持 `Default + Clone + PartialEq`。`Style::apply_over` SHALL 对五个字段分别使用 `other.field.or(self.field)` 逐字段覆盖，不改变 `Length` 的非负契约、`Overflow` 的四变体或 `Style.overflow`、`overflow_x`、`overflow_y` 的逐轴语义。
+系统 SHALL 在 `rgui_lang` 公开 `Position::{Static, Relative, Absolute, Fixed, Sticky}` 与 `Inset::{Auto, Px(f32), Percent(f32)}` 并由根模块重导出。`Position` SHALL 支持 `Debug + Clone + Copy + PartialEq + Eq`，`Inset` SHALL 支持 `Debug + Clone + Copy + PartialEq`。`Style` SHALL 保持五个定位字段缺省为 `None`，`Style::apply_over` SHALL 对定位字段分别执行 `other.field.or(self.field)`，不改变 `Length` 的非负契约、五变体 `Overflow`、逐轴溢出字段或 `overflow_clip_margin`。
+
+#### Scenario: 定位与溢出字段独立级联
+
+- **WHEN** 基础样式设置相对定位、四边非 `Auto` inset、`overflow: Some(Overflow::Clip)` 与 `overflow_clip_margin: Some(8.0)`，覆盖规则只设置部分定位字段
+- **THEN** 显式定位字段覆盖旧值，`None` 保留旧值，五个定位字段互不串扰，五变体溢出与裁剪边距保持不变
 
 #### Scenario: 从根模块构造与匹配 Position 和 Inset
 
-- **WHEN** 调用方从 `rgui_lang` 根模块导入 `Position` 与 `Inset`，并构造 `Position::Static`、`Position::Relative`、`Position::Absolute`、`Position::Fixed`、`Position::Sticky`、`Inset::Auto`、`Inset::Px(-4.5)` 与 `Inset::Percent(25.0)`
-- **THEN** 所有值可复制、比较并按公开变体匹配，`Style::default()` 的五个定位字段均为 `None`，`Length::Px(-1.0)` 仍不属于合法非负长度语义
+- **WHEN** 调用方从 crate 根导入 `Position`、`Inset` 并构造 `Style`
+- **THEN** 五种 `Position` 与 `Auto`/长度 inset 均可构造、比较和匹配
 
 #### Scenario: 显式值覆盖而 None 保留旧值
 
-- **WHEN** 基础样式设置 `position: Some(Position::Relative)` 与四边非 `Auto` inset，覆盖规则分别设置 `Some(Position::Static)`、`Some(Position::Absolute)`、`Some(Position::Fixed)`、`Some(Position::Sticky)`、`Some(Inset::Auto)` 与 `None`
-- **THEN** 显式值分别覆盖为 `Static`、`Absolute`、`Fixed`、`Sticky` 或 `Auto`，`None` 保留原字段值，五个字段之间互不串扰且其他样式字段保持不变
+- **WHEN** 对已有定位属性的 `Style` 应用新的逐字段声明
+- **THEN** `Some` 覆盖对应字段，`None` 保留原值，其余定位字段不受影响
 
 #### Scenario: 相对定位样式不改变逐轴 Overflow 字段
 
-- **WHEN** 基础样式设置 `overflow: Some(Overflow::Hidden)`、`overflow_x: Some(Overflow::Visible)` 与 `overflow_y: Some(Overflow::Scroll)`，覆盖规则只设置相对定位字段与 inset
-- **THEN** `position`、`top`、`right`、`bottom`、`left` 按自身规则级联，`overflow`、`overflow_x` 与 `overflow_y` 的原值保持不变，定位合并不会把逐轴字段折叠为单值
+- **WHEN** 在已声明溢出与裁剪边距的样式上应用相对定位声明
+- **THEN** `overflow_x`、`overflow_y` 与 `overflow_clip_margin` 保持原值
 
 ### Requirement: style! 编译期接受静态 position 与有符号 inset
 
@@ -69,32 +74,42 @@
 
 ### Requirement: 相对定位只做视觉平移并保持正常流不变
 
-相对定位 SHALL 在正常流布局求解之后仅执行视觉平移，不得改变节点尺寸、兄弟位置、父容器尺寸、flex 换行、对齐、gap、margin、`order`、节点 ID、父子关系、来源路径或正常流求解结果。每个节点的最终视觉平移 SHALL 等于其自身本地偏移、全部相对祖先本地偏移与允许累计的祖先逐轴滚动偏移之和；祖先 `overflow_x`/`overflow_y` 只在对应轴为 `Scroll`/`Auto` 时进入滚动累计，`Visible`/`Hidden` 该轴滚动贡献恒为零。祖先滚动偏移只进入最终视觉累计，不得回写任何节点基础正常流几何。最终 `border_box` 与 `content_box` SHALL 由正常流矩形叠加允许的逐轴滚动、相对与粘性视觉位移得到。非根节点的正常流后代 SHALL 先基于父节点未平移、未滚动的正常流 `content_box` 排布，再继承父级逐轴累计滚动与相对偏移，不得因祖先滚动或偏移而重新分配空间。根节点 `Relative` SHALL 以目标视口为包含块平移根及其全部后代；进入 `Position::Fixed` 节点时 SHALL 同时隔离固定节点之上的祖先两轴滚动偏移与相对偏移，固定子树内部自己的逐轴 overflow 仍按轴生效。
+相对定位 SHALL 在正常流布局与定位求解完成后仅执行视觉平移，不得改变尺寸、兄弟位置、父容器尺寸、flex 分配、margin、`order`、节点 ID、父子关系、`source_path` 或正常流求解结果。最终视觉平移 SHALL 由节点自身相对偏移、相对祖先累计偏移与允许累计的祖先 `Scroll`/`Auto` 滚动偏移组成。`Visible`、`Clip`、`Hidden` 轴的滚动贡献 SHALL 恒为零，`Clip` 与裁剪边距 SHALL NOT 改变相对偏移求解输入或正常流参照。进入固定节点时 SHALL 隔离固定节点之上的滚动、相对偏移、`Clip` 与裁剪边距。
+
+#### Scenario: Clip 与混合轴不改变相对偏移求解
+
+- **WHEN** 祖先设置 `overflow_x: clip`、`overflow_y: scroll` 与裁剪边距，父节点内容盒为 `200 x 100`，相对子节点声明 `left: 50%; top: 25%`
+- **THEN** 相对偏移仍按未滚动正常流内容盒解析为 `(100, 25)`，`Clip` 与边距不参与平移计算，只有允许的 y 轴滚动在最终视觉阶段累计
+
+#### Scenario: 相对位移仅影响最终几何
+
+- **WHEN** 同一 flex 视图仅给一个子节点添加相对偏移，并与全部静态基线比较
+- **THEN** 节点数量、ID、关系、来源路径、全部宽高、父尺寸、兄弟正常流位置与层叠元数据保持不变，只有目标最终边框与内容盒平移
 
 #### Scenario: 仅改变目标节点的最终坐标
 
-- **WHEN** 对同一行/列 flex 场景仅给一个子节点添加 `position: relative; left: 15%; top: 8px`，并与全部 `Static` 的基线布局比较
-- **THEN** 节点数量、ID、关系、来源路径、各节点宽高、父容器矩形、全部兄弟的正常流位置、flex 行分配、`order` 与 `stacking_order` 保持不变，只有目标节点自身的最终 `border_box` 与 `content_box` 按解析偏移平移
+- **WHEN** 父节点包含多个兄弟且仅一个子节点设置相对偏移
+- **THEN** 仅该子节点及其后代的最终视觉几何平移，兄弟的正常流与最终坐标不变
 
 #### Scenario: 父子相对偏移累计而正常流排布不重算
 
-- **WHEN** 父节点相对偏移 `(10, 20)` 且位于 x 轴 `Scroll`、y 轴 `Auto` 的祖先内并接收 `ScrollOffset { x: 5.0, y: 30.0 }`，其子节点相对偏移 `(-4, 6)`，且父节点内还包含未定位的兄弟子节点
-- **THEN** 父节点最终矩形累计 `(15, 50)`，该子节点最终矩形累计 `(11, 56)`，未定位兄弟子节点继承父级逐轴累计滚动与相对偏移 `(15, 50)`，但所有正常流位置、子节点间隔、父内容盒尺寸、节点 ID 与 `source_path` 不变
+- **WHEN** 父节点与子节点都设置相对偏移
+- **THEN** 后代累计祖先视觉位移，正常流尺寸和后续兄弟位置不因相对偏移重排
 
 #### Scenario: 根节点相对偏移平移整棵树
 
-- **WHEN** 根节点设置 `position: relative; left: 12px; top: -5px`，其后代均未设置定位
-- **THEN** 根节点与全部后代最终视觉矩形均平移 `(12, -5)`，根节点仍保留相对于目标视口的原始正常流尺寸与父子关系
+- **WHEN** 根节点设置有限相对 inset
+- **THEN** 根节点及全部后代的最终视觉几何累计该偏移，视口裁剪基准保持不变
 
 #### Scenario: 祖先逐轴滚动只在最终视觉累计
 
-- **WHEN** 祖先设置 `overflow_x: scroll; overflow_y: hidden` 并接收 `ScrollOffset { x: 40.0, y: 60.0 }`，其后代含相对偏移节点与未使用偏移的兄弟节点，另一祖先设置 `overflow_x: visible; overflow_y: auto`
-- **THEN** x 轴累计钳制后的滚动偏移，y 轴滚动偏移归零且只裁剪；相对偏移与滚动累计只改变最终视觉 `border_box`/`content_box`，正常流位置、尺寸、兄弟分配、父内容盒与来源路径保持不变
+- **WHEN** 祖先存在逐轴滚动偏移且后代设置相对偏移
+- **THEN** 正常流几何不受影响，最终视觉几何按轴累计滚动与相对位移
 
 #### Scenario: 固定子树同时隔离祖先两轴滚动
 
-- **WHEN** 具有 x=`Scroll`、y=`Auto` 且接收两轴非零偏移的相对定位祖先包含一个固定节点，固定节点内部再含一个 x=`Visible`、y=`Scroll` 的自有滚动后代
-- **THEN** 固定节点及其固定子树不累计固定节点之上的任一轴滚动偏移或相对偏移，固定节点内部自有容器的 y 轴滚动仍独立生效，x 轴保持可见轴语义
+- **WHEN** 可滚动祖先包含固定节点及其后代
+- **THEN** 固定子树不累计祖先两轴滚动或相对偏移，内部自身滚动仍按轴生效
 
 ### Requirement: LayoutNode 公开归一化定位元数据与最终视觉几何
 
@@ -137,124 +152,159 @@
 
 ### Requirement: 最终视觉几何驱动固定视口裁剪与可见性
 
-系统 SHALL 在应用允许累计的逐轴滚动、相对与粘性视觉位移后的最终视觉几何上重算 `clip_rect` 与 `visible`。目标视口 SHALL 保持固定且不随根节点、滚动或相对偏移移动。有效裁剪内部 SHALL 以 x、y 两个区间分别累计：初始均为目标视口区间；路径上每个祖先仅在其 x 轴为 `Hidden`/`Scroll`/`Auto` 时，才把 x 区间与该祖先最终视觉 `border_box` 的 x 区间求交；仅在其 y 轴为 `Hidden`/`Scroll`/`Auto` 时，才把 y 区间与该祖先最终视觉 `border_box` 的 y 区间求交；`Visible` 轴 SHALL 保留当前区间，不得使用普通二维 `Rect::intersection` 让单轴裁剪误裁另一轴。最终 `clip_rect` SHALL 由逐轴区间求交结果合成单个 `Rect`，任一轴交集长度非正时归一化为确定空矩形并使节点 `visible = false`，仅当两轴均有正面积交集时 `visible = true`。裁剪容器 SHALL 仍只裁剪后代而不裁剪自身；路径遇到 `Position::Fixed` SHALL 同时把两轴裁剪基准重置为目标视口，固定节点及其固定子树隔离祖先两轴滚动偏移与对应轴裁剪；固定子树内部 `overflow_x`/`overflow_y` 仍按轴生效并在嵌套固定节点处再次重置。节点最终 `border_box` 完全移出视口或任一轴有效裁剪区时 SHALL 保留完整最终几何与树关系，但 `visible = false`。
+相对定位节点的最终 `border_box`、`content_box`、`clip_rect` 与 `visible` SHALL 在最终视觉阶段统一计算。祖先每个轴 SHALL 按 `Visible`、`Clip`、`Hidden`、`Scroll`、`Auto` 应用裁剪，`Clip` 轴先扩展归一化 `overflow_clip_margin` 再与继承区间求交，其他非 `Visible` 轴不扩展。固定节点及其固定子树 SHALL 在固定边界同时重置两轴裁剪基准为目标视口，隔离祖先 `Clip`、裁剪边距、滚动与相对偏移，并在内部继续应用自身 `Clip` 与边距。
+
+#### Scenario: 相对偏移后的 Clip 扩展区间裁剪
+
+- **WHEN** 相对后代部分或完全位于 `Clip` 祖先原始边框盒外但仍位于其裁剪边距扩展区间内，且目标视口包含该位置
+- **THEN** 后代保留相对平移后的完整最终几何，正边距时在扩展区间内可见，零边距或扩展交集无正面积时不可见，显示和命中使用同一 `clip_rect`
+
+#### Scenario: 固定子树逃逸相对祖先的 Clip
+
+- **WHEN** 具有相对偏移、`Clip`、裁剪边距与混合轴裁剪的祖先包含固定节点，固定节点位于祖先裁剪区外但在目标视口内
+- **THEN** 固定节点及固定子树不累计祖先相对偏移与滚动、不继承祖先 `Clip` 或边距，以目标视口裁剪，固定节点自身 `Clip` 与边距仍作用于内部非固定后代
 
 #### Scenario: 偏移移出与移回视口
 
-- **WHEN** 一个位于视口内的节点被相对偏移到完全位于视口外，随后再把偏移改回使最终水平/垂直边界落入视口内
-- **THEN** 移出后的节点保留完整最终 `border_box`/`content_box`，`visible = false`，不生成绘制命令且命中不返回该节点；移回后 `visible = true`，显示命令矩形与命中几何使用同一最终视觉盒与视口裁剪
+- **WHEN** 节点通过相对偏移移出目标视口，再移回视口并产生正面积交集
+- **THEN** 前一状态 `visible = false` 且不绘制不命中，后一状态 `visible = true` 并恢复显示与命中
 
 #### Scenario: 隐藏祖先平移后裁剪后代
 
-- **WHEN** 一个 `Hidden`、`Scroll` 或 `Auto` 容器相对偏移 `(30, 10)`，其边框盒为 `(0, 0, 100, 80)`；滚动容器另具有非零内部逐轴滚动偏移，一个后代设置相对偏移使最终矩形部分越过容器最终边框盒，另一后代完全越过
-- **THEN** 容器的最终边框盒为 `(30, 10, 100, 80)` 且自身不因自身溢出被裁剪；非固定后代的最终几何包含祖先逐轴滚动与相对平移，部分越界后代在非 `Visible` 轴的 `clip_rect` 被限制为视口与 `(30, 10, 100, 80)` 的对应轴交集，完全越界后代在任一轴交集无正面积时保留几何但 `visible = false`，显示与命中都不得超出该裁剪区
+- **WHEN** `Hidden`/`Clip` 祖先设置相对偏移，其后代部分越出其最终视觉边框盒
+- **THEN** 祖先按最终视觉边框盒及 `Clip` 边距裁剪后代的最终几何
 
 #### Scenario: 视口外祖先与视口内后代独立判断可见性
 
-- **WHEN** 一个未设置裁剪的祖先被相对偏移或祖先滚动移到视口外，其一个后代又通过相对偏移或滚动回到视口内且无隐藏/滚动裁剪
-- **THEN** 祖先自身 `visible = false` 且不参与命中，但后代依据自身最终视觉几何与固定视口裁剪得到 `visible = true`，生成对应显示命令并可被命中
+- **WHEN** 祖先最终视觉边框盒位于视口外但其后代通过相对偏移或定位进入视口
+- **THEN** 是否可见由每个节点自己的最终边框盒与有效裁剪交集分别判断
 
 #### Scenario: 固定后代隔离祖先滚动与裁剪
 
-- **WHEN** 具有逐轴 `Scroll`/`Auto` 及非零滚动偏移的相对定位祖先包含一个固定节点，固定节点位于滚动容器边框盒之外但在目标视口内
-- **THEN** 固定节点及固定子树不累计祖先任一轴滚动或相对偏移，x/y 裁剪基准同时重置为目标视口，保持 `visible = true` 并可生成显示与命中
+- **WHEN** 可滚动且裁剪的祖先包含固定节点
+- **THEN** 固定节点及其子树隔离祖先滚动、`Clip` 和裁剪边距，以视口作为新的裁剪基准
 
 #### Scenario: 逐轴裁剪只约束对应轴并合成单个 clip_rect
 
-- **WHEN** 祖先边框盒为 `(0, 0, 100, 100)`，设置 `overflow_x: hidden; overflow_y: visible`，目标视口为 `(0, 0, 320, 200)`，其后代最终边框盒为 `(50, 80, 100, 80)`
-- **THEN** x 区间裁剪为 `[0, 100]`，y 区间保持视口 `[0, 200]`，单一 `clip_rect` 为 `(0, 0, 100, 200)`，后代在两轴均有正面积交集且 `visible = true`，其越过祖先底部的部分不在 y 轴被误裁
+- **WHEN** 祖先不同轴分别设置 `Clip`、`Hidden`、`Scroll` 或 `Auto`
+- **THEN** 只约束对应轴并合成为一个 `clip_rect`，`Visible` 轴与 `Clip` 轴扩展边距互不污染
 
 #### Scenario: 固定节点同时重置两轴裁剪基准
 
-- **WHEN** 外层祖先同时设置 `overflow_x: hidden; overflow_y: scroll` 且有非零两轴滚动，内部固定节点位于该祖先边框盒外但在视口内，并自身设置 `overflow_x: visible; overflow_y: hidden` 包含一个越界后代与一个嵌套固定后代
-- **THEN** 固定节点自身的继承裁剪同时重置为目标视口两轴，不受外层任一轴裁剪；其内部后代仅被自身 y 轴裁剪而 x 轴可见，嵌套固定后代再次同时重置两轴裁剪基准
+- **WHEN** 混合轴裁剪祖先包含固定节点
+- **THEN** 固定节点将 x、y 两轴裁剪基准同时重置为目标视口
 
 ### Requirement: 显示列表与命中统一消费最终视觉几何
 
-`LayoutTree::display_list` SHALL 按最终 `stacking_order` 升序使用最终 `border_box` 与逐轴求交合成的最终 `clip_rect` 输出可见节点。`LayoutTree::hit_test` SHALL 按最终 `stacking_order` 降序仅检查 `visible = true` 且查询点同时位于最终 `clip_rect` 与最终 `border_box` 内的节点。两者 SHALL NOT 在显示或命中阶段重新求解逐轴滚动、相对、粘性、绝对或固定定位，也不得重新计算 `overflow_x`/`overflow_y` 裁剪。
+`LayoutTree::display_list` SHALL 按最终 `stacking_order` 升序仅消费最终 `border_box`、`clip_rect` 与 `visible`，`LayoutTree::hit_test` SHALL 按最终 `stacking_order` 降序仅检查可见节点且查询点同时位于最终 `clip_rect` 与最终 `border_box` 内。显示与命中 SHALL NOT 重新求解相对偏移、滚动、定位、`Clip` 或裁剪边距。`clip_rect` SHALL 已包含 `Clip` 轴扩展后的逐轴交集。
+
+#### Scenario: 显示与命中共享扩展后的最终裁剪
+
+- **WHEN** 对含相对偏移、`Clip` 祖先与裁剪边距的布局树执行 `display_list` 与 `hit_test`
+- **THEN** 每个可见命令矩形等于最终 `border_box` 且裁剪等于节点 `clip_rect`，扩展区间内且位于最终边框盒的点可命中，区间外点不可命中
 
 #### Scenario: 显示列表与命中共享最终几何
 
-- **WHEN** 对含多组相对偏移、祖先逐轴滚动偏移与混合轴裁剪祖先的布局树调用 `display_list` 与 `hit_test`
-- **THEN** 每个可见节点的绘制命令矩形和裁剪区域分别等于其最终 `border_box` 与逐轴合成的 `clip_rect`，重叠点命中按最终 `stacking_order` 降序返回最上层且几何与显示一致
+- **WHEN** 对含相对偏移的布局树生成显示列表并测试最终边框盒内外点
+- **THEN** 命令矩形、裁剪与命中判定共享同一最终视觉几何
 
 #### Scenario: 显示与命中共享逐轴合成裁剪
 
-- **WHEN** 祖先设置 `overflow_x: hidden; overflow_y: visible`，其后代在 x 越界但在 y 的视口范围内，另一后代仅 y 越界而 x 在祖先内
-- **THEN** 前一后代被 x 裁剪且仅在裁剪外不可命中，y 越界部分仍可显示与命中；后一后代不被该祖先 y 轴误裁，显示列表与命中均使用同一个逐轴合成的最终 `clip_rect`
+- **WHEN** 节点同时受到不同轴的祖先裁剪与 `Clip` 边距扩展
+- **THEN** 显示命令裁剪、节点 `clip_rect` 与命中区域使用同一个逐轴合成结果
 
 ### Requirement: 相对定位与 z-index 层叠规则独立组合
 
-`position: relative` SHALL NOT 创建层叠上下文，也不得改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。显式整数 `z-index` SHALL 继续按既有 `layout-stacking-contexts` 规格创建上下文并参与负/正常/正分组排序；相对偏移、祖先 `overflow_x`/`overflow_y` 的混合模式与逐轴滚动偏移 SHALL ONLY 改变最终视觉几何及对应轴裁剪，不得改变层叠排序。相对偏移、逐轴滚动与 `z-index` 组合时，显示顺序和命中优先级 SHALL 由最终 `stacking_order` 决定，绘制矩形、逐轴合成裁剪与命中范围 SHALL 由最终视觉几何决定。
+`position: relative` SHALL NOT 创建层叠上下文，也不得改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。五变体溢出、`Clip` 静态裁剪、裁剪边距、滚动与相对偏移 SHALL ONLY 改变最终视觉几何及对应轴裁剪与可见性，不得改变层叠排序。显示顺序与命中优先级 SHALL 仍由最终 `stacking_order` 决定。
+
+#### Scenario: Clip 与相对偏移不改变层叠元数据
+
+- **WHEN** 对同一含重叠兄弟与嵌套节点的视图仅添加相对偏移、五变体混合轴、`Clip` 裁剪边距或滚动偏移，不改变任何 `z-index`
+- **THEN** 每个节点的 `z_index`、`stacking_context` 与 `stacking_order` 与无偏移基线逐项一致，仅最终几何、裁剪与可见性可能变化
 
 #### Scenario: 相对定位不改变层叠元数据与顺序
 
-- **WHEN** 对同一含重叠兄弟与嵌套节点的视图仅添加 `position: relative`、各轴 inset 或祖先逐轴滚动偏移，不改变任何 `z-index`
-- **THEN** 每个节点的 `z_index`、`stacking_context` 与 `stacking_order` 与无定位零偏移基线逐项一致，仅最终视觉矩形、逐轴裁剪与可见性可能变化
+- **WHEN** 同一视图仅增加或改变相对 inset
+- **THEN** 所有节点层叠元数据、显示顺序与命中优先级保持不变
 
 #### Scenario: 偏移与正负 z-index 组合
 
-- **WHEN** 两个位于逐轴滚动祖先内的重叠节点分别使用 `z-index: -1` 与 `z-index: 1`，且各自进行相对偏移，使滚动后的交点位于两者最终矩形内
-- **THEN** 显示列表仍按既有负/正常/正分组顺序输出，命中对交点返回 `z-index: 1` 的可见节点，两者绘制和命中分别使用逐轴滚动与相对偏移后的最终矩形与裁剪
+- **WHEN** 带相对偏移的兄弟节点分别具有负、零和正 `z-index`
+- **THEN** 绘制与命中仍按既有负/正常/正分组和源顺序确定
 
 #### Scenario: 混合轴裁剪与滚动不改变层叠顺序
 
-- **WHEN** 对同一重叠视图分别将祖先设置为 `overflow_x: hidden; overflow_y: visible`、`overflow_x: visible; overflow_y: scroll` 并传入两轴偏移，不改变任何 `z-index`
-- **THEN** 所有节点的 `z_index`、`stacking_context` 与 `stacking_order` 逐项不变，只有对应轴的最终滚动累计、裁剪与可见性发生变化
+- **WHEN** 在层叠视图中加入混合轴溢出、滚动与 `Clip` 边距
+- **THEN** 最终 `stacking_order` 与无裁剪基线完全一致
 
 ### Requirement: 非有限与极端偏移保持有限确定性
 
-系统 SHALL 将 `Inset::Px` 与 `Inset::Percent` 中的 `NaN`、正负无穷等非有限值归一化为零偏移，并使用 `f64` 受控中间精度与 `MAX_LAYOUT_EXTENT` 安全上限处理极大有限像素、极大百分比、百分比乘法、祖先逐轴滚动范围、偏移归一化、滚动累计、相对偏移累计与逐轴裁剪区间求交。平移后的矩形坐标 SHALL 允许为负以表达向左/向上位移，但所有最终坐标、边界与偏移 SHALL 保持有限且不超过安全范围，宽度与高度 SHALL 非负，`content_box` SHALL 不越出 `border_box`；任一轴交集无正面积时合成为确定空 `clip_rect` 且 `visible = false`。任何非有限或极端滚动、相对偏移、混合轴裁剪 SHALL NOT 导致 panic、产生无穷/`NaN` 矩形或使重复布局结果不确定。
+系统 SHALL 将非有限 `Inset` 归一化为零，并以 `f64` 与 `MAX_LAYOUT_EXTENT` 安全钳制极端像素、百分比、相对偏移累计、滚动累计与 `Clip` 边距扩展。负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到安全上限。所有最终坐标、边界与裁剪 SHALL 保持有限，宽高非负且 `content_box` 不越出 `border_box`，空交集 SHALL 归一化为确定空矩形且 `visible = false`。
+
+#### Scenario: 极端相对偏移与 Clip 边距有限确定
+
+- **WHEN** 相对节点位于五变体混合轴与嵌套 `Clip` 祖先内，使用极大或非有限 inset、滚动偏移与裁剪边距，并连续执行两次布局
+- **THEN** 两次偏移、几何、裁剪、可见性与显示命令逐项相同，全部数值有限且无 panic
 
 #### Scenario: 非有限 inset 归一化为零
 
-- **WHEN** 程序化样式对 `Position::Relative` 节点设置 `Inset::Px(f32::NAN)`、`Inset::Px(f32::INFINITY)`、`Inset::Px(f32::NEG_INFINITY)` 或 `Inset::Percent(f32::NAN)` 等非有限值
-- **THEN** 对应偏移按零处理，布局不 panic，`relative_offset` 与最终矩形有限，宽高保持非负且 `content_box` 不越出 `border_box`
+- **WHEN** 相对定位 inset 为 `NaN`、正负无穷或负长度
+- **THEN** 对应相对偏移贡献归一化为零，布局不 panic 且不产生非有限几何
 
 #### Scenario: 极大有限偏移与百分比安全钳制
 
-- **WHEN** 样式设置接近或超过安全上限的有限 px 偏移、极大正负百分比、多个祖先各自的极大相对偏移，并叠加极大或非有限的逐轴 `ScrollOffset`
-- **THEN** 每轴滚动偏移先独立归一化并钳制，解析与累计结果被钳制到安全有限范围，所有最终坐标、偏移与矩形边界保持有限，不出现 `NaN`/无穷、负尺寸或越界内容盒，连续两次布局的偏移、逐轴裁剪、可见性与显示结果逐项相同
+- **WHEN** 相对 inset 使用极大有限像素或极大百分比
+- **THEN** 百分比换算与累计结果钳制在有限范围内，矩形宽高保持非负
 
 #### Scenario: 混合轴极端累计与裁剪保持有限确定
 
-- **WHEN** 相对节点位于多层混合轴 `Visible`/`Hidden`/`Scroll`/`Auto` 祖先内，使用极大或非有限双轴滚动偏移、极端 inset 与零视口，并存在固定子树
-- **THEN** 各轴独立归一化、钳制并求交，任一轴空交集产生确定空裁剪，固定子树同时隔离两轴滚动与裁剪；两次布局的节点、几何、裁剪、可见性与显示命令逐项一致且全部有限
+- **WHEN** 混合轴滚动、相对偏移、嵌套 `Clip` 与极端边距同时出现
+- **THEN** 所有轴独立归一化，交集空时返回确定空矩形，重复布局逐项一致
 
 ### Requirement: 缺省兼容、双后端一致与架构红线
 
-在 position 缺省或 `Static` 且全部 inset 缺省或 `Auto` 时，系统 SHALL 产生零本地与零累计偏移，并保持既有布局几何、裁剪、可见性、显示列表、命中与 CPU/GPU 像素基线不变；单值 `overflow` 与零滚动偏移的既有相对定位场景 SHALL 保持既有 `1.9` 基线。含相对定位与逐轴滚动或混合轴裁剪组合的布局 SHALL 仍生成单一 `DisplayList` 并由 CPU 与 GPU 后端共同消费，两个后端 SHALL 在既有容差内产生一致结果，且单轴裁剪不得误裁另一轴。工作区 SHALL NOT 引入新 crate/第三方依赖、反向边、循环依赖、`unsafe`、运行期 CSS/HTML/JS 解释器、JIT 或 tracing GC。
+缺省定位、`Static` 与无 inset 的 `Relative` 场景 SHALL 保持既有零偏移几何、裁剪、可见性、显示、命中与 CPU/GPU 像素基线。单值 `overflow` 与零偏移的既有相对定位场景 SHALL 保持兼容。含相对定位、五变体混合轴、`Clip`、裁剪边距与滚动组合的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 在既有容差内一致消费。工作区 SHALL 不引入新 crate、第三方依赖、反向边、循环依赖、`unsafe`、动态解释器、JIT 或 tracing GC。
 
-#### Scenario: 缺省与显式 Static/Auto 基线一致
+#### Scenario: 旧相对定位基线不回归
 
-- **WHEN** 分别使用缺省定位字段、显式 `position: static`、显式 `position: relative` 且四边 `auto` 对既有 `320 x 200` 垂直切片场景执行布局、显示列表、命中与 CPU/GPU 渲染
-- **THEN** 全部节点偏移为零，几何、裁剪、可见性、命令、命中与像素输出与改动前基线一致，且 `Static` 与无 inset `Relative` 的最终几何相同
+- **WHEN** 分别以缺省定位、显式 `Static` 与无 inset `Relative` 对既有垂直切片执行布局、显示、命中与 CPU/GPU 渲染
+- **THEN** 全部偏移为零，几何、裁剪、可见性、命令、命中与像素输出与改动前基线一致
 
 #### Scenario: 相对定位场景双后端一致
 
-- **WHEN** 运行包含正负偏移、祖先逐轴滚动累计、混合轴裁剪与 `z-index` 组合的垂直切片或集成渲染场景，并分别使用 CPU 与 GPU 后端
-- **THEN** 两个后端消费同一显示列表并在现有容差内产生一致的偏移、逐轴裁剪与像素结果，既有缺省与零偏移场景基线不回归
+- **WHEN** 分别使用 CPU 与 GPU 后端渲染含相对偏移、五变体混合轴、嵌套 `Clip`、裁剪边距、滚动与固定隔离的同一显示列表
+- **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，旧缺省与零偏移基线不回归
+
+#### Scenario: 缺省与显式 Static/Auto 基线一致
+
+- **WHEN** 比较缺省样式与显式 `Position::Static`、`Inset::Auto` 的布局与像素结果
+- **THEN** 两者最终几何、显示列表与渲染结果完全一致
 
 #### Scenario: 依赖与安全红线保持
 
-- **WHEN** 执行工作区依赖策略、元数据检查与源码静态检查
-- **THEN** 依赖拓扑无环且组件直接依赖集合未扩张，不出现 `unsafe`、动态解释器、JIT 或 GC 依赖
+- **WHEN** 执行依赖策略、静态检查与安全审计
+- **THEN** 依赖保持向下无环，不引入 `unsafe`、动态解释器、JIT 或 tracing GC
 
 #### Scenario: 混合轴相对定位场景 CPU/GPU 一致
 
-- **WHEN** 分别使用 CPU 与 GPU 后端渲染相对节点位于混合轴裁剪、逐轴滚动、固定双轴重置与极端偏移场景的同一显示列表
-- **THEN** 两后端消费同一 `DisplayList` 并在既有容差内产生一致的最终矩形、单一 `clip_rect`、可见性与像素结果，零偏移基线保持不变
+- **WHEN** 对混合轴溢出祖先中的相对定位场景运行双后端渲染
+- **THEN** CPU 与 GPU 消费同一显示列表并在既有容差内一致
 
 ### Requirement: 文档与蓝图记录相对定位迭代边界
 
-系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录 `position: static|relative|absolute|fixed|sticky` 子集，明确相对定位仍只在最终视觉几何平移节点与后代、相对偏移包含块不因祖先任一轴滚动改变、相对偏移与祖先逐轴滚动偏移共同累计且不回写正常流、单轴裁剪不得误裁另一轴、最终 `clip_rect` 由逐轴条件求交合成、固定节点同时隔离祖先两轴滚动与裁剪，并记录当前版本推进到 `1.11` 与实际通过的验证命令。文档 SHALL 明确四变体 `Overflow`、`overflow_x`/`overflow_y` 逐轴字段、`ScrollOffset` 与滚动容器基础已经实现，仍不包含滚动条、惯性/吸附、滚动事件、完整 CSS 包含块（含 `transform`/`filter`/`contain` 等粘性条件）、自动对齐/自动外边距、完整 shrink-to-fit、变换、`clip-path`、grid、文本与增量布局；不得把本轮描述为完整 CSS 定位或滚动系统，也不得继续声称分轴 `overflow` 尚未实现。
+实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录五变体 `Overflow`、`overflow_clip_margin`、相对定位最终视觉平移、`Clip` 与扩展区间裁剪、固定隔离、版本 `1.12`、实际验证命令与结果。文档 SHALL NOT 再把 `overflow: clip` 或基础裁剪边距描述为未实现，并继续明确滚动条、惯性/吸附、滚动事件、完整 CSS 定位与 scroll coupling、`clip-path`、圆角裁剪、`transform`/`translate`、grid 与增量布局等非目标。
+
+#### Scenario: 相对定位文档与真实证据一致
+
+- **WHEN** 实现完成后核对语言、几何、架构、蓝图、成熟度、版本与验证文档
+- **THEN** 文档一致说明相对定位只在最终视觉平移、`Clip` 轴扩展区间参与最终裁剪、固定子树隔离祖先裁剪与边距、版本 `1.12`，所有测试数字与命令均来自实际运行结果
 
 #### Scenario: 文档能力与真实证据一致
 
-- **WHEN** 本轮实现完成后核对文档、蓝图、规格与验证记录
-- **THEN** 文档一致说明相对定位以未滚动父节点正常流内容盒/根目标视口为参照、只在最终视觉几何累计逐轴滚动与相对偏移、逐轴裁剪合成单一 `clip_rect`、绝对与固定及粘性定位各自独立求解、固定节点同时隔离祖先两轴滚动与裁剪，蓝图成熟度与版本为 `1.11`，所有测试数字与命令均来自实际运行结果
+- **WHEN** 开发者阅读布局、语言、架构、蓝图和验证文档
+- **THEN** 能确认相对定位、逐轴溢出、`Clip` 边距与固定逃逸的真实能力及未实现限制
 
 #### Scenario: 相对定位文档记录逐轴溢出边界且无过期声明
 
-- **WHEN** 核对语言、几何、架构、蓝图与验证文档中的相对定位和溢出能力声明
-- **THEN** 文档明确 `overflow_x`/`overflow_y` 已实现、相对定位不回写正常流、祖先逐轴滚动只在最终视觉累计、单轴裁剪不误裁另一轴、固定双轴重置与 `1.11` 版本；仍列明滚动条、惯性/吸附、滚动事件、完整 CSS 定位与滚动耦合、`clip-path`、grid 与增量布局未实现，且不再把分轴溢出列入未实现能力
+- **WHEN** 完成迭代后检查文档与变更状态
+- **THEN** 不得遗留相对定位或逐轴溢出未实现声明，并保留完整 CSS 裁剪与滚动耦合等非目标说明

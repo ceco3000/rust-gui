@@ -307,6 +307,20 @@ impl ClipInterval {
         }
     }
 
+    fn expanded_by(self, margin: f64) -> Self {
+        if !self.is_positive() || !margin.is_finite() || margin <= 0.0 {
+            return self;
+        }
+        let margin = margin.min(f64::from(MAX_LAYOUT_EXTENT));
+        let start = self.start - margin;
+        let end = self.end + margin;
+        if start.is_finite() && end.is_finite() && end > start {
+            Self { start, end }
+        } else {
+            Self::empty()
+        }
+    }
+
     fn is_positive(self) -> bool {
         self.start.is_finite() && self.end.is_finite() && self.end > self.start
     }
@@ -327,18 +341,31 @@ impl ClipAxes {
         }
     }
 
-    fn clipped_by(self, border_box: Rect, overflow_x: Overflow, overflow_y: Overflow) -> Self {
+    fn clipped_by(
+        self,
+        border_box: Rect,
+        overflow_x: Overflow,
+        overflow_y: Overflow,
+        overflow_clip_margin: f32,
+    ) -> Self {
         let mut clipped = self;
-        if overflow_x != Overflow::Visible {
-            clipped.x = clipped
-                .x
-                .intersect(ClipInterval::from_axis(border_box.x, border_box.width));
-        }
-        if overflow_y != Overflow::Visible {
-            clipped.y = clipped
-                .y
-                .intersect(ClipInterval::from_axis(border_box.y, border_box.height));
-        }
+        let margin = f64::from(normalize_length(overflow_clip_margin));
+        let apply_axis =
+            |inherited: ClipInterval, border: ClipInterval, overflow: Overflow| match overflow {
+                Overflow::Visible => inherited,
+                Overflow::Clip => inherited.intersect(border.expanded_by(margin)),
+                Overflow::Hidden | Overflow::Scroll | Overflow::Auto => inherited.intersect(border),
+            };
+        clipped.x = apply_axis(
+            clipped.x,
+            ClipInterval::from_axis(border_box.x, border_box.width),
+            overflow_x,
+        );
+        clipped.y = apply_axis(
+            clipped.y,
+            ClipInterval::from_axis(border_box.y, border_box.height),
+            overflow_y,
+        );
         clipped
     }
 
@@ -425,6 +452,7 @@ struct NormalizedStyle {
     box_sizing: BoxSizing,
     overflow_x: Overflow,
     overflow_y: Overflow,
+    overflow_clip_margin: f32,
     flex_grow: f32,
     flex_shrink: f32,
     flex_basis: FlexBasis,
@@ -470,6 +498,7 @@ impl NormalizedStyle {
                 .overflow_y
                 .or(style.overflow)
                 .unwrap_or(Overflow::Visible),
+            overflow_clip_margin: normalized_length(style.overflow_clip_margin),
             flex_grow: normalize_weight(style.flex_grow),
             flex_shrink: normalize_weight(style.flex_shrink),
             flex_basis: normalize_basis(style.flex_basis),
@@ -870,6 +899,7 @@ pub struct LayoutNode {
     pub overflow: Overflow,
     pub overflow_x: Overflow,
     pub overflow_y: Overflow,
+    pub overflow_clip_margin: f32,
     pub relative_offset: Point,
     pub border_box: Rect,
     pub content_box: Rect,
@@ -1441,6 +1471,7 @@ struct NodeVisualMeta {
     padding: f32,
     overflow_x: Overflow,
     overflow_y: Overflow,
+    overflow_clip_margin: f32,
     position: Position,
     top: Option<Inset>,
     right: Option<Inset>,
@@ -1452,9 +1483,10 @@ fn aggregate_overflow(overflow_x: Overflow, overflow_y: Overflow) -> Overflow {
     fn strength(overflow: Overflow) -> u8 {
         match overflow {
             Overflow::Visible => 0,
-            Overflow::Hidden => 1,
-            Overflow::Auto => 2,
-            Overflow::Scroll => 3,
+            Overflow::Clip => 1,
+            Overflow::Hidden => 2,
+            Overflow::Auto => 3,
+            Overflow::Scroll => 4,
         }
     }
 
@@ -1524,7 +1556,12 @@ fn apply_visual_geometry(
         node.content_box = final_content;
         node.clip_rect = clip_rect;
         node.visible = visible;
-        let child_clip = effective_clip.clipped_by(final_border, meta.overflow_x, meta.overflow_y);
+        let child_clip = effective_clip.clipped_by(
+            final_border,
+            meta.overflow_x,
+            meta.overflow_y,
+            meta.overflow_clip_margin,
+        );
         for child in node.children.iter().rev() {
             pending.push((child.index(), accumulated_x, accumulated_y, child_clip));
         }
@@ -1723,6 +1760,7 @@ impl LayoutBuilder<'_> {
             overflow: norm.overflow(),
             overflow_x: norm.overflow_x,
             overflow_y: norm.overflow_y,
+            overflow_clip_margin: norm.overflow_clip_margin,
             relative_offset,
             border_box,
             content_box,
@@ -1737,6 +1775,7 @@ impl LayoutBuilder<'_> {
             padding: norm.padding,
             overflow_x: norm.overflow_x,
             overflow_y: norm.overflow_y,
+            overflow_clip_margin: norm.overflow_clip_margin,
             position: norm.position,
             top: norm.top,
             right: norm.right,
@@ -1785,8 +1824,12 @@ impl LayoutBuilder<'_> {
         let content = self.nodes[id.index()].content_box;
         let next_absolute_containing_block =
             descendant_absolute_containing_block(norm.position, content, absolute_containing_block);
-        let child_ancestor_clip =
-            ancestor_clip.clipped_by(border_box, norm.overflow_x, norm.overflow_y);
+        let child_ancestor_clip = ancestor_clip.clipped_by(
+            border_box,
+            norm.overflow_x,
+            norm.overflow_y,
+            norm.overflow_clip_margin,
+        );
         let physical_row_gap = f64::from(resolve_effective_gap(
             norm.row_gap,
             norm.gap,
@@ -2299,6 +2342,7 @@ mod tests {
             overflow: Overflow::Visible,
             overflow_x: Overflow::Visible,
             overflow_y: Overflow::Visible,
+            overflow_clip_margin: 0.0,
             relative_offset: Point::new(0.0, 0.0),
             border_box,
             content_box: border_box,
@@ -2374,6 +2418,52 @@ mod tests {
         let percent = normalize_inset(Some(Inset::Percent(f32::INFINITY)));
         assert!(inset_is_specified(percent));
         assert_eq!(resolve_inset_distance(percent, 200.0), Some(0.0));
+    }
+
+    #[test]
+    fn clip_interval_expansion_extends_positive_intervals() {
+        let expanded = ClipInterval {
+            start: 20.0,
+            end: 80.0,
+        }
+        .expanded_by(12.5);
+        assert_eq!(
+            expanded,
+            ClipInterval {
+                start: 7.5,
+                end: 92.5
+            }
+        );
+    }
+
+    #[test]
+    fn clip_interval_expansion_ignores_zero_negative_and_non_finite_margins() {
+        let original = ClipInterval {
+            start: 20.0,
+            end: 80.0,
+        };
+        for margin in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(original.expanded_by(margin), original);
+        }
+    }
+
+    #[test]
+    fn clip_interval_expansion_preserves_empty_intervals() {
+        assert_eq!(
+            ClipInterval::empty().expanded_by(12.0),
+            ClipInterval::empty()
+        );
+        assert_eq!(
+            ClipInterval {
+                start: 20.0,
+                end: 20.0
+            }
+            .expanded_by(12.0),
+            ClipInterval {
+                start: 20.0,
+                end: 20.0
+            }
+        );
     }
 
     #[test]

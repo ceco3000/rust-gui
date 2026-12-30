@@ -755,6 +755,62 @@ git diff --check
 - 本轮仅完成逐轴 `Overflow` 与确定性逐轴滚动基础子集，不代表完整 CSS overflow 或完整滚动系统；滚动条、惯性/平滑/吸附、滚动事件协议、完整 CSS 滚动包含块、完整 CSS sticky/固定包含块、`transform`/`translate`、grid、增量布局、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
 - 第 1–23 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；本轮交付判断以第 24 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 25. 2026-12-31：Overflow::Clip 与静态裁剪边距基础迭代
+
+### 25.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-overflow-clip-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-clip-validate/`，全部退出码为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-lang --test compile_fail -- --nocapture
+cargo test -p rgui-vertical-slice --test clip_margin -- --nocapture
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-overflow-clip-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `71` 个 test-result 分组，`408 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed`（依赖方向 `6`、渲染约束 `1`、运行期依赖约束 `2`）。
+- `cargo test -p rgui-lang --test compile_fail -- --nocapture`：退出码 `0`，测试驱动 `1 passed`；trybuild 实际报告 `5 pass / 107 fail`，共 `112` 个编译期夹具，其中 `fail` 为预期编译失败夹具。
+- `cargo test -p rgui-vertical-slice --test clip_margin -- --nocapture`：退出码 `0`，`1 passed / 0 failed`；stderr 输出 `clip margin scene max channel difference: 0`，未触发 `GpuUnavailable`，CPU/GPU 通道差为 `0`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，既有垂直切片双后端运行完成，仅输出上述第三方依赖提示。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 为 `11` packages / `11` workspace members，未新增依赖。
+- `openspec validate layout-overflow-clip-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-overflow-clip-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+
+### 25.2 实现、安全与一致性摘要
+
+- **样式与宏**：`Style` 公开 `overflow_clip_margin: Option<f32>`，缺省为 `None`；归一化将非有限与负值归为 `0.0`、正有限值钳制到 `MAX_LAYOUT_EXTENT`。`Style::apply_over` 中 `overflow_clip_margin` 独立级联，不被后续 `overflow` 简写或 `overflow-x`/`overflow-y` 轴属性重置。`style!` 支持五值精确小写 `overflow`/`overflow-x`/`overflow-y` 与受限非负有限像素 `overflow-clip-margin` 编译期语法，非法输入由 trybuild 夹具覆盖。
+- **布局与裁剪**：`LayoutNode` 公开权威 `overflow_x`/`overflow_y`/`overflow_clip_margin`，`overflow` 仅按 `Visible < Clip < Hidden < Auto < Scroll` 生成保守聚合投影，不参与内部决策。内部 `ClipInterval::expanded_by` 使用 `f64` 计算，仅扩展正区间，空、零宽或非法区间保持不变；仅有效 `Clip` 轴按归一化裁剪边距扩展当前节点 `border_box`，`Hidden`/`Scroll`/`Auto` 不扩展。嵌套裁剪逐轴交集，空交集与非法矩形统一归一化为 `(0,0,0,0)`。
+- **静态 `Clip` 身份与定位组合**：`Clip` 不进入滚动范围、`Wheel` 路由、`sync` 键保留或粘性同轴滚动参考；仅 `Scroll`/`Auto` 可滚动。`Clip` 只裁剪非固定后代，固定子树隔离祖先裁剪并重锚定目标视口；固定节点自身非 `Visible` 轴继续以视口为裁剪基准约束其普通后代。被完全裁掉的后代保留树结构、最终几何与关系，仅 `visible = false`。
+- **显示与命中**：`LayoutTree` 的最终 `clip_rect` 是显示列表与命中测试的唯一最终裁决来源，二者直接消费最终几何、`clip_rect`、`visible` 与 `stacking_order`，不重新解析样式或推算裁剪。
+- **运行时边界**：`Wheel` 仍要求四分量有限，仅按 x/y 查找最近同轴 `Scroll`/`Auto` 祖先，忽略 `Clip`；操作返回空消息且不点击、不改变焦点或按下次态。`sync` 仅在任一轴仍为 `Scroll`/`Auto` 时保留路径并逐轴钳制，`Clip` 不构成可滚动身份。
+- **安全与依赖约束**：未新增 crate、第三方依赖或反向 DAG 边；工作区 `unsafe_code = "deny"` 保持，生产源码与宏代码无新增 `unsafe`，未引入运行期 HTML/CSS/JS 解析器、JIT、tracing GC 或外部 VM；依赖方向与运行期约束检查全部通过。
+
+### 25.3 OpenSpec、任务、计划与一致性说明
+
+- `layout-overflow-clip-foundation` 的变更产物包含 `10` 份 delta specs，合计 `78 Requirements / 344 Scenarios`；批准产物共 `13` 个，即 `proposal.md`、`design.md`、`tasks.md` 与十份实际规格。逐文件规格计数为：`layout-overflow-clip` `8 / 17`、`headless-interaction-runtime` `3 / 12`、`layout-relative-positioning` `8 / 38`、`layout-absolute-positioning` `8 / 46`、`layout-fixed-positioning` `8 / 32`、`layout-sticky-positioning` `8 / 28`、`layout-scroll-container` `9 / 42`、`layout-per-axis-overflow` `11 / 31`、`layout-tree-foundation` `7 / 48`、`layout-overflow-clipping` `8 / 50`（Requirements / Scenarios）。
+- 已执行 `openspec archive layout-overflow-clip-foundation --yes --json`，退出码 `0`，归档至 `openspec/changes/archive/2026-12-31-layout-overflow-clip-foundation`；`specsUpdated = true`，新增需求 `8`、修改需求 `70`、移除 `0`、重命名 `0`。归档输出的 9 条 `Purpose ignored` 提示仅涉及既有主规格，既有主规格标题与 `Purpose` 未被覆盖。
+- 归档后校验结果：`openspec list --json` 退出码 `0` 且 `changes: []`；`openspec validate --archived --strict --no-interactive` 退出码 `0`（`16 passed / 0 failed`）；`openspec validate --specs --no-interactive` 退出码 `0`（`19 passed / 0 failed`）；`openspec validate layout-overflow-clip --type spec --strict --no-interactive` 退出码 `0`（`Specification 'layout-overflow-clip' is valid`）。`openspec validate --specs --strict --no-interactive` 退出码 `1`（`11 passed / 8 failed`），仅因 `layout-absolute-positioning`、`layout-fixed-positioning`、`layout-flex-wrap`、`layout-overflow-clipping`、`layout-relative-positioning`、`layout-stacking-contexts`、`layout-sticky-positioning`、`layout-tree-foundation` 中的超 500 字符需求正文警告；该严格 lint 失败未阻塞非严格主规格校验、归档校验或本轮功能验证，也未改写已批准或历史规格正文来掩盖该警告。`openspec/specs` 中无 `ADDED/MODIFIED/REMOVED/RENAMED Requirements` 操作头残留。
+- 归档后的 `openspec/changes/archive/2026-12-31-layout-overflow-clip-foundation/tasks.md` 全部 `20/20` 项已勾选；Superpowers 计划 `docs/superpowers/plans/2026-12-31-layout-overflow-clip-foundation.md` 全部 `69/69` 个步骤已勾选，执行状态更新为“已完成并归档。”
+- 已批准且冻结的 `proposal.md`、`design.md` 与十份 `specs/**/spec.md` 正文未修改；归档后已同步主规格，尚未创建分支、尚未提交或推送。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-31-layout-overflow-clip-foundation-review.md`、归档前一致性复核 `docs/superpowers/reviews/2026-12-31-layout-overflow-clip-foundation-consistency.md` 与归档后复核 `docs/superpowers/reviews/2026-12-31-layout-overflow-clip-foundation-archive-consistency.md` 均记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（版本 `1.12`）与本节已同步 `Overflow::Clip`、受限 `overflow-clip-margin`、五变体聚合优先级、独立级联、静态非滚动语义与未实现边界；`docs/framework-blueprint.md` 第 `1.10`/`1.11` 历史版本记录保留其当时的能力缺口语境。
+
+### 25.4 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码，按用户指令忽略。
+- 本轮 `design_change = false`、`ui = false`，按路由跳过 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍检查；渲染证据来自真实 CPU/GPU 离屏静态裁剪边距场景测试。
+- 本轮仅完成 `Overflow::Clip` 与静态裁剪边距基础子集，不代表完整 CSS overflow 或完整布局/滚动系统；完整 CSS `overflow-clip-margin` 语法（`content-box`/`padding-box`、百分比与滚动耦合）、`clip-path`、遮罩、圆角裁剪、滚动条、惯性/平滑/吸附、滚动事件协议、完整 CSS 滚动/固定/sticky 包含块、`transform`/`translate`、grid、增量布局、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
+- 第 1–24 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；本轮交付判断以第 25 节、ECC 审查报告、归档后一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

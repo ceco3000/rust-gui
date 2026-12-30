@@ -103,12 +103,15 @@ fn assert_scroll_offset_traits<T: std::fmt::Debug + Clone + Copy + PartialEq + D
 fn overflow_is_public_reexported_and_defaults_to_none() {
     assert_overflow_traits::<Overflow>();
     assert_eq!(Overflow::Visible, Overflow::Visible);
+    assert_eq!(Overflow::Clip, Overflow::Clip);
     assert_eq!(Overflow::Hidden, Overflow::Hidden);
     assert_eq!(Overflow::Scroll, Overflow::Scroll);
     assert_eq!(Overflow::Auto, Overflow::Auto);
     assert_ne!(Overflow::Visible, Overflow::Hidden);
+    assert_ne!(Overflow::Clip, Overflow::Hidden);
     assert_ne!(Overflow::Scroll, Overflow::Auto);
     assert_eq!(Style::default().overflow, None);
+    assert_eq!(Style::default().overflow_clip_margin, None);
 }
 
 #[test]
@@ -119,8 +122,10 @@ fn overflow_and_scroll_offset_are_public_typed_values() {
     let offset = ScrollOffset { x: 12.5, y: 40.0 };
     assert_eq!(offset, ScrollOffset { x: 12.5, y: 40.0 });
     assert_eq!(Style::default().overflow, None);
+    assert_eq!(Style::default().overflow_clip_margin, None);
     for variant in [
         Overflow::Visible,
+        Overflow::Clip,
         Overflow::Hidden,
         Overflow::Scroll,
         Overflow::Auto,
@@ -151,6 +156,51 @@ fn overflow_and_scroll_offset_are_public_typed_values() {
         });
         assert_eq!(merged.overflow, Some(variant));
     }
+}
+
+#[test]
+fn overflow_clip_margin_defaults_and_cascades_independently() {
+    assert_overflow_traits::<Overflow>();
+    assert_eq!(Style::default().overflow_clip_margin, None);
+
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base"],
+        ancestors: &[],
+    };
+    let base = StyleSheet::new(vec![StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            overflow: Some(Overflow::Hidden),
+            overflow_clip_margin: Some(12.0),
+            ..Style::default()
+        },
+    }]);
+    let overflow_override = StyleSheet::new(vec![StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            overflow: Some(Overflow::Visible),
+            overflow_x: Some(Overflow::Clip),
+            ..Style::default()
+        },
+    }]);
+    let merged_overflow = StyleSheet::merge([base.clone(), overflow_override]).resolve(&query);
+    assert_eq!(merged_overflow.overflow, Some(Overflow::Visible));
+    assert_eq!(merged_overflow.overflow_x, Some(Overflow::Clip));
+    assert_eq!(merged_overflow.overflow_y, None);
+    assert_eq!(merged_overflow.overflow_clip_margin, Some(12.0));
+
+    let margin_override = StyleSheet::new(vec![StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            overflow_clip_margin: Some(4.0),
+            ..Style::default()
+        },
+    }]);
+    let merged_margin = StyleSheet::merge([base, margin_override]).resolve(&query);
+    assert_eq!(merged_margin.overflow, Some(Overflow::Hidden));
+    assert_eq!(merged_margin.overflow_clip_margin, Some(4.0));
 }
 
 #[test]

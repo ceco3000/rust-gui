@@ -1,0 +1,5 @@
+error: 非法 overflow-clip-margin 值 '1e2px'
+ --> tests/ui/fail/style_invalid_overflow_clip_margin_exponent.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { overflow-clip-margin: 1e2px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -75,6 +75,7 @@ pub enum BoxSizing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overflow {
     Visible,
+    Clip,
     Hidden,
     Scroll,
     Auto,
@@ -132,6 +133,7 @@ pub struct Style {
     pub overflow: Option<Overflow>,
     pub overflow_x: Option<Overflow>,
     pub overflow_y: Option<Overflow>,
+    pub overflow_clip_margin: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
     pub flex_basis: Option<FlexBasis>,
@@ -218,6 +220,7 @@ impl Style {
             self.overflow_x = other.overflow_x.or(self.overflow_x);
             self.overflow_y = other.overflow_y.or(self.overflow_y);
         }
+        self.overflow_clip_margin = other.overflow_clip_margin.or(self.overflow_clip_margin);
         self.flex_grow = other.flex_grow.or(self.flex_grow);
         self.flex_shrink = other.flex_shrink.or(self.flex_shrink);
         self.flex_basis = other.flex_basis.or(self.flex_basis);

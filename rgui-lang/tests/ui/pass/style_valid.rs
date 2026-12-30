@@ -33,6 +33,7 @@ fn main() {
         }
         .content-box { box-sizing: content-box; }
         .overflow-visible { overflow: visible; }
+        .overflow-clip { overflow: clip; }
         .overflow-hidden { overflow: hidden; }
         .overflow-scroll { overflow: scroll; }
         .overflow-auto { overflow: auto; }
@@ -41,6 +42,10 @@ fn main() {
         .overflow-per-axis-shorthand-then-axis { overflow: hidden; overflow-x: visible; }
         .overflow-per-axis-axis-then-shorthand { overflow-x: scroll; overflow: auto; }
         .overflow-per-axis-mixed { overflow-x: hidden; overflow-y: visible; }
+        .overflow-clip-per-axis { overflow-x: clip; overflow-y: clip; overflow-clip-margin: 0; }
+        .overflow-clip-margin { overflow: clip; overflow-clip-margin: 4; }
+        .overflow-clip-margin-px { overflow: clip; overflow-clip-margin: 12.5px; }
+        .overflow-clip-margin-repeated { overflow-clip-margin: 3; overflow-clip-margin: 7.5px; }
         .z-index-values {
             z-index: auto;
             z-index: -2147483648;

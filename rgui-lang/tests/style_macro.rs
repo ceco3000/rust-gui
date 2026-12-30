@@ -680,3 +680,25 @@ fn style_macro_folds_per_axis_overflow_in_source_order() {
     assert_eq!(repeated_longhands.overflow_x, Some(Overflow::Scroll));
     assert_eq!(repeated_longhands.overflow_y, Some(Overflow::Hidden));
 }
+
+#[test]
+fn style_macro_expands_clip_and_clip_margin_in_source_order() {
+    let sheet = style! { "
+        .shorthand { overflow: clip; overflow-clip-margin: 12.5px; }
+        .axes { overflow-x: clip; overflow-y: clip; overflow-clip-margin: 4; }
+        .zero { overflow-clip-margin: 0; }
+        .fold { overflow: auto; overflow-y: clip; overflow: visible; overflow-x: clip; }
+        .repeated { overflow-clip-margin: 3; overflow-clip-margin: 7.5px; }
+    " };
+
+    assert_eq!(sheet.rules()[0].style.overflow, Some(Overflow::Clip));
+    assert_eq!(sheet.rules()[0].style.overflow_clip_margin, Some(12.5));
+    assert_eq!(sheet.rules()[1].style.overflow_x, Some(Overflow::Clip));
+    assert_eq!(sheet.rules()[1].style.overflow_y, Some(Overflow::Clip));
+    assert_eq!(sheet.rules()[1].style.overflow_clip_margin, Some(4.0));
+    assert_eq!(sheet.rules()[2].style.overflow_clip_margin, Some(0.0));
+    assert_eq!(sheet.rules()[3].style.overflow, Some(Overflow::Visible));
+    assert_eq!(sheet.rules()[3].style.overflow_x, Some(Overflow::Clip));
+    assert_eq!(sheet.rules()[3].style.overflow_y, Some(Overflow::Visible));
+    assert_eq!(sheet.rules()[4].style.overflow_clip_margin, Some(7.5));
+}

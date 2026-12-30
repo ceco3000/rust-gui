@@ -21,6 +21,7 @@ struct StyleSpec {
     overflow: Option<OverflowSpec>,
     overflow_x: Option<OverflowSpec>,
     overflow_y: Option<OverflowSpec>,
+    overflow_clip_margin: Option<f32>,
     flex_grow: Option<f32>,
     flex_shrink: Option<f32>,
     flex_basis: Option<FlexBasis>,
@@ -69,6 +70,7 @@ enum BoxSizingSpec {
 #[derive(Clone, Copy)]
 enum OverflowSpec {
     Visible,
+    Clip,
     Hidden,
     Scroll,
     Auto,
@@ -351,6 +353,9 @@ impl<'a> CssParser<'a> {
             }
             "overflow-x" => style.overflow_x = Some(self.parse_overflow(property, value)?),
             "overflow-y" => style.overflow_y = Some(self.parse_overflow(property, value)?),
+            "overflow-clip-margin" => {
+                style.overflow_clip_margin = Some(self.parse_clip_margin(value)?)
+            }
             "flex-grow" => style.flex_grow = Some(self.parse_weight(value)?),
             "flex-shrink" => style.flex_shrink = Some(self.parse_weight(value)?),
             "flex-basis" => {
@@ -484,11 +489,36 @@ impl<'a> CssParser<'a> {
     fn parse_overflow(&self, property: &str, value: &str) -> syn::Result<OverflowSpec> {
         match value {
             "visible" => Ok(OverflowSpec::Visible),
+            "clip" => Ok(OverflowSpec::Clip),
             "hidden" => Ok(OverflowSpec::Hidden),
             "scroll" => Ok(OverflowSpec::Scroll),
             "auto" => Ok(OverflowSpec::Auto),
             _ => Err(self.error(format!("不支持的 {property} 值 '{value}'"))),
         }
+    }
+
+    fn parse_clip_margin(&self, value: &str) -> syn::Result<f32> {
+        let numeric = value.strip_suffix("px").unwrap_or(value);
+        let valid_digits = !numeric.is_empty()
+            && numeric
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && numeric
+                .chars()
+                .filter(|character| *character == '.')
+                .count()
+                <= 1
+            && numeric.chars().any(|character| character.is_ascii_digit());
+        if !valid_digits {
+            return Err(self.error(format!("非法 overflow-clip-margin 值 '{value}'")));
+        }
+        let parsed = numeric
+            .parse::<f32>()
+            .map_err(|_| self.error(format!("非法 overflow-clip-margin 值 '{value}'")))?;
+        if !parsed.is_finite() || parsed < 0.0 {
+            return Err(self.error(format!("非法 overflow-clip-margin 值 '{value}'")));
+        }
+        Ok(if parsed == 0.0 { 0.0 } else { parsed })
     }
 
     fn parse_weight(&self, value: &str) -> syn::Result<f32> {
@@ -714,6 +744,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let overflow = expand_optional(style.overflow.map(expand_overflow));
     let overflow_x = expand_optional(style.overflow_x.map(expand_overflow));
     let overflow_y = expand_optional(style.overflow_y.map(expand_overflow));
+    let overflow_clip_margin = expand_optional(style.overflow_clip_margin.map(expand_float));
     let flex_grow = expand_optional(style.flex_grow.map(expand_float));
     let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));
     let flex_basis = expand_optional(style.flex_basis.map(|basis| match basis {
@@ -805,6 +836,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             overflow: #overflow,
             overflow_x: #overflow_x,
             overflow_y: #overflow_y,
+            overflow_clip_margin: #overflow_clip_margin,
             flex_grow: #flex_grow,
             flex_shrink: #flex_shrink,
             flex_basis: #flex_basis,
@@ -838,6 +870,7 @@ fn expand_optional(value: Option<TokenStream>) -> TokenStream {
 fn expand_overflow(overflow: OverflowSpec) -> TokenStream {
     match overflow {
         OverflowSpec::Visible => quote! { rgui_lang::Overflow::Visible },
+        OverflowSpec::Clip => quote! { rgui_lang::Overflow::Clip },
         OverflowSpec::Hidden => quote! { rgui_lang::Overflow::Hidden },
         OverflowSpec::Scroll => quote! { rgui_lang::Overflow::Scroll },
         OverflowSpec::Auto => quote! { rgui_lang::Overflow::Auto },

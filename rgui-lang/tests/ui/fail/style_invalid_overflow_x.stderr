@@ -1,5 +1,0 @@
-error: 不支持的 overflow-x 值 'clip'
- --> tests/ui/fail/style_invalid_overflow_x.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".x { overflow-x: clip; }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
