@@ -7,21 +7,26 @@
 
 ### Requirement: 布局计算与显示列表生成分层
 
-系统 SHALL 保留独立的 `compute_layout(view, sheet, target)` 入口并保持其零滚动偏移语义，同时提供 `compute_layout_with_scroll_offsets(view, sheet, target, &BTreeMap<Vec<usize>, ScrollOffset>) -> LayoutTree`，以稳定 `source_path` 接收确定有序的滚动偏移。系统 SHALL 提供从 `LayoutTree` 生成 `DisplayList` 的公开方法，且显示列表生成阶段不得再次解析样式、重算节点几何、重新求解滚动、粘性、绝对或固定定位。系统 SHALL 保留原 `build_display_list` 调用签名作为兼容包装，其结果必须等同于先执行零偏移布局再调用 `LayoutTree::display_list`。
+系统 SHALL 保留独立的 `compute_layout(view, sheet, target)` 入口并保持其零滚动偏移语义，同时提供 `compute_layout_with_scroll_offsets(view, sheet, target, &BTreeMap<Vec<usize>, ScrollOffset>) -> LayoutTree`，以稳定 `source_path` 接收确定有序的逐轴滚动偏移。系统 SHALL 提供从 `LayoutTree` 生成 `DisplayList` 的公开方法，且显示列表生成阶段不得再次解析样式、重算节点几何、重新求解逐轴滚动、粘性、绝对或固定定位。系统 SHALL 保留原 `build_display_list` 调用签名作为兼容包装，其结果必须等同于先执行零偏移布局再调用 `LayoutTree::display_list`。
 
 #### Scenario: 从同一布局结果生成显示列表
 
 - **WHEN** 调用方对同一视图、样式表与视口执行 `compute_layout` 或对同一视图、样式表、视口与 `BTreeMap` 滚动偏移执行 `compute_layout_with_scroll_offsets`，再调用 `LayoutTree::display_list`
-- **THEN** 每条矩形绘制命令都对应布局树中某个可见节点的最终视觉边框盒与已解析绘制属性，命令裁剪等于对应节点最终 `clip_rect`；含滚动、粘性位移、固定隔离或隐藏裁剪时不在显示列表阶段二次求解
+- **THEN** 每条矩形绘制命令都对应布局树中某个可见节点的最终视觉边框盒与已解析绘制属性，命令裁剪等于对应节点最终 `clip_rect`；含逐轴滚动、粘性位移、固定隔离或隐藏裁剪时不在显示列表阶段二次求解
 
 #### Scenario: 兼容入口与显式两步流程一致
 
 - **WHEN** 分别调用 `build_display_list(root, sheet, target)`、`compute_layout(root, sheet, target).display_list()` 与空偏移表的显式滚动布局再生成显示列表
 - **THEN** 三个 `DisplayList` 的目标、清屏颜色、命令数量、顺序、几何、颜色与裁剪字段完全一致
 
+#### Scenario: 混合轴布局结果直接驱动显示列表
+
+- **WHEN** 对含 x/y 不同溢出模式、单轴滚动、单轴裁剪、逐轴粘性与固定隔离的视图执行显式滚动布局后调用 `display_list`
+- **THEN** 显示列表只读取布局树已计算的 `overflow_x`/`overflow_y` 结果、最终 `border_box`、合成 `clip_rect` 与可见性，不解析样式或重新执行逐轴求交
+
 ### Requirement: 布局树提供完整的基础几何、关系与稳定标识
 
-系统 SHALL 提供 `LayoutTree`、`LayoutNode` 与 `LayoutNodeId` 公开模型。`LayoutTree` SHALL 始终包含一个根节点；每个节点 SHALL 可查询唯一标识、父节点、子节点列表、标签、来源视图 ID 快照、从根到自身的子索引路径、正常流边框盒与内容盒、最终视觉 `border_box`、`content_box`、有效裁剪区域、可见性、层叠顺序、归一化定位元数据与滚动后最终视觉位移信息。节点标识 SHALL 在同一次布局结果内唯一，并在相同视图、样式、视口与偏移映射的重复计算中保持确定一致；粘性、固定、相对、绝对定位与祖先滚动累计不得改变直接父子关系、`children` 顺序、`source_path` 或节点身份。
+系统 SHALL 提供 `LayoutTree`、`LayoutNode` 与 `LayoutNodeId` 公开模型。`LayoutTree` SHALL 始终包含一个根节点；每个节点 SHALL 可查询唯一标识、父节点、子节点列表、标签、来源视图 ID 快照、从根到自身的子索引路径、正常流边框盒与内容盒、最终视觉 `border_box`、`content_box`、有效裁剪区域、可见性、层叠顺序、归一化定位元数据、滚动后最终视觉位移信息，以及权威逐轴溢出字段 `overflow_x: Overflow` 与 `overflow_y: Overflow`。`LayoutNode.overflow` SHALL 保留为兼容聚合投影：两轴相同时取该值，不同时按 `Scroll > Auto > Hidden > Visible` 选择；内部逻辑与混合轴调用方 SHALL 读取轴字段。节点标识 SHALL 在同一次布局结果内唯一，并在相同视图、样式、视口与偏移映射的重复计算中保持确定一致；粘性、固定、相对、绝对定位与逐轴祖先滚动累计不得改变直接父子关系、`children` 顺序、`source_path` 或节点身份。
 
 #### Scenario: 查询嵌套布局树的父子和来源关系
 
@@ -30,17 +35,22 @@
 
 #### Scenario: 重复计算产生确定结果
 
-- **WHEN** 对完全相同的含嵌套滚动、粘性、相对、绝对、固定、隐藏裁剪与显式 `z-index` 的视图、样式表、视口与偏移映射连续执行两次布局计算
-- **THEN** 两次结果的节点数量、节点标识、父子和来源路径、全部正常流与最终视觉矩形、滚动累计、粘性位移、可见性、裁剪区域与层叠顺序逐项相同
+- **WHEN** 对完全相同的含嵌套逐轴滚动、粘性、相对、绝对、固定、隐藏裁剪与显式 `z-index` 的视图、样式表、视口与偏移映射连续执行两次布局计算
+- **THEN** 两次结果的节点数量、节点标识、父子和来源路径、全部正常流与最终视觉矩形、逐轴滚动累计、粘性位移、`overflow_x`/`overflow_y`、`overflow` 投影、可见性、裁剪区域与层叠顺序逐项相同
 
 #### Scenario: 节点标识仅承诺单次布局修订内稳定
 
 - **WHEN** 公开布局结果、保存节点标识，并随后修改滚动偏移或重建视图
 - **THEN** 文档明确说明该标识只在当前 `LayoutTree` 内有效，不承诺节点增删、重排或重新滚动后仍指向同一视图节点；运行时滚动状态使用 `source_path` 而非旧 `LayoutNodeId`
 
+#### Scenario: LayoutNode 公开逐轴权威字段与聚合投影
+
+- **WHEN** 分别布局两轴相同的容器与混合轴容器（例如 x=`Visible`、y=`Scroll`，或 x=`Hidden`、y=`Visible`）
+- **THEN** `LayoutNode.overflow_x`/`overflow_y` 精确保存解析后的权威值；`LayoutNode.overflow` 在两轴相同时等于该值，不同时分别投影为 `Scroll` 与 `Hidden`，且布局、裁剪和命中行为不反向依赖投影
+
 ### Requirement: 当前像素盒模型产生可查询的边框盒与内容盒
 
-系统 SHALL 在既有像素兼容盒模型上输出显式几何：根节点、行/列 flex、自动尺寸、`box-sizing`、`min/max`、独立 `row-gap`/`column-gap` 与百分比尺寸均保持既有正常流求解。`Position::Sticky` SHALL 与 `Static` 等价参与正常流、flex 分组、主轴推进、`order`、`grow`/`shrink`、交叉轴拉伸、gap、父容器尺寸与固有尺寸计算；其子节点按未移位正常流 `content_box` 排布。`Position::Absolute` 与 `Fixed` 不参与父级正常流尺寸贡献，分别以最近定位祖先或目标视口为包含块求解。`Scroll`/`Auto` 滚动偏移 SHALL 只进入最终视觉阶段，`Hidden` 只裁剪；祖先滚动累计平移非固定后代，平移后的最终 `content_box` 仍由最终 `border_box` 按 padding 内缩得到。粘性节点位于滚动容器内时使用滚动后的基础几何与滚动视口求解，固定节点及固定子树隔离祖先滚动偏移。
+系统 SHALL 在既有像素兼容盒模型上输出显式几何：根节点、行/列 flex、自动尺寸、`box-sizing`、`min/max`、独立 `row-gap`/`column-gap` 与百分比尺寸均保持既有正常流求解。`Position::Sticky` SHALL 与 `Static` 等价参与正常流、flex 分组、主轴推进、`order`、`grow`/`shrink`、交叉轴拉伸、gap、父容器尺寸与固有尺寸计算；其子节点按未移位正常流 `content_box` 排布。`Position::Absolute` 与 `Fixed` 不参与父级正常流尺寸贡献，分别以最近定位祖先或目标视口为包含块求解。逐轴 `Scroll`/`Auto` 滚动偏移 SHALL 只进入最终视觉阶段，各轴 `Visible` 不裁剪不滚动、`Hidden` 只裁剪不滚动；祖先滚动累计按轴平移非固定后代，平移后的最终 `content_box` 仍由最终 `border_box` 按 padding 内缩得到。粘性节点位于逐轴滚动容器内时按轴使用最近同轴可滚动祖先滚动后的基础几何与该轴滚动视口求解，固定节点及固定子树隔离祖先两轴滚动偏移。
 
 #### Scenario: 现有嵌套面板坐标保持不变
 
@@ -80,7 +90,7 @@
 #### Scenario: 固定节点内容盒隔离祖先偏移并作为绝对后代包含块
 
 - **WHEN** 固定节点位于设置非零相对偏移、滚动偏移或粘性视觉位移的祖先内，其内部包含设置相对偏移的正常流后代、粘性子节点与设置绝对定位的后代
-- **THEN** 固定节点及其内部正常流、相对、绝对与粘性后代不累计固定节点之上祖先的相对偏移、滚动偏移或粘性视觉位移，固定节点内部的相对偏移、自有滚动与粘性位移仍按本地规则累计；固定节点自身 `relative_offset` 为 `(0, 0)`，其解析后的正常流 `content_box` 作为内部绝对后代的最近定位祖先包含块，且所有最终 `content_box` 仍为最终 `border_box` 的 padding 内缩
+- **THEN** 固定节点及其内部正常流、相对、绝对与粘性后代不累计固定节点之上祖先的相对偏移、滚动偏移或粘性视觉位移，固定节点内部的相对偏移、自有逐轴滚动与粘性位移仍按本地规则累计；固定节点自身 `relative_offset` 为 `(0, 0)`，其解析后的正常流 `content_box` 作为内部绝对后代的最近定位祖先包含块，且所有最终 `content_box` 仍为最终 `border_box` 的 padding 内缩
 
 #### Scenario: 粘性节点保持正常流占位而位移只进入最终视觉几何
 
@@ -112,9 +122,14 @@
 - **WHEN** padding 大于边框盒尺寸、容器没有可滚动范围、零视口或滚动偏移超出范围
 - **THEN** 内容盒宽高非负且不越出最终边框盒，超出范围的滚动偏移归一化为该轴最大值，空范围为零，不出现负尺寸、非有限值或 panic
 
+#### Scenario: 逐轴滚动只更新对应轴最终几何
+
+- **WHEN** 对同一视图仅修改 `overflow_x` 或仅修改 `overflow_y`，并施加有限双轴 `ScrollOffset`，其中另一轴为 `Visible` 或 `Hidden`
+- **THEN** 正常流几何和层叠完全不变；仅 `Scroll`/`Auto` 轴累计对应滚动平移，`Visible`/`Hidden` 轴滚偏移归零，最终 `content_box` 始终位于最终 `border_box` 内
+
 ### Requirement: 有效裁剪、可见性与层叠顺序由布局树统一表达
 
-系统 SHALL 为每个布局节点计算有限、宽高非负的最终 `clip_rect`。有效裁剪从目标视口开始；路径上的 `Hidden`、`Scroll` 与 `Auto` 祖先均以其最终视觉 `border_box` 裁剪非固定后代，`Scroll`/`Auto` 的滚动平移与裁剪使用同一最终几何。`Position::Sticky` SHALL NOT 重置继承裁剪；`Position::Fixed` SHALL 将裁剪基准重置为目标视口并隔离祖先滚动与裁剪，后续嵌套固定节点再次重置。节点自身 SHALL NOT 因自身 `Hidden`/`Scroll`/`Auto` 被裁剪；无正面积交集时 `clip_rect` 为确定空矩形。节点仅在最终视觉 `border_box` 与有效裁剪有正面积交集时 `visible = true`。`stacking_order` SHALL 继续按既有根先序、显式整数 `z-index` 上下文、负/正常/正分组、同值源先序与子上下文原子规则计算；`Overflow` 模式与滚动偏移 SHALL NOT 改变 `z_index`、`stacking_context` 或 `stacking_order`。
+系统 SHALL 为每个布局节点计算有限、宽高非负的最终 `clip_rect`。有效裁剪从目标视口开始，在内部以 x、y 两个区间逐轴累计；路径上的祖先仅在其对应轴为 `Hidden`、`Scroll` 或 `Auto` 时，才把该轴区间与该祖先最终视觉 `border_box` 的该轴区间求交，`Visible` 轴保留当前区间。逐轴 `Scroll`/`Auto` 的滚动平移与裁剪使用同一最终几何。`Position::Sticky` SHALL NOT 重置继承裁剪；`Position::Fixed` SHALL 同时把 x、y 两轴裁剪基准重置为目标视口并隔离祖先滚动与裁剪，后续嵌套固定节点再次重置。节点自身 SHALL NOT 因自身逐轴 `Hidden`/`Scroll`/`Auto` 被裁剪；两个区间合成为单个 `clip_rect`，任一轴无正面积交集时 `clip_rect` 为确定空矩形。节点仅在最终视觉 `border_box` 与有效裁剪在 x、y 两轴均有正面积交集时 `visible = true`。`stacking_order` SHALL 继续按既有根先序、显式整数 `z-index` 上下文、负/正常/正分组、同值源先序与子上下文原子规则计算；逐轴 `Overflow` 模式与滚动偏移 SHALL NOT 改变 `z_index`、`stacking_context` 或 `stacking_order`。
 
 #### Scenario: 视口外节点不可见
 
@@ -129,12 +144,12 @@
 #### Scenario: 隐藏祖先裁剪后代而不裁剪自身
 
 - **WHEN** 可见节点设置 `overflow: hidden`、`scroll` 或 `auto` 且其最终视觉边框盒位于继承的裁剪区域内，其后代包含正常流、相对、绝对、固定与粘性节点并覆盖边框盒内外
-- **THEN** 该节点自身保持 `visible`、可使用继承的 `clip_rect` 绘制与命中；所有非固定后代（包括粘性节点）的 `clip_rect` 被限制为继承裁剪与该节点最终视觉边框盒的有效交集，交集外后代不可见且不命中
+- **THEN** 该节点自身保持 `visible`、可使用继承的 `clip_rect` 绘制与命中；所有非固定后代（包括粘性节点）的 `clip_rect` 在其对应裁剪轴被限制为继承裁剪与该节点最终视觉边框盒的有效交集，交集外后代不可见且不命中
 
 #### Scenario: 嵌套隐藏祖先产生逐层交集或空裁剪
 
 - **WHEN** 正常流、相对、绝对或粘性节点路径上存在多个隐藏或滚动祖先，或任一祖先最终视觉边框盒与继承裁剪仅在边界接触、零面积或不相交
-- **THEN** 有效裁剪区为全部正面积交集的逐层结果，粘性节点不重置该交集，嵌套滚动偏移逐层累计；无正面积交集时为确定的有限零宽高矩形，节点不可见，最终视觉几何与父子关系保持不变
+- **THEN** 有效裁剪区为全部正面积逐轴交集的逐层结果，粘性节点不重置该交集，嵌套滚动偏移逐轴累计；任一轴无正面积交集时为确定的有限零宽高矩形，节点不可见，最终视觉几何与父子关系保持不变
 
 #### Scenario: 相对偏移更新最终裁剪但不改变层叠
 
@@ -186,9 +201,14 @@
 - **WHEN** 对同一含重叠父子与兄弟的视图只改变 `overflow`、滚动偏移或粘性视觉位移，不修改 `z-index`
 - **THEN** 节点 `z_index`、`stacking_context` 与 `stacking_order` 与零偏移基线逐项一致，滚动后的显示顺序与命中优先级仍只由最终 `stacking_order` 决定
 
+#### Scenario: 混合轴裁剪合成单一 clip_rect
+
+- **WHEN** 路径上的祖先 A 仅裁剪 x 轴、祖先 B 仅裁剪 y 轴，且目标节点的最终视觉边框盒跨过两个祖先边框
+- **THEN** 内部先分别计算 x、y 区间交集再合成为唯一的 `clip_rect`，不把 `Visible` 轴误裁到祖先边框盒；两轴均有正面积时 `visible = true`，任一轴无正面积时归一化为确定空矩形且节点不可见
+
 ### Requirement: 基础几何类型提供一致、安全的包含与相交查询
 
-`rgui-graphics-core` SHALL 提供 `Point` 类型，并为 `Rect` 提供点包含与矩形相交查询。`Rect::contains(Point)` SHALL 使用左/上包含、右/下不包含的半开区间；`Rect::intersection(Rect)` SHALL 仅在两矩形具有正面积重叠时返回交集，不得以边界接触视为相交。滚动容器裁剪、滚动后最终边框盒、命中与显示命令 SHALL 复用同一几何语义；两个查询在非法或非有限输入下 SHALL 安全返回 `false` 或 `None`。
+`rgui-graphics-core` SHALL 提供 `Point` 类型，并为 `Rect` 提供点包含与矩形相交查询。`Rect::contains(Point)` SHALL 使用左/上包含、右/下不包含的半开区间；`Rect::intersection(Rect)` SHALL 仅在两矩形具有正面积重叠时返回交集，不得以边界接触视为相交。逐轴滚动容器裁剪、内部区间求交与合成后的最终 `clip_rect`、命中与显示命令 SHALL 复用同一几何语义；两个查询在非法或非有限输入下 SHALL 安全返回 `false` 或 `None`。实现逐轴裁剪时 SHALL 通过条件区间求交保留 `Visible` 轴，不得直接对两轴均调用 `Rect::intersection` 造成误裁。
 
 #### Scenario: 半开边界点判定
 
@@ -205,9 +225,14 @@
 - **WHEN** 向 `Rect::contains` 传入含 `NaN` 或无穷坐标的点，或向 `intersection` 传入宽高非正、含非有限边界的矩形
 - **THEN** 返回 `false` 或 `None`，不发生 panic 或产生不确定结果
 
+#### Scenario: 单轴裁剪不依赖普通二维交集
+
+- **WHEN** 继承视口 x 区间为 `[0, 320]`、y 区间为 `[0, 200]`，祖先设置 `overflow_x: hidden`、`overflow_y: visible` 且边框盒为 `(0, 0, 100, 50)`
+- **THEN** x 区间与 `[0, 100]` 求交、y 区间保持 `[0, 200]`，合成 `clip_rect` 为 `(0, 0, 100, 200)`，不会因调用二维 `Rect::intersection` 被误裁成高度 `50`
+
 ### Requirement: 命中测试返回最上层可见节点
 
-系统 SHALL 提供 `LayoutTree::hit_test(Point) -> Option<LayoutNodeId>`。命中测试 SHALL 忽略非有限查询点与不可见节点，按 `stacking_order` 从高到低检查；仅当点同时被节点最终有效 `clip_rect` 与最终视觉 `border_box` 包含时返回该节点 ID，并立即停止。背景色、边框是否存在 SHALL NOT 影响资格；滚动累计、相对偏移、绝对/固定求解与粘性位移后的最终几何 SHALL 是唯一命中几何，命中阶段不得重新求解滚动或定位。
+系统 SHALL 提供 `LayoutTree::hit_test(Point) -> Option<LayoutNodeId>`。命中测试 SHALL 忽略非有限查询点与不可见节点，按 `stacking_order` 从高到低检查；仅当点同时被节点最终有效 `clip_rect` 与最终视觉 `border_box` 包含时返回该节点 ID，并立即停止。背景色、边框是否存在 SHALL NOT 影响资格；逐轴滚动累计、相对偏移、绝对/固定求解与粘性位移后的最终几何 SHALL 是唯一命中几何，命中阶段不得重新求解滚动、逐轴裁剪或定位。
 
 #### Scenario: 重叠兄弟节点由上层节点获胜
 
@@ -229,9 +254,14 @@
 - **WHEN** 目标点位于节点最终视觉左/上边界或位于裁剪区域内，或位于节点最终视觉右/下边界、有效裁剪之外、视口外，或者节点经滚动、粘性位移后原位置点位于最终边框盒之外
 - **THEN** 前者按对应节点与裁剪条件命中，后者返回 `None` 或不返回该节点，滚动或粘性位移前的位置不得继续命中
 
+#### Scenario: 单轴裁剪下的命中区域
+
+- **WHEN** 节点位于仅 x 轴裁剪的祖先内，且祖先 y 轴为 `Visible`；查询点位于节点最终边框盒内、祖先 y 范围外但视口内，或位于祖先 x 范围外
+- **THEN** 前者在该轴裁剪与视口有效合成区域内可命中节点，后者被 `clip_rect` 排除而不可命中；命中不再以某一轴的二维交集误裁另一轴
+
 ### Requirement: 非法或极端数值不会污染布局树与查询结果
 
-系统 SHALL 将非有限或负的 `Length`、margin、padding、间距与约束归一化为确定有效值，将非有限 `Inset` 归一化为零并保留绝对/固定/粘性的“已指定”语义。`ScrollOffset` 每轴 SHALL 按确定顺序归一化：非有限值归零、负值归零、正值先钳制到 `MAX_LAYOUT_EXTENT`，再钳制到容器该轴 `[0, max_scroll]`；累计、滚动范围、百分比换算、定位求解、裁剪交集与最终几何 SHALL 使用 `f64` 中间精度并保持有限。所有最终矩形 SHALL 坐标有限、宽高非负、`content_box` 不越出 `border_box`。未知 `source_path`、非滚动容器、零视口、空滚动范围、嵌套滚动、滚动中粘性与固定组合、重复布局 SHALL NOT 导致 panic、非有限几何或不确定结果。
+系统 SHALL 将非有限或负的 `Length`、margin、padding、间距与约束归一化为确定有效值，将非有限 `Inset` 归一化为零并保留绝对/固定/粘性的“已指定”语义。`ScrollOffset` 每轴 SHALL 独立按确定顺序归一化：非有限值归零、负值归零、正值先钳制到 `MAX_LAYOUT_EXTENT`，再钳制到容器该轴 `[0, max_scroll]`；逐轴累计、范围、百分比换算、定位求解、区间求交与最终几何 SHALL 使用 `f64` 中间精度并保持有限。所有最终矩形 SHALL 坐标有限、宽高非负、`content_box` 不越出 `border_box`，混合轴 `clip_rect` SHALL 在任一轴无正面积时归一化为确定空矩形且不引入 `NaN`/无穷。未知 `source_path`、非滚动容器、零视口、空滚动范围、嵌套逐轴滚动、滚动中粘性与固定组合、重复布局 SHALL NOT 导致 panic、非有限几何或不确定结果。
 
 #### Scenario: 非有限与负尺寸被归一化
 
@@ -273,9 +303,14 @@
 - **WHEN** 调用方向 `hit_test` 传入含 `NaN` 或无穷坐标的 `Point`
 - **THEN** 返回 `None`，不 panic，也不命中任意节点
 
+#### Scenario: 逐轴非有限偏移与裁剪区间互不污染
+
+- **WHEN** 混合轴容器输入 `ScrollOffset { x: NaN, y: 50.0 }`、极端负数或超过对应轴范围的值，且祖先路径同时含单轴裁剪
+- **THEN** 每个轴独立归一化并钳制，`Visible` 轴不产生平移或额外裁剪，任一轴无正交集时 `clip_rect` 为有限空矩形，另一轴记录仍不泄漏为非法值，重复布局逐项一致
+
 ### Requirement: 布局与命中改造保持现有渲染与架构兼容
 
-系统 SHALL 保持现有组件包、垂直切片、CPU/GPU 渲染契约与依赖方向不变。零滚动偏移、`Visible`、`Hidden` 与既有定位场景的布局坐标、绘制顺序与可见像素 SHALL 保持不变；含滚动容器、嵌套滚动、滚动中粘性、固定逃逸与裁剪的场景 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 共同消费，在既有容差内一致。命中几何必须与绘制使用的最终视觉几何一致。`rgui-graphics-core` SHALL 继续不依赖语言层或上层包，组件 SHALL 继续只直接依赖 `rgui-lang` 与 `rgui-graphics-core`；工作区不得出现反向边、循环依赖、`unsafe`、运行期动态解释器、JIT 或 tracing GC。
+系统 SHALL 保持现有组件包、垂直切片、CPU/GPU 渲染契约与依赖方向不变。零滚动偏移、单值 `overflow`、`Visible`、`Hidden` 与既有定位场景的布局坐标、绘制顺序与可见像素 SHALL 保持不变；含逐轴滚动容器、混合轴裁剪、嵌套滚动、滚动中粘性、固定逃逸与裁剪的场景 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 共同消费，在既有容差内一致。命中几何必须与绘制使用的最终视觉几何一致。`rgui-graphics-core` SHALL 继续不依赖语言层或上层包，组件 SHALL 继续只直接依赖 `rgui-lang` 与 `rgui-graphics-core`；工作区不得出现反向边、循环依赖、`unsafe`、运行期动态解释器、JIT 或 tracing GC。
 
 #### Scenario: 现有布局与垂直切片回归通过
 
@@ -292,16 +327,21 @@
 - **WHEN** 执行工作区依赖策略、运行期依赖审计与源码静态检查
 - **THEN** 依赖拓扑仍为向下无环，组件直接依赖集合未扩张，不出现 `unsafe`、动态解释器、JIT 或 GC 依赖
 
+#### Scenario: 混合轴布局与旧 API 兼容
+
+- **WHEN** 对既有只使用单个 `overflow` 字段的程序与新增使用 `overflow_x`/`overflow_y` 的程序分别执行布局、显示、命中与双后端渲染
+- **THEN** 旧程序结果与基线逐项一致，新混合轴程序在同一布局树中正确表达并渲染单轴裁剪与独立滚动，两个后端消费同一显示列表且依赖红线保持不变
+
 ### Requirement: 布局真值与限制具备可执行文档和蓝图证据
 
-系统 SHALL 提供布局与几何查询文档，说明公开 API、盒模型、半开命中、视口与容器裁剪、四变体 `Overflow`、`ScrollOffset` 归一化、`compute_layout_with_scroll_offsets`、稳定 `source_path` 键、滚动范围与嵌套累计、滚动中的粘性与固定隔离、层叠顺序、节点标识有效期、确定性规则与尚未支持能力。迭代完成后 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录版本 `1.10`、实际验证命令、双后端结果与剩余差距，不把本轮描述为完整 CSS 滚动或完整布局系统。
+系统 SHALL 提供布局与几何查询文档，说明公开 API、盒模型、半开命中、视口与容器的逐轴裁剪、四变体 `Overflow`、`overflow_x`/`overflow_y` 公开字段与级联、兼容聚合投影、`ScrollOffset` 归一化、`compute_layout_with_scroll_offsets`、稳定 `source_path` 键、逐轴滚动范围与嵌套累计、逐轴粘性与固定隔离、层叠顺序、节点标识有效期、确定性规则与尚未支持能力。迭代完成后 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录版本 `1.11`、实际验证命令、双后端结果与剩余差距，不把本轮描述为完整 CSS 滚动或完整布局系统。
 
 #### Scenario: 文档解释当前能力与限制
 
 - **WHEN** 开发者只阅读布局/几何文档、语言子集、架构文档与蓝图
-- **THEN** 能确认如何以零偏移或显式偏移计算布局、查询滚动后几何、生成显示列表与执行命中，理解 `Visible`/`Hidden`/`Scroll`/`Auto`、滚动范围、嵌套累计、滚动中粘性与固定逃逸；同时明确滚动条、惯性/吸附、滚动事件、分轴 `overflow`、完整 CSS 滚动包含块、`clip-path`、`transform`/`translate`、grid、增量布局与稳定跨修订节点身份仍未实现
+- **THEN** 能确认如何以零偏移或显式偏移计算布局、查询逐轴滚动后几何、生成显示列表与执行命中，理解 `Visible`/`Hidden`/`Scroll`/`Auto` 的轴语义、`overflow` 简写与 `overflow-x`/`overflow-y` 覆盖顺序、兼容投影、逐轴范围、嵌套累计、逐轴粘性与固定逃逸；同时明确滚动条、惯性/吸附、滚动事件、完整 CSS 滚动包含块、`clip-path`、`transform`/`translate`、grid、增量布局与稳定跨修订节点身份仍未实现
 
 #### Scenario: 蓝图记录迭代证据
 
 - **WHEN** 本轮验证完成后检查蓝图第 6.1 与 6.4 节、成熟度/版本表与验证记录
-- **THEN** 成熟度、覆盖能力、剩余差距、版本 `1.10`、测试数量、CPU/GPU 一致性与审查证据均与实际执行结果一致，且不声称已实现完整滚动系统或未验证能力
+- **THEN** 成熟度、覆盖能力、剩余差距、版本 `1.11`、测试数量、CPU/GPU 一致性与审查证据均与实际执行结果一致，且不声称已实现完整滚动系统或未验证能力

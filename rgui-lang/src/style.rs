@@ -130,6 +130,8 @@ pub struct Style {
     pub max_height: Option<Length>,
     pub box_sizing: Option<BoxSizing>,
     pub overflow: Option<Overflow>,
+    pub overflow_x: Option<Overflow>,
+    pub overflow_y: Option<Overflow>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
     pub flex_basis: Option<FlexBasis>,
@@ -208,7 +210,14 @@ impl Style {
         self.min_height = other.min_height.or(self.min_height);
         self.max_height = other.max_height.or(self.max_height);
         self.box_sizing = other.box_sizing.or(self.box_sizing);
-        self.overflow = other.overflow.or(self.overflow);
+        if let Some(shorthand) = other.overflow {
+            self.overflow = Some(shorthand);
+            self.overflow_x = other.overflow_x;
+            self.overflow_y = other.overflow_y;
+        } else {
+            self.overflow_x = other.overflow_x.or(self.overflow_x);
+            self.overflow_y = other.overflow_y.or(self.overflow_y);
+        }
         self.flex_grow = other.flex_grow.or(self.flex_grow);
         self.flex_shrink = other.flex_shrink.or(self.flex_shrink);
         self.flex_basis = other.flex_basis.or(self.flex_basis);

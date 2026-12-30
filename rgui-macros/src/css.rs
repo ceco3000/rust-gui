@@ -19,6 +19,8 @@ struct StyleSpec {
     max_height: Option<LengthSpec>,
     box_sizing: Option<BoxSizingSpec>,
     overflow: Option<OverflowSpec>,
+    overflow_x: Option<OverflowSpec>,
+    overflow_y: Option<OverflowSpec>,
     flex_grow: Option<f32>,
     flex_shrink: Option<f32>,
     flex_basis: Option<FlexBasis>,
@@ -341,7 +343,14 @@ impl<'a> CssParser<'a> {
             "min-height" => style.min_height = Some(self.parse_length(value, property)?),
             "max-height" => style.max_height = Some(self.parse_length(value, property)?),
             "box-sizing" => style.box_sizing = Some(self.parse_box_sizing(value)?),
-            "overflow" => style.overflow = Some(self.parse_overflow(value)?),
+            "overflow" => {
+                let overflow = self.parse_overflow(property, value)?;
+                style.overflow = Some(overflow);
+                style.overflow_x = Some(overflow);
+                style.overflow_y = Some(overflow);
+            }
+            "overflow-x" => style.overflow_x = Some(self.parse_overflow(property, value)?),
+            "overflow-y" => style.overflow_y = Some(self.parse_overflow(property, value)?),
             "flex-grow" => style.flex_grow = Some(self.parse_weight(value)?),
             "flex-shrink" => style.flex_shrink = Some(self.parse_weight(value)?),
             "flex-basis" => {
@@ -472,13 +481,13 @@ impl<'a> CssParser<'a> {
         }
     }
 
-    fn parse_overflow(&self, value: &str) -> syn::Result<OverflowSpec> {
+    fn parse_overflow(&self, property: &str, value: &str) -> syn::Result<OverflowSpec> {
         match value {
             "visible" => Ok(OverflowSpec::Visible),
             "hidden" => Ok(OverflowSpec::Hidden),
             "scroll" => Ok(OverflowSpec::Scroll),
             "auto" => Ok(OverflowSpec::Auto),
-            _ => Err(self.error(format!("不支持的 overflow 值 '{value}'"))),
+            _ => Err(self.error(format!("不支持的 {property} 值 '{value}'"))),
         }
     }
 
@@ -702,12 +711,9 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         BoxSizingSpec::BorderBox => quote! { rgui_lang::BoxSizing::BorderBox },
         BoxSizingSpec::ContentBox => quote! { rgui_lang::BoxSizing::ContentBox },
     }));
-    let overflow = expand_optional(style.overflow.map(|overflow| match overflow {
-        OverflowSpec::Visible => quote! { rgui_lang::Overflow::Visible },
-        OverflowSpec::Hidden => quote! { rgui_lang::Overflow::Hidden },
-        OverflowSpec::Scroll => quote! { rgui_lang::Overflow::Scroll },
-        OverflowSpec::Auto => quote! { rgui_lang::Overflow::Auto },
-    }));
+    let overflow = expand_optional(style.overflow.map(expand_overflow));
+    let overflow_x = expand_optional(style.overflow_x.map(expand_overflow));
+    let overflow_y = expand_optional(style.overflow_y.map(expand_overflow));
     let flex_grow = expand_optional(style.flex_grow.map(expand_float));
     let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));
     let flex_basis = expand_optional(style.flex_basis.map(|basis| match basis {
@@ -797,6 +803,8 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             max_height: #max_height,
             box_sizing: #box_sizing,
             overflow: #overflow,
+            overflow_x: #overflow_x,
+            overflow_y: #overflow_y,
             flex_grow: #flex_grow,
             flex_shrink: #flex_shrink,
             flex_basis: #flex_basis,
@@ -824,6 +832,15 @@ fn expand_optional(value: Option<TokenStream>) -> TokenStream {
     match value {
         Some(value) => quote! { ::std::option::Option::Some(#value) },
         None => quote! { ::std::option::Option::None },
+    }
+}
+
+fn expand_overflow(overflow: OverflowSpec) -> TokenStream {
+    match overflow {
+        OverflowSpec::Visible => quote! { rgui_lang::Overflow::Visible },
+        OverflowSpec::Hidden => quote! { rgui_lang::Overflow::Hidden },
+        OverflowSpec::Scroll => quote! { rgui_lang::Overflow::Scroll },
+        OverflowSpec::Auto => quote! { rgui_lang::Overflow::Auto },
     }
 }
 

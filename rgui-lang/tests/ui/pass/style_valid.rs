@@ -38,6 +38,9 @@ fn main() {
         .overflow-auto { overflow: auto; }
         .overflow-last-wins { overflow: visible; overflow: hidden; overflow: visible; }
         .overflow-scroll-last-wins { overflow: visible; overflow: scroll; overflow: auto; overflow: hidden; }
+        .overflow-per-axis-shorthand-then-axis { overflow: hidden; overflow-x: visible; }
+        .overflow-per-axis-axis-then-shorthand { overflow-x: scroll; overflow: auto; }
+        .overflow-per-axis-mixed { overflow-x: hidden; overflow-y: visible; }
         .z-index-values {
             z-index: auto;
             z-index: -2147483648;

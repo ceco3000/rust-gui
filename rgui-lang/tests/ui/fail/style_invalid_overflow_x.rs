@@ -1,3 +1,3 @@
 fn main() {
-    let _ = rgui_lang::style! { ".x { overflow-x: hidden; }" };
+    let _ = rgui_lang::style! { ".x { overflow-x: clip; }" };
 }

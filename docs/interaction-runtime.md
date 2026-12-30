@@ -1,6 +1,6 @@
 # rgui 无窗口交互运行时说明
 
-本文记录 `rgui-runtime` 中的 `InteractionRuntime<M>` 已经建立的无窗口交互子集：规范化输入、布局同步、点击路由与冒泡、可见按钮焦点、键盘激活、确定性滚轮滚动、类型化消息输出以及确定性重放。调度与失效合并由同 crate 并列的 `RuntimeScheduler<M>` 提供，见 [无窗口确定性调度与失效基础说明](runtime-scheduling.md)。交互行为规格位于 `openspec/changes/layout-scroll-container-foundation/`，本轮能力不代表完整的 GUI 运行时。
+本文记录 `rgui-runtime` 中的 `InteractionRuntime<M>` 已经建立的无窗口交互子集：规范化输入、布局同步、点击路由与冒泡、可见按钮焦点、键盘激活、确定性逐轴滚轮滚动、类型化消息输出以及确定性重放。调度与失效合并由同 crate 并列的 `RuntimeScheduler<M>` 提供，见 [无窗口确定性调度与失效基础说明](runtime-scheduling.md)。交互行为规格位于 `openspec/changes/layout-per-axis-overflow-foundation/`，本轮能力不代表完整的 GUI 运行时。
 
 ## 1. 定位与边界
 
@@ -65,15 +65,15 @@ impl<M: Clone> InteractionRuntime<M> {
 - 有限坐标的 `PointerRelease` 只有在已有按下状态、布局修订号未变化且释放点命中同一节点时才形成点击；错位释放会消耗按下次态但不产生消息。
 - 坐标包含 `NaN` 或正负无穷时，`PointerMove`、`PointerPress` 与 `PointerRelease` 均返回空消息，并且不修改按下次态或焦点。无效 `PointerRelease` 不会清除已有按下状态。
 - `KeyDown` 与 `KeyUp` 表示 `Tab`、`Enter`、`Space` 的按下和释放；`Modifiers.shift` 当前只影响 `Tab` 的方向。
-- `Wheel { position, delta }` 要求位置与增量均为有限值；任一坐标或分量为 `NaN`/无穷时安全忽略，返回空消息且不修改任何状态。有效输入先经当前布局 `hit_test` 定位目标节点，再自该节点沿父链查找最近 `Scroll`/`Auto` 滚动容器；无命中或没有可滚动祖先时保持现有状态不变。
-- 滚轮命中容器后，按其稳定 `source_path` 读取当前偏移，将 `delta.x`/`delta.y` 分别累加到已有偏移，再经 `compute_layout_with_scroll_offsets` 归一化并钳制到该容器每轴 `[0, max_scroll]`，随后保存实际生效偏移与重算后的布局。`Wheel` 始终返回空消息，不形成点击、不改变按下次态或焦点，也不清除已有按下状态。
+- `Wheel { position, delta }` 要求 `position.x`、`position.y`、`delta.x`、`delta.y` 四个分量全部有限；任一分量为 `NaN`/无穷时整体安全忽略，返回空消息且不修改任何状态。有效输入先经当前布局 `hit_test` 定位目标节点，再自该节点分别沿父链为 x/y 轴查找最近同轴 `Scroll`/`Auto` 容器，两轴允许命中不同容器；无命中或两轴均没有可滚动祖先时保持现有状态不变。
+- 滚轮命中容器后，按其稳定 `source_path` 读取当前偏移，将 `delta.x`/`delta.y` 分别累加到 x/y 对应容器的对应轴；随后仅调用一次 `compute_layout_with_scroll_offsets`，逐轴归一化并钳制到各可滚动轴 `[0, max_scroll]`，保存实际生效偏移与重算后的布局。`Wheel` 始终返回空消息，不形成点击、不改变按下次态或焦点，也不清除已有按下状态。
 
 ## 4. 同步与修订
 
-- `InteractionRuntime::new` 以零滚动状态调用 `compute_layout_with_scroll_offsets`；`sync` 使用传入的 `ViewNode`、`StyleSheet` 与 `RenderTarget` 先计算零偏移基础布局，再保留仍在且仍为 `Scroll`/`Auto` 的滚动路径，重新代入并钳制后生成唯一当前布局。事件绑定、命中几何与焦点候选因此共享同一份当前布局。
+- `InteractionRuntime::new` 以零滚动状态调用 `compute_layout_with_scroll_offsets`；`sync` 使用传入的 `ViewNode`、`StyleSheet` 与 `RenderTarget` 先计算零偏移基础布局，再保留仍存在且任一轴仍为 `Scroll`/`Auto` 的滚动路径，重新代入并按新范围逐轴钳制后生成唯一当前布局。事件绑定、命中几何与焦点候选因此共享同一份当前布局。
 - 构造时内部修订号从 `1` 开始；每次 `sync` 以饱和递增更新修订号、替换当前视图与布局，并无条件清除尚未完成的按下次态。
 - `sync` 本身不产生消息。调用方应先按顺序应用 `dispatch` 返回的消息，自行判断状态是否变化，再重建视图并显式调用 `sync`。
-- `sync` 清理滚动状态：保留 `source_path` 仍存在且节点仍为 `Scroll`/`Auto` 的候选路径，清除消失、变为非滚动或其他失效路径的条目；保留项按新布局的实际范围重新钳制并回写为规范化偏移。节点顺序、滚动状态与重放结果由有序映射确定，不依赖哈希遍历顺序。
+- `sync` 清理滚动状态：保留 `source_path` 仍存在且任一轴仍为 `Scroll`/`Auto` 的候选路径，清除消失或两轴均不可滚动的条目；保留项按新布局的实际范围逐轴重新钳制并回写为规范化偏移，变为不可滚动的轴归零。节点顺序、滚动状态与重放结果由有序映射确定，不依赖哈希遍历顺序。
 - `sync` 会按 `source_path + source_id + visible + Tag::Button` 复核焦点：同一来源路径、同一 `source_id`（包括两者均为 `None`）且仍为可见按钮时保留焦点并更新为新的节点 ID；否则清除焦点。
 - 焦点失效时不会自动转移到其他按钮。`InteractionRuntime` 本身不提供自动失效传播、布局重排调度或稳定列表 key；`RuntimeScheduler<M>` 已提供显式失效分类与帧请求合并，但不包含树级失效传播、增量布局或稳定节点身份。
 
@@ -156,7 +156,7 @@ impl VerticalSliceSession {
 ## 10. 本轮非目标
 
 - 不实现原生窗口、操作系统事件循环、IME、剪贴板、拖放或系统对话框。
-- 不实现 pointer capture、hover、disabled 状态、右键、双击、多点触控；滚轮仅提供上述确定性偏移累计与布局重算，不实现平台原生滚轮事件、滚动条、惯性/吸附、分轴滚动隔离或滚动事件消息。
+- 不实现 pointer capture、hover、disabled 状态、右键、双击、多点触控；滚轮仅提供上述确定性逐轴偏移累计与布局重算，不实现平台原生滚轮事件、滚动条、惯性/吸附或滚动事件消息。
 - 不实现快捷键优先级、焦点陷阱、焦点恢复、禁用控件过滤或完整键盘导航。
 - `InteractionRuntime` 本身不实现异步执行器、真实时钟、后台任务、动画、失效传播或帧调度；同 crate 的 `RuntimeScheduler` 已提供逻辑时间、定时器、任务句柄、显式失效分类与帧请求合并，但不提供真实异步执行、树级失效传播、增量布局或错误边界。
 - 不实现无障碍语义树、平台无障碍桥接或国际化输入行为。

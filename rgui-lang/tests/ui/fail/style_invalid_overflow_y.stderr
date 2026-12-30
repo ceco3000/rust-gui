@@ -1,5 +1,5 @@
-error: 不支持的 CSS 属性 'overflow-y'
+error: 不支持的 overflow-y 值 'Auto'
  --> tests/ui/fail/style_invalid_overflow_y.rs:2:33
   |
-2 |     let _ = rgui_lang::style! { ".x { overflow-y: hidden; }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 |     let _ = rgui_lang::style! { ".x { overflow-y: Auto; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^

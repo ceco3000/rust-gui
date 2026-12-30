@@ -698,6 +698,63 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 24. 2026-12-30：逐轴 Overflow 与确定性逐轴滚动基础迭代
+
+### 24.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-per-axis-overflow-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-per-axis-verify-XbumEB/`，全部退出码为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-lang --test style_model --test style_macro --test layout_per_axis_overflow --test layout_per_axis_clipping --test layout_per_axis_positioning
+cargo test -p rgui-lang --test compile_fail -- --nocapture
+cargo test -p rgui-runtime --test wheel_scroll --test wheel_per_axis
+cargo test -p rgui-vertical-slice --test per_axis_overflow -- --nocapture
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-per-axis-overflow-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `69` 个 test-result 分组，`387 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed`。
+- `cargo test -p rgui-lang --test style_model --test style_macro --test layout_per_axis_overflow --test layout_per_axis_clipping --test layout_per_axis_positioning`：退出码 `0`，共 `45 passed / 0 failed`（`style_model` `17`、`style_macro` `20`、`layout_per_axis_overflow` `4`、`layout_per_axis_clipping` `2`、`layout_per_axis_positioning` `2`）。
+- `cargo test -p rgui-lang --test compile_fail -- --nocapture`：退出码 `0`，测试驱动 `1 passed`；trybuild 实际报告 `5 pass / 93 fail`，共 `98` 个编译期夹具。
+- `cargo test -p rgui-runtime --test wheel_scroll --test wheel_per_axis`：退出码 `0`，共 `14 passed / 0 failed`（`wheel_scroll` `12`、`wheel_per_axis` `2`）。
+- `cargo test -p rgui-vertical-slice --test per_axis_overflow -- --nocapture`：退出码 `0`，`1 passed / 0 failed`；stderr 输出 `per-axis scene max channel difference: 0`，未触发 `GpuUnavailable`，CPU/GPU 通道差为 `0`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，既有垂直切片双后端运行完成，仅输出上述第三方依赖提示。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 为 `11` packages / `11` workspace members，未新增依赖。
+- `openspec validate layout-per-axis-overflow-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-per-axis-overflow-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+
+### 24.2 实现与测试覆盖摘要
+
+- 样式与宏：`Style` 公开 `overflow_x`/`overflow_y`；单一样式按轴字段 → `overflow` 简写 → `Visible` 解析；跨规则 `apply_over` 中后简写重置两轴、后轴长属性只覆盖对应轴；`style!` 对 `overflow`、`overflow-x`、`overflow-y` 做精确小写四关键字编译期解析并按源码顺序折叠，非法输入由 trybuild 覆盖。
+- 布局：`LayoutNode` 公开权威 `overflow_x`/`overflow_y`，`overflow` 保留为保守聚合投影且不驱动内部逻辑；每轴独立计算滚动范围、归一化/钳制、嵌套累计与裁剪区间；空交集归一化为 `(0,0,0,0)`；固定节点同时重置两轴，粘性节点按轴选择最近同轴滚动祖先。
+- 运行时：`Wheel` 四个坐标分量任一非有限即整体无效；x/y 分别查找最近同轴可滚动祖先，可命中不同容器，更新后只重算一次布局；始终返回空消息且不点击、不改变焦点或按下次态；`sync` 保留任一轴仍为 `Scroll`/`Auto` 的路径并逐轴钳制，不可滚动轴归零，消失或两轴均不可滚动时清除。
+- 安全与一致性：工作区 `unsafe_code = "deny"` 保持；本轮未新增 `unsafe`、运行期 HTML/CSS/JS 解析器、JIT、tracing GC、crate 或第三方依赖，依赖方向检查通过。
+
+### 24.3 OpenSpec、任务、计划与一致性说明
+
+- 活动变更 `layout-per-axis-overflow-foundation` 实际包含 `9` 份 `specs/**/spec.md`，合计 `96 Requirements / 379 Scenarios`；批准产物口径为 `12` 个，即 `proposal.md`、`design.md`、`tasks.md` 与九份实际规格。计划正文中的“12 份规格”按批准产物口径解释，不修改已批准计划正文。
+- `openspec/changes/layout-per-axis-overflow-foundation/tasks.md` 全部 `23/23` 项已勾选；Superpowers 计划 `docs/superpowers/plans/2026-12-30-layout-per-axis-overflow-foundation.md` 全部 `65/65` 个步骤已勾选，执行状态更新为“已完成，待交付审批。”
+- 已批准的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 未修改；当前仍为活动变更，尚未执行 `openspec-sync-specs`、尚未归档、尚未创建分支、尚未提交或推送。
+- 已记录计划 Task 7 的示例偏差：计划写 `sync` 后 `outer = (0, 40)`、`inner = (0, 9)`，但实际 `rgui-runtime/tests/wheel_per_axis.rs` 在初始 `Wheel(7, 9)` 后得到 `outer = (7, 0)`、`inner = (0, 9)`，`sync` 改为仅 y 可滚动后为 `outer = (0, 0)`、`inner = (0, 9)`；原因是 `sync` 前 outer 的 y 偏移实际为 `0`。以真实测试与实现为准，不改写已批准计划正文，并在 ECC 审查与一致性报告中再次记录。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-30-layout-per-axis-overflow-foundation-review.md` 与一致性复核 `docs/superpowers/reviews/2026-12-30-layout-per-axis-overflow-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/interaction-runtime.md` 与 `docs/framework-blueprint.md`（版本 `1.11`）已同步逐轴能力及未实现边界；`docs/framework-blueprint.md` 第 `1.10` 历史版本记录保留其当时的分轴缺口语境。
+
+### 24.4 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码，按用户指令忽略。
+- 本轮 `design_change = false`、`ui = false`，按路由跳过 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍检查；渲染证据来自真实 CPU/GPU 离屏测试。
+- 本轮仅完成逐轴 `Overflow` 与确定性逐轴滚动基础子集，不代表完整 CSS overflow 或完整滚动系统；滚动条、惯性/平滑/吸附、滚动事件协议、完整 CSS 滚动包含块、完整 CSS sticky/固定包含块、`transform`/`translate`、grid、增量布局、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
+- 第 1–23 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；本轮交付判断以第 24 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

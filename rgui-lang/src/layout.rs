@@ -275,10 +275,88 @@ fn normalize_clip_rect(rect: Rect) -> Rect {
     }
 }
 
-fn intersect_or_empty(first: Rect, second: Rect) -> Rect {
-    normalize_clip_rect(first)
-        .intersection(normalize_clip_rect(second))
-        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0))
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ClipInterval {
+    start: f64,
+    end: f64,
+}
+
+impl ClipInterval {
+    fn empty() -> Self {
+        Self {
+            start: 0.0,
+            end: 0.0,
+        }
+    }
+
+    fn from_axis(start: f32, extent: f32) -> Self {
+        let start = f64::from(start);
+        let extent = f64::from(normalize_length(extent));
+        let end = start + extent;
+        if start.is_finite() && end.is_finite() && extent > 0.0 {
+            Self { start, end }
+        } else {
+            Self::empty()
+        }
+    }
+
+    fn intersect(self, other: Self) -> Self {
+        Self {
+            start: self.start.max(other.start),
+            end: self.end.min(other.end),
+        }
+    }
+
+    fn is_positive(self) -> bool {
+        self.start.is_finite() && self.end.is_finite() && self.end > self.start
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ClipAxes {
+    x: ClipInterval,
+    y: ClipInterval,
+}
+
+impl ClipAxes {
+    fn from_rect(rect: Rect) -> Self {
+        let rect = normalize_clip_rect(rect);
+        Self {
+            x: ClipInterval::from_axis(rect.x, rect.width),
+            y: ClipInterval::from_axis(rect.y, rect.height),
+        }
+    }
+
+    fn clipped_by(self, border_box: Rect, overflow_x: Overflow, overflow_y: Overflow) -> Self {
+        let mut clipped = self;
+        if overflow_x != Overflow::Visible {
+            clipped.x = clipped
+                .x
+                .intersect(ClipInterval::from_axis(border_box.x, border_box.width));
+        }
+        if overflow_y != Overflow::Visible {
+            clipped.y = clipped
+                .y
+                .intersect(ClipInterval::from_axis(border_box.y, border_box.height));
+        }
+        clipped
+    }
+
+    fn is_positive(self) -> bool {
+        self.x.is_positive() && self.y.is_positive()
+    }
+
+    fn to_rect(self) -> Rect {
+        if !self.is_positive() {
+            return Rect::new(0.0, 0.0, 0.0, 0.0);
+        }
+        normalize_clip_rect(Rect::new(
+            self.x.start as f32,
+            self.y.start as f32,
+            (self.x.end - self.x.start) as f32,
+            (self.y.end - self.y.start) as f32,
+        ))
+    }
 }
 
 fn normalize_containing_block(rect: Rect) -> Rect {
@@ -345,7 +423,8 @@ struct NormalizedStyle {
     min: AxisPair<Option<Length>>,
     max: AxisPair<Option<Length>>,
     box_sizing: BoxSizing,
-    overflow: Overflow,
+    overflow_x: Overflow,
+    overflow_y: Overflow,
     flex_grow: f32,
     flex_shrink: f32,
     flex_basis: FlexBasis,
@@ -383,7 +462,14 @@ impl NormalizedStyle {
                 height: normalize_optional_length(style.max_height),
             },
             box_sizing: style.box_sizing.unwrap_or(BoxSizing::BorderBox),
-            overflow: style.overflow.unwrap_or(Overflow::Visible),
+            overflow_x: style
+                .overflow_x
+                .or(style.overflow)
+                .unwrap_or(Overflow::Visible),
+            overflow_y: style
+                .overflow_y
+                .or(style.overflow)
+                .unwrap_or(Overflow::Visible),
             flex_grow: normalize_weight(style.flex_grow),
             flex_shrink: normalize_weight(style.flex_shrink),
             flex_basis: normalize_basis(style.flex_basis),
@@ -424,6 +510,10 @@ impl NormalizedStyle {
             resolve_min_length(self.min(axis), containing_size),
             resolve_max_length(self.max(axis), containing_size),
         )
+    }
+
+    fn overflow(&self) -> Overflow {
+        aggregate_overflow(self.overflow_x, self.overflow_y)
     }
 
     fn resolve_border_size(
@@ -778,6 +868,8 @@ pub struct LayoutNode {
     pub source_path: Vec<usize>,
     pub position: Position,
     pub overflow: Overflow,
+    pub overflow_x: Overflow,
+    pub overflow_y: Overflow,
     pub relative_offset: Point,
     pub border_box: Rect,
     pub content_box: Rect,
@@ -834,7 +926,7 @@ impl LayoutTree {
             .nodes
             .iter()
             .find(|node| node.source_path.as_slice() == source_path)?;
-        if !matches!(node.overflow, Overflow::Scroll | Overflow::Auto) {
+        if !is_scrollable_overflow(node.overflow_x) && !is_scrollable_overflow(node.overflow_y) {
             return None;
         }
         Some(
@@ -966,7 +1058,7 @@ pub fn compute_layout_with_scroll_offsets<M>(
             parent: None,
             source_path: Vec::new(),
             ancestors: &[],
-            ancestor_clip: viewport,
+            ancestor_clip: ClipAxes::from_rect(viewport),
             absolute_containing_block: viewport,
             viewport_rect: normalize_containing_block(viewport),
             containing_width: target_width,
@@ -1032,6 +1124,10 @@ fn normalize_scroll_offset(raw: ScrollOffset, metrics: ScrollMetrics) -> ScrollO
     }
 }
 
+fn is_scrollable_overflow(overflow: Overflow) -> bool {
+    matches!(overflow, Overflow::Scroll | Overflow::Auto)
+}
+
 fn compute_scroll_metrics(tree: &LayoutTree, index: usize) -> ScrollMetrics {
     if tree.target.size.width == 0 || tree.target.size.height == 0 {
         return ScrollMetrics::default();
@@ -1042,6 +1138,11 @@ fn compute_scroll_metrics(tree: &LayoutTree, index: usize) -> ScrollMetrics {
     let container_box = container.border_box;
     let container_right = f64::from(container_box.x) + f64::from(container_box.width);
     let container_bottom = f64::from(container_box.y) + f64::from(container_box.height);
+    let scrolls_x = is_scrollable_overflow(container.overflow_x);
+    let scrolls_y = is_scrollable_overflow(container.overflow_y);
+    if !scrolls_x && !scrolls_y {
+        return ScrollMetrics::default();
+    }
     let mut max_x = 0.0_f64;
     let mut max_y = 0.0_f64;
     let mut pending: Vec<usize> = container
@@ -1059,20 +1160,24 @@ fn compute_scroll_metrics(tree: &LayoutTree, index: usize) -> ScrollMetrics {
         }
         let child_right = f64::from(child.border_box.x) + f64::from(child.border_box.width);
         let child_bottom = f64::from(child.border_box.y) + f64::from(child.border_box.height);
-        max_x = max_x.max(child_right - container_right);
-        max_y = max_y.max(child_bottom - container_bottom);
+        if scrolls_x {
+            max_x = max_x.max(child_right - container_right);
+        }
+        if scrolls_y {
+            max_y = max_y.max(child_bottom - container_bottom);
+        }
         for grandchild in child.children.iter().rev() {
             pending.push(grandchild.index());
         }
     }
     let extent = f64::from(MAX_LAYOUT_EXTENT);
     ScrollMetrics {
-        x: if max_x.is_finite() {
+        x: if scrolls_x && max_x.is_finite() {
             max_x.clamp(0.0, extent)
         } else {
             0.0
         },
-        y: if max_y.is_finite() {
+        y: if scrolls_y && max_y.is_finite() {
             max_y.clamp(0.0, extent)
         } else {
             0.0
@@ -1086,7 +1191,7 @@ fn compute_applied_scroll_offsets(
 ) -> BTreeMap<Vec<usize>, ScrollOffset> {
     let mut applied = BTreeMap::new();
     for (index, node) in tree.nodes.iter().enumerate() {
-        if !matches!(node.overflow, Overflow::Scroll | Overflow::Auto) {
+        if !is_scrollable_overflow(node.overflow_x) && !is_scrollable_overflow(node.overflow_y) {
             continue;
         }
         let metrics = compute_scroll_metrics(tree, index);
@@ -1136,16 +1241,20 @@ fn compute_scrolled_base_borders(
             normalize_length(node.border_box.height),
         );
 
-        let overflow = visual_meta
+        let (overflow_x, overflow_y) = visual_meta
             .get(index)
-            .map_or(node.overflow, |meta| meta.overflow);
+            .map_or((node.overflow_x, node.overflow_y), |meta| {
+                (meta.overflow_x, meta.overflow_y)
+            });
         let mut child_accumulation = accumulation;
-        if matches!(overflow, Overflow::Scroll | Overflow::Auto) {
-            let offset = scroll_offsets
-                .get(&node.source_path)
-                .copied()
-                .unwrap_or_default();
+        let offset = scroll_offsets
+            .get(&node.source_path)
+            .copied()
+            .unwrap_or_default();
+        if is_scrollable_overflow(overflow_x) {
             child_accumulation.x -= f64::from(offset.x);
+        }
+        if is_scrollable_overflow(overflow_y) {
             child_accumulation.y -= f64::from(offset.y);
         }
         for child in node.children.iter().rev() {
@@ -1256,67 +1365,67 @@ fn precompute_sticky_displacements(
         if meta.position != Position::Sticky {
             continue;
         }
-        let scroll_container = nearest_scroll_ancestor(tree, node);
-        let (viewport, node_border, parent_content) = if let Some(container_index) =
-            scroll_container
-        {
-            let viewport = scrolled_base
-                .get(container_index)
-                .copied()
-                .unwrap_or(fallback_viewport);
-            let node_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
-            let parent_content = node.parent.map_or(viewport, |parent| {
-                let parent_index = parent.index();
-                let parent_border = scrolled_base.get(parent_index).copied().unwrap_or_else(|| {
-                    tree.nodes
-                        .get(parent_index)
-                        .map_or(viewport, |parent_node| parent_node.content_box)
-                });
-                clamped_content_box(
-                    parent_border,
-                    visual_meta
-                        .get(parent_index)
-                        .map_or(0.0, |meta| meta.padding),
-                )
-            });
-            (viewport, node_border, parent_content)
-        } else {
-            let parent_content = node.parent.map_or(fallback_viewport, |parent| {
-                let parent_index = parent.index();
+        let x_container = nearest_scroll_ancestor_for_axis(tree, node, Axis::Width);
+        let y_container = nearest_scroll_ancestor_for_axis(tree, node, Axis::Height);
+        let node_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
+        let parent_content = node.parent.map_or(fallback_viewport, |parent| {
+            let parent_index = parent.index();
+            let parent_border = scrolled_base.get(parent_index).copied().unwrap_or_else(|| {
                 tree.nodes
                     .get(parent_index)
                     .map_or(fallback_viewport, |parent_node| parent_node.content_box)
             });
-            (fallback_viewport, node.border_box, parent_content)
-        };
+            clamped_content_box(
+                parent_border,
+                visual_meta
+                    .get(parent_index)
+                    .map_or(0.0, |meta| meta.padding),
+            )
+        });
+        let x_viewport = x_container
+            .and_then(|container_index| scrolled_base.get(container_index))
+            .copied()
+            .unwrap_or(fallback_viewport);
+        let y_viewport = y_container
+            .and_then(|container_index| scrolled_base.get(container_index))
+            .copied()
+            .unwrap_or(fallback_viewport);
         let x = solve_sticky_axis(
-            f64::from(viewport.x),
-            f64::from(viewport.width),
+            f64::from(x_viewport.x),
+            f64::from(x_viewport.width),
             f64::from(parent_content.x),
             f64::from(parent_content.width),
             f64::from(node_border.x),
             f64::from(node_border.width),
-            sticky_active_inset(meta.left, meta.right, f64::from(viewport.width)),
+            sticky_active_inset(meta.left, meta.right, f64::from(x_viewport.width)),
         );
         let y = solve_sticky_axis(
-            f64::from(viewport.y),
-            f64::from(viewport.height),
+            f64::from(y_viewport.y),
+            f64::from(y_viewport.height),
             f64::from(parent_content.y),
             f64::from(parent_content.height),
             f64::from(node_border.y),
             f64::from(node_border.height),
-            sticky_active_inset(meta.top, meta.bottom, f64::from(viewport.height)),
+            sticky_active_inset(meta.top, meta.bottom, f64::from(y_viewport.height)),
         );
         displacements[index] = VisualDisplacement { x, y };
     }
     displacements
 }
 
-fn nearest_scroll_ancestor(tree: &LayoutTree, node: &LayoutNode) -> Option<usize> {
+fn nearest_scroll_ancestor_for_axis(
+    tree: &LayoutTree,
+    node: &LayoutNode,
+    axis: Axis,
+) -> Option<usize> {
     let mut current = node.parent;
     while let Some(parent_id) = current {
         let parent = tree.nodes.get(parent_id.index())?;
-        if matches!(parent.overflow, Overflow::Scroll | Overflow::Auto) {
+        let overflow = match axis {
+            Axis::Width => parent.overflow_x,
+            Axis::Height => parent.overflow_y,
+        };
+        if is_scrollable_overflow(overflow) {
             return Some(parent_id.index());
         }
         if parent.position == Position::Fixed {
@@ -1330,12 +1439,30 @@ fn nearest_scroll_ancestor(tree: &LayoutTree, node: &LayoutNode) -> Option<usize
 #[derive(Debug, Clone, Copy)]
 struct NodeVisualMeta {
     padding: f32,
-    overflow: Overflow,
+    overflow_x: Overflow,
+    overflow_y: Overflow,
     position: Position,
     top: Option<Inset>,
     right: Option<Inset>,
     bottom: Option<Inset>,
     left: Option<Inset>,
+}
+
+fn aggregate_overflow(overflow_x: Overflow, overflow_y: Overflow) -> Overflow {
+    fn strength(overflow: Overflow) -> u8 {
+        match overflow {
+            Overflow::Visible => 0,
+            Overflow::Hidden => 1,
+            Overflow::Auto => 2,
+            Overflow::Scroll => 3,
+        }
+    }
+
+    if strength(overflow_x) >= strength(overflow_y) {
+        overflow_x
+    } else {
+        overflow_y
+    }
 }
 
 fn apply_visual_geometry(
@@ -1351,9 +1478,9 @@ fn apply_visual_geometry(
         return;
     }
 
-    let viewport_rect = normalize_clip_rect(viewport);
-    let mut pending = vec![(root_index, 0.0_f64, 0.0_f64, viewport_rect, viewport_rect)];
-    while let Some((index, parent_x, parent_y, inherited_clip, clip_base)) = pending.pop() {
+    let viewport_clip = ClipAxes::from_rect(viewport);
+    let mut pending = vec![(root_index, 0.0_f64, 0.0_f64, viewport_clip)];
+    while let Some((index, parent_x, parent_y, inherited_clip)) = pending.pop() {
         if index >= node_count {
             continue;
         }
@@ -1379,37 +1506,27 @@ fn apply_visual_geometry(
             normalize_length(base_border.height),
         );
         let final_content = clamped_content_box(final_border, meta.padding);
-        let clip_rect = if is_fixed {
-            normalize_clip_rect(clip_base)
+        let effective_clip = if is_fixed {
+            viewport_clip
         } else {
-            intersect_or_empty(inherited_clip, clip_base)
+            inherited_clip
         };
+        let clip_rect = effective_clip.to_rect();
         let visible = final_border.width > 0.0
             && final_border.height > 0.0
+            && effective_clip.is_positive()
             && final_border.intersects(clip_rect)
             && final_content.width >= 0.0
             && final_content.height >= 0.0;
-        let next_clip_base = if is_fixed { viewport_rect } else { clip_base };
 
         let node = &mut tree.nodes[index];
         node.border_box = final_border;
         node.content_box = final_content;
         node.clip_rect = clip_rect;
         node.visible = visible;
-        let child_clip = match meta.overflow {
-            Overflow::Hidden | Overflow::Scroll | Overflow::Auto => {
-                intersect_or_empty(clip_rect, final_border)
-            }
-            Overflow::Visible => clip_rect,
-        };
+        let child_clip = effective_clip.clipped_by(final_border, meta.overflow_x, meta.overflow_y);
         for child in node.children.iter().rev() {
-            pending.push((
-                child.index(),
-                accumulated_x,
-                accumulated_y,
-                child_clip,
-                next_clip_base,
-            ));
+            pending.push((child.index(), accumulated_x, accumulated_y, child_clip));
         }
     }
 }
@@ -1548,7 +1665,7 @@ struct TraversalContext<'a, 'b> {
     parent: Option<LayoutNodeId>,
     source_path: Vec<usize>,
     ancestors: &'a [AncestorQuery<'b>],
-    ancestor_clip: Rect,
+    ancestor_clip: ClipAxes,
     absolute_containing_block: Rect,
     viewport_rect: Rect,
     containing_width: f32,
@@ -1603,7 +1720,9 @@ impl LayoutBuilder<'_> {
             source_id: node.id.clone(),
             source_path,
             position: norm.position,
-            overflow: norm.overflow,
+            overflow: norm.overflow(),
+            overflow_x: norm.overflow_x,
+            overflow_y: norm.overflow_y,
             relative_offset,
             border_box,
             content_box,
@@ -1616,7 +1735,8 @@ impl LayoutBuilder<'_> {
         });
         self.visual_meta.push(NodeVisualMeta {
             padding: norm.padding,
-            overflow: norm.overflow,
+            overflow_x: norm.overflow_x,
+            overflow_y: norm.overflow_y,
             position: norm.position,
             top: norm.top,
             right: norm.right,
@@ -1644,7 +1764,7 @@ impl LayoutBuilder<'_> {
             containing_height,
         } = traversal;
         let norm = NormalizedStyle::from_style(style);
-        let clip_rect = normalize_clip_rect(ancestor_clip);
+        let clip_rect = ancestor_clip.to_rect();
         let relative_offset = norm.relative_offset(containing_width, containing_height);
         let id = self.append_node(
             node,
@@ -1665,12 +1785,8 @@ impl LayoutBuilder<'_> {
         let content = self.nodes[id.index()].content_box;
         let next_absolute_containing_block =
             descendant_absolute_containing_block(norm.position, content, absolute_containing_block);
-        let child_ancestor_clip = match norm.overflow {
-            Overflow::Hidden | Overflow::Scroll | Overflow::Auto => {
-                intersect_or_empty(clip_rect, border_box)
-            }
-            Overflow::Visible => clip_rect,
-        };
+        let child_ancestor_clip =
+            ancestor_clip.clipped_by(border_box, norm.overflow_x, norm.overflow_y);
         let physical_row_gap = f64::from(resolve_effective_gap(
             norm.row_gap,
             norm.gap,
@@ -2181,6 +2297,8 @@ mod tests {
             source_path: Vec::new(),
             position: Position::Static,
             overflow: Overflow::Visible,
+            overflow_x: Overflow::Visible,
+            overflow_y: Overflow::Visible,
             relative_offset: Point::new(0.0, 0.0),
             border_box,
             content_box: border_box,

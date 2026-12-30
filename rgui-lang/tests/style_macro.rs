@@ -651,3 +651,32 @@ fn style_macro_expands_sticky_and_last_position_wins() {
     assert_eq!(sticky.left, Some(Inset::Px(10.0)));
     assert_eq!(sheet.rules()[1].style.position, Some(Position::Fixed));
 }
+
+#[test]
+fn style_macro_folds_per_axis_overflow_in_source_order() {
+    let sheet = style! { "
+        .shorthand_then_axis { overflow: hidden; overflow-x: visible; }
+        .axis_then_shorthand { overflow-x: visible; overflow: hidden; }
+        .independent_axes { overflow-x: scroll; overflow-y: auto; }
+        .repeated_longhands { overflow-x: auto; overflow-y: hidden; overflow-x: scroll; }
+    " };
+
+    let shorthand_then_axis = &sheet.rules()[0].style;
+    assert_eq!(shorthand_then_axis.overflow, Some(Overflow::Hidden));
+    assert_eq!(shorthand_then_axis.overflow_x, Some(Overflow::Visible));
+    assert_eq!(shorthand_then_axis.overflow_y, Some(Overflow::Hidden));
+
+    let axis_then_shorthand = &sheet.rules()[1].style;
+    assert_eq!(axis_then_shorthand.overflow, Some(Overflow::Hidden));
+    assert_eq!(axis_then_shorthand.overflow_x, Some(Overflow::Hidden));
+    assert_eq!(axis_then_shorthand.overflow_y, Some(Overflow::Hidden));
+
+    let independent_axes = &sheet.rules()[2].style;
+    assert_eq!(independent_axes.overflow, None);
+    assert_eq!(independent_axes.overflow_x, Some(Overflow::Scroll));
+    assert_eq!(independent_axes.overflow_y, Some(Overflow::Auto));
+
+    let repeated_longhands = &sheet.rules()[3].style;
+    assert_eq!(repeated_longhands.overflow_x, Some(Overflow::Scroll));
+    assert_eq!(repeated_longhands.overflow_y, Some(Overflow::Hidden));
+}

@@ -8,6 +8,12 @@ use rgui_lang::{
 
 use crate::{InputEvent, Key};
 
+#[derive(Debug, Clone, Copy)]
+enum ScrollAxis {
+    X,
+    Y,
+}
+
 #[derive(Debug, Clone)]
 struct PressedNode {
     revision: u64,
@@ -62,10 +68,14 @@ impl<M> InteractionRuntime<M> {
         let base_layout = compute_layout_with_scroll_offsets(&view, sheet, target, &empty_offsets);
         let mut retained_offsets = BTreeMap::new();
         for (path, offset) in &self.scroll_offsets {
-            let still_scrollable = base_layout.nodes().iter().any(|node| {
-                node.source_path == *path
-                    && matches!(node.overflow, Overflow::Scroll | Overflow::Auto)
-            });
+            let still_scrollable = base_layout
+                .nodes()
+                .iter()
+                .find(|node| node.source_path == *path)
+                .is_some_and(|node| {
+                    is_scrollable_overflow(node.overflow_x)
+                        || is_scrollable_overflow(node.overflow_y)
+                });
             if still_scrollable {
                 retained_offsets.insert(path.clone(), *offset);
             }
@@ -108,11 +118,15 @@ impl<M> InteractionRuntime<M> {
         self.focus.as_ref().map(|focus| focus.node)
     }
 
-    fn scroll_container_at(&self, start: LayoutNodeId) -> Option<LayoutNodeId> {
+    fn scroll_ancestor_at(&self, start: LayoutNodeId, axis: ScrollAxis) -> Option<LayoutNodeId> {
         let mut current = Some(start);
         while let Some(id) = current {
             let node = self.layout.node(id)?;
-            if matches!(node.overflow, Overflow::Scroll | Overflow::Auto) {
+            let overflow = match axis {
+                ScrollAxis::X => node.overflow_x,
+                ScrollAxis::Y => node.overflow_y,
+            };
+            if is_scrollable_overflow(overflow) {
                 return Some(id);
             }
             if node.position == Position::Fixed {
@@ -182,28 +196,46 @@ impl<M: Clone> InteractionRuntime<M> {
                 let Some(target) = self.layout.hit_test(position) else {
                     return Vec::new();
                 };
-                let Some(container) = self.scroll_container_at(target) else {
-                    return Vec::new();
-                };
-                let Some(node) = self.layout.node(container) else {
-                    return Vec::new();
-                };
-                let path = node.source_path.clone();
-                let current = self.scroll_offsets.get(&path).copied().unwrap_or_default();
-                let requested = ScrollOffset {
-                    x: add_scroll_component(current.x, delta.x),
-                    y: add_scroll_component(current.y, delta.y),
-                };
+                let x_path = self
+                    .scroll_ancestor_at(target, ScrollAxis::X)
+                    .and_then(|id| self.layout.node(id))
+                    .map(|node| node.source_path.clone());
+                let y_path = self
+                    .scroll_ancestor_at(target, ScrollAxis::Y)
+                    .and_then(|id| self.layout.node(id))
+                    .map(|node| node.source_path.clone());
                 let mut next_offsets = self.scroll_offsets.clone();
-                next_offsets.insert(path.clone(), requested);
+                let mut affected_paths = Vec::new();
+                let mut changed = false;
+                if let Some(path) = x_path {
+                    if delta.x != 0.0 {
+                        let entry = next_offsets.entry(path.clone()).or_default();
+                        entry.x = add_scroll_component(entry.x, delta.x);
+                        affected_paths.push(path);
+                        changed = true;
+                    }
+                }
+                if let Some(path) = y_path {
+                    if delta.y != 0.0 {
+                        let entry = next_offsets.entry(path.clone()).or_default();
+                        entry.y = add_scroll_component(entry.y, delta.y);
+                        affected_paths.push(path);
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    return Vec::new();
+                }
                 let layout = compute_layout_with_scroll_offsets(
                     &self.view,
                     &self.sheet,
                     self.layout.target(),
                     &next_offsets,
                 );
-                if let Some(offset) = layout.applied_scroll_offset(&path) {
-                    next_offsets.insert(path, offset);
+                for path in affected_paths {
+                    if let Some(offset) = layout.applied_scroll_offset(&path) {
+                        next_offsets.insert(path, offset);
+                    }
                 }
                 self.layout = layout;
                 self.scroll_offsets = next_offsets;
@@ -246,6 +278,10 @@ impl<M: Clone> InteractionRuntime<M> {
         };
         self.focus = self.layout.node(next).map(FocusSnapshot::from_node);
     }
+}
+
+fn is_scrollable_overflow(overflow: Overflow) -> bool {
+    matches!(overflow, Overflow::Scroll | Overflow::Auto)
 }
 
 fn add_scroll_component(current: f32, delta: f32) -> f32 {

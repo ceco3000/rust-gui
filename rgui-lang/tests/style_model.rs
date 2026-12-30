@@ -600,3 +600,83 @@ fn sticky_overrides_position_without_disturbing_other_insets() {
     assert_eq!(merged.bottom, Some(Inset::Px(3.0)));
     assert_eq!(merged.left, Some(Inset::Px(9.0)));
 }
+
+#[test]
+fn overflow_axis_fields_default_and_cascade_without_cross_axis_leakage() {
+    let defaults = Style::default();
+    assert_eq!(defaults.overflow, None);
+    assert_eq!(defaults.overflow_x, None);
+    assert_eq!(defaults.overflow_y, None);
+
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+    let long_only = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                overflow_x: Some(Overflow::Scroll),
+                overflow_y: Some(Overflow::Hidden),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("override"),
+            style: Style {
+                overflow_x: Some(Overflow::Auto),
+                ..Style::default()
+            },
+        },
+    ])
+    .resolve(&query);
+    assert_eq!(long_only.overflow_x, Some(Overflow::Auto));
+    assert_eq!(long_only.overflow_y, Some(Overflow::Hidden));
+
+    let shorthand_reset = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                overflow_x: Some(Overflow::Scroll),
+                overflow_y: Some(Overflow::Hidden),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("override"),
+            style: Style {
+                overflow: Some(Overflow::Visible),
+                ..Style::default()
+            },
+        },
+    ])
+    .resolve(&query);
+    assert_eq!(shorthand_reset.overflow, Some(Overflow::Visible));
+    assert_eq!(shorthand_reset.overflow_x, None);
+    assert_eq!(shorthand_reset.overflow_y, None);
+
+    let shorthand_with_axis = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                overflow_x: Some(Overflow::Scroll),
+                overflow_y: Some(Overflow::Hidden),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("override"),
+            style: Style {
+                overflow: Some(Overflow::Visible),
+                overflow_y: Some(Overflow::Hidden),
+                ..Style::default()
+            },
+        },
+    ])
+    .resolve(&query);
+    assert_eq!(shorthand_with_axis.overflow, Some(Overflow::Visible));
+    assert_eq!(shorthand_with_axis.overflow_x, None);
+    assert_eq!(shorthand_with_axis.overflow_y, Some(Overflow::Hidden));
+}
