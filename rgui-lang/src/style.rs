@@ -109,6 +109,11 @@ pub enum Inset {
     Percent(f32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Transform {
+    Translate { x: f32, y: f32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     pub segments: Vec<Vec<SelectorPart>>,
@@ -149,6 +154,7 @@ pub struct Style {
     pub right: Option<Inset>,
     pub bottom: Option<Inset>,
     pub left: Option<Inset>,
+    pub transform: Option<Transform>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -236,6 +242,7 @@ impl Style {
         self.right = other.right.or(self.right);
         self.bottom = other.bottom.or(self.bottom);
         self.left = other.left.or(self.left);
+        self.transform = other.transform.or(self.transform);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

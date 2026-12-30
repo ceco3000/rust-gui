@@ -37,6 +37,7 @@ struct StyleSpec {
     right: Option<InsetSpec>,
     bottom: Option<InsetSpec>,
     left: Option<InsetSpec>,
+    transform: Option<TransformSpec>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -141,6 +142,12 @@ enum InsetSpec {
     Auto,
     Px(f32),
     Percent(f32),
+}
+
+#[derive(Clone, Copy)]
+struct TransformSpec {
+    x: f32,
+    y: f32,
 }
 
 enum SelectorPart {
@@ -426,6 +433,7 @@ impl<'a> CssParser<'a> {
             "right" => style.right = Some(self.parse_inset(value, property)?),
             "bottom" => style.bottom = Some(self.parse_inset(value, property)?),
             "left" => style.left = Some(self.parse_inset(value, property)?),
+            "transform" => style.transform = Some(self.parse_transform(value)?),
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_pixel_length(value, property)?),
@@ -624,6 +632,58 @@ impl<'a> CssParser<'a> {
         })
     }
 
+    fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
+        let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        let Some(rest) = trimmed.strip_prefix("translate(") else {
+            return Err(self.error(format!("不支持的 transform 值 '{value}'")));
+        };
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!("非法 transform 语法 '{value}'")));
+        };
+        if body.contains(')') || body.contains('(') {
+            return Err(self.error(format!("非法 transform 语法 '{value}'")));
+        }
+        let arguments: Vec<&str> = body.split(',').collect();
+        if arguments.is_empty() || arguments.len() > 2 {
+            return Err(self.error(format!("非法 transform 参数数量 '{value}'")));
+        }
+        let x = self.parse_translate_coordinate(arguments[0], value)?;
+        let y = match arguments.get(1) {
+            Some(argument) => self.parse_translate_coordinate(argument, value)?,
+            None => 0.0,
+        };
+        Ok(TransformSpec { x, y })
+    }
+
+    fn parse_translate_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
+        let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        if trimmed.is_empty() {
+            return Err(self.error(format!("非法 transform 参数 '{full_value}'")));
+        }
+        let numeric = trimmed.strip_suffix("px").unwrap_or(trimmed);
+        let unsigned = numeric.strip_prefix(['+', '-']).unwrap_or(numeric);
+        let valid = !unsigned.is_empty()
+            && unsigned
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && unsigned
+                .chars()
+                .filter(|character| *character == '.')
+                .count()
+                <= 1
+            && unsigned.chars().any(|character| character.is_ascii_digit());
+        if !valid {
+            return Err(self.error(format!("非法 transform 参数 '{trimmed}'")));
+        }
+        let parsed = numeric
+            .parse::<f32>()
+            .map_err(|_| self.error(format!("非法 transform 数值 '{trimmed}'")))?;
+        if !parsed.is_finite() {
+            return Err(self.error(format!("非法 transform 非有限值 '{trimmed}'")));
+        }
+        Ok(if parsed == 0.0 { 0.0 } else { parsed })
+    }
+
     fn parse_color(&self, value: &str) -> syn::Result<(u8, u8, u8, u8)> {
         if value == "transparent" {
             return Ok((0, 0, 0, 0));
@@ -813,6 +873,11 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let right = expand_optional(style.right.map(expand_inset));
     let bottom = expand_optional(style.bottom.map(expand_inset));
     let left = expand_optional(style.left.map(expand_inset));
+    let transform = expand_optional(style.transform.map(|transform| {
+        let x = expand_float(transform.x);
+        let y = expand_float(transform.y);
+        quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
+    }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
     let border_width = expand_optional(style.border_width.map(expand_float));
@@ -852,6 +917,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             right: #right,
             bottom: #bottom,
             left: #left,
+            transform: #transform,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,

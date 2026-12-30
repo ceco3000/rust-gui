@@ -7,7 +7,7 @@
 
 ### Requirement: Position::Sticky 公开并保持样式级联
 
-系统 SHALL 在 `rgui_lang` 公开 `Position::{Static, Relative, Absolute, Fixed, Sticky}` 并由根模块重导出，`Position` 支持 `Debug + Clone + Copy + PartialEq + Eq`。`Style` SHALL 保持 `position: Option<Position>`、四边 `top`/`right`/`bottom`/`left: Option<Inset>`、缺省 `None`、`Default + Clone + PartialEq`；`Style::apply_over` SHALL 继续逐字段使用 `other.field.or(self.field)`，不改变 `Inset`、五变体 `Overflow`、`Style.overflow_x`/`overflow_y`、`Style.overflow_clip_margin`、其他样式字段或 `Length` 的非负契约。
+系统 SHALL 在 `rgui_lang` 公开 `Position::{Static, Relative, Absolute, Fixed, Sticky}` 并由根模块重导出，`Position` 支持 `Debug + Clone + Copy + PartialEq + Eq`。`Style` SHALL 保持 `position: Option<Position>`、四边 `top`/`right`/`bottom`/`left: Option<Inset>`、缺省 `None`、`Default + Clone + PartialEq`；`Style::apply_over` SHALL 继续逐字段使用 `other.field.or(self.field)`，不改变 `Inset`、`Style.transform`、五变体 `Overflow`、`Style.overflow_x`/`overflow_y`、`Style.overflow_clip_margin`、其他样式字段或 `Length` 的非负契约。
 
 #### Scenario: 从根模块构造并匹配全部五种 Position
 
@@ -18,6 +18,11 @@
 
 - **WHEN** 基础样式设置 `position: Some(Position::Relative)` 与四边非 `Auto` inset，覆盖规则分别设置 `Some(Position::Sticky)`、其他定位变体、`Some(Inset::Auto)` 与 `None`，同时基础样式设置五变体溢出与裁剪边距
 - **THEN** 显式定位字段按字段覆盖，`None` 保留旧值，五个定位字段互不串扰，五变体溢出与裁剪边距保持不变
+
+#### Scenario: 粘性定位样式不重置 transform
+
+- **WHEN** 基础样式设置非零 `transform: Some(Transform::Translate { x: -8.0, y: 14.0 })`，覆盖规则只设置 `position: Some(Position::Sticky)` 与粘性 inset
+- **THEN** `transform` 保留原值，粘性定位级联不覆盖、归零或重复累计平移
 
 ### Requirement: style! 编译期接受 position: sticky
 
@@ -35,7 +40,7 @@
 
 ### Requirement: 粘性节点保持完整正常流参与与源树关系
 
-系统 SHALL 让 `Position::Sticky` 在正常流构建、flex 分组、主轴推进、`order`、`grow`/`shrink`、交叉轴拉伸、gap、父容器尺寸与固有尺寸计算中与 `Static` 等价。粘性节点 SHALL NOT 脱离正常流，也不得因自身定位、祖先逐轴 `Overflow` 模式或任一轴滚动偏移改变兄弟位置、父尺寸、节点 ID、直接父子关系、`children` 顺序、`source_path`、根先序或重复布局确定性。其正常流 `border_box`/`content_box` 先按既有盒模型确定，子节点按未移位正常流 `content_box` 排布；各轴滚动范围只统计这些未移位基础几何。
+系统 SHALL 让 `Position::Sticky` 在正常流构建、flex 分组、主轴推进、`order`、`grow`/`shrink`、交叉轴拉伸、gap、父容器尺寸与固有尺寸计算中与 `Static` 等价。粘性节点 SHALL NOT 脱离正常流，也不得因自身定位、祖先逐轴 `Overflow` 模式、任一轴滚动偏移或祖先与自身受限 `translate` 改变兄弟位置、父尺寸、节点 ID、直接父子关系、`children` 顺序、`source_path`、根先序或重复布局确定性。其正常流 `border_box`/`content_box` 先按既有盒模型确定，子节点按未移位正常流 `content_box` 排布；各轴滚动范围、滚动偏移与粘性求解输入只统计这些未移位基础几何，不累计 `translate`。
 
 #### Scenario: 粘性子节点与静态基线占用完全相同正常流空间
 
@@ -54,7 +59,7 @@
 
 ### Requirement: 粘性位移按轴、视口、父内容盒与同轴优先级确定求解
 
-系统 SHALL 只在最终视觉阶段逐轴求解粘性局部位移，使用 `f64` 中间精度与安全钳制。每个轴 SHALL 独立沿祖先链寻找最近且该轴为 `Scroll`/`Auto` 的容器：找到时，该轴约束视口为最近同轴可滚动容器该轴滚动后的边界，节点与父内容盒使用该轴滚动后的正常流几何；未找到时，该轴约束视口为目标视口、滚动为零并保持既有静态规则。`Clip`、`Hidden` 与 `Visible` SHALL NOT 成为任何轴的同轴滚动参考，祖先 `Clip` 与 `overflow-clip-margin` SHALL NOT 改变同轴参考选择、合法区间或粘性求解输入。x 与 y 轴可参考不同滚动祖先。系统 SHALL 对粘性节点未移位正常流 `border_box` 与父节点正常流 `content_box` 只应用祖先各轴滚动累计（不含相对偏移、粘性位移与祖先粘性位移），并把父节点内容盒作为该轴范围约束；无父节点时回退到该轴约束视口。横轴活动 inset 优先 `left` 后 `right`，纵轴优先 `top` 后 `bottom`；百分比参照该轴约束视口尺寸，非有限值按零保留已指定语义，空合法区间得到零位移。嵌套粘性各自使用滚动后的正常流几何求解，不依赖祖先粘性位移。
+系统 SHALL 只在最终视觉阶段逐轴求解粘性局部位移，使用 `f64` 中间精度与安全钳制。每个轴 SHALL 独立沿祖先链寻找最近且该轴为 `Scroll`/`Auto` 的容器：找到时，该轴约束视口为最近同轴可滚动容器该轴滚动后的边界，节点与父内容盒使用该轴滚动后的正常流几何；未找到时，该轴约束视口为目标视口、滚动为零并保持既有静态规则。`Clip`、`Hidden` 与 `Visible` SHALL NOT 成为任何轴的同轴滚动参考，祖先 `Clip` 与 `overflow-clip-margin` SHALL NOT 改变同轴参考选择、合法区间或粘性求解输入。x 与 y 轴可参考不同滚动祖先。系统 SHALL 对粘性节点未移位正常流 `border_box` 与父节点正常流 `content_box` 只应用祖先各轴滚动累计（不含相对偏移、粘性位移、祖先粘性位移或任何祖先及自身 `translate`），并把父节点内容盒作为该轴范围约束；无父节点时回退到该轴约束视口。横轴活动 inset 优先 `left` 后 `right`，纵轴优先 `top` 后 `bottom`；百分比参照该轴约束视口尺寸，非有限值按零保留已指定语义，空合法区间得到零位移。祖先与自身 `translate` SHALL NOT 改变约束视口、阈值、父内容盒、合法区间或粘性求解结果；嵌套粘性各自使用滚动后的正常流几何求解，不依赖祖先粘性位移或 `translate`。
 
 #### Scenario: 起始侧与终点侧及同轴优先级
 
@@ -91,9 +96,14 @@
 - **WHEN** 祖先 A 仅 x 轴为 `Scroll` 且滚动 `30`，其内部祖先 B 仅 y 轴为 `Auto` 且滚动 `70`，B 内部还设置 `Clip` 与裁剪边距，粘性节点同时声明左右与上下 inset，且另有一个无滚动祖先的轴
 - **THEN** x 轴使用 A、y 轴独立使用 B 的滚动后视口、几何与父内容盒求解；`Clip` 与裁剪边距不参与参考选择或位移求解，没有 `Scroll`/`Auto` 的轴使用目标视口与零滚动
 
+#### Scenario: translate 不改变粘性求解与阈值
+
+- **WHEN** 对同一滚动中的粘性节点分别设置零 `translate` 与非零祖先及自身 `translate`，同时保留相同 inset、父内容盒、滚动范围与滚动偏移
+- **THEN** `LayoutNode.translate` 只记录各自自身归一化平移，粘性局部位移、阈值、合法区间、滚动范围与滚动偏移逐项不变，最终视觉几何仅在滚动、相对与粘性位移之后累计祖先和自身 `translate`
+
 ### Requirement: 粘性视觉位移仅进入最终视觉几何并向允许的后代传播
 
-系统 SHALL 保持正常流、绝对与固定基础求解不变，只在最终视觉阶段按固定次序叠加祖先各轴滚动累计、本地相对偏移与本地逐轴粘性位移。某轴滚动偏移增加时内容向该负轴方向平移；嵌套 `Scroll`/`Auto` 偏移 SHALL 逐轴逐层累计，另一个轴不受影响。`Clip`、`Hidden`、`Visible` 轴的滚动贡献与 `overflow-clip-margin` SHALL 恒为零，且不得改写粘性位移求解、正常流几何或绝对包含块。粘性位移 SHALL NOT 回写正常流、父尺寸、绝对包含块或后续布局输入；`relative_offset` 保持 `(0, 0)`，滚动与粘性位移只体现在最终 `border_box`/`content_box`。普通后代累计祖先各轴滚动与粘性位移一次，并受祖先 `Clip` 与裁剪边距构成的最终有效裁剪约束；`Position::Fixed` 节点及其固定子树同时隔离固定节点之上祖先两轴滚动、粘性位移、`Clip` 与裁剪边距，固定子树内部自己的 `Clip`、自有 `Scroll`/`Auto` 容器与裁剪边距仍独立生效；嵌套固定节点重新以目标视口求解。`LayoutNode::position` 保持归一化 `Position::Sticky`。
+系统 SHALL 保持正常流、绝对与固定基础求解不变，只在最终视觉阶段按祖先滚动、本地相对偏移、本地逐轴粘性位移、祖先与自身 `translate` 的固定次序叠加位移。某轴滚动偏移增加时内容向该负轴方向平移；嵌套 `Scroll`/`Auto` 偏移 SHALL 逐轴逐层累计，另一个轴不受影响。`Clip`、`Hidden`、`Visible` 轴的滚动贡献与 `overflow-clip-margin` SHALL 恒为零，且不得改写粘性位移求解、正常流几何或绝对包含块。粘性位移与 `translate` SHALL NOT 回写正常流、父尺寸、绝对包含块或后续布局输入；`relative_offset` 保持 `(0, 0)`，滚动、粘性位移与 `translate` 只体现在最终 `border_box`/`content_box`。普通后代累计祖先各轴滚动、粘性位移及祖先和自身 `translate` 一次，并受祖先 `Clip`、裁剪边距与 `translate` 后的最终有效裁剪约束；`Position::Fixed` 节点及其固定子树同时隔离固定节点之上祖先两轴滚动、粘性位移、继承 `translate`、`Clip` 与裁剪边距，保留固定节点自身 `translate`，固定子树内部自己的 `Clip`、自有 `Scroll`/`Auto` 容器与裁剪边距仍独立生效；嵌套固定节点重新以目标视口求解并再次重置。`LayoutNode::position` 保持归一化 `Position::Sticky`。
 
 #### Scenario: 粘性视觉位移传播到正常流、相对与绝对后代
 
@@ -117,7 +127,7 @@
 
 ### Requirement: 粘性节点作为最近定位祖先但包含块保持未移位正常流几何
 
-系统 SHALL 把 `Position::Sticky` 纳入 `Position::Absolute` 的最近定位祖先集合。粘性节点为绝对后代提供的包含块 SHALL 始终是其未受粘性位移、相对偏移、任一轴祖先滚动、`Clip` 或祖先裁剪边距改写的正常流 `content_box`；逐轴滚动偏移、`Clip` 与裁剪边距不改变包含块选择或尺寸求解。绝对后代先基于该未移位包含块完成尺寸与位置求解，再在最终视觉阶段继承允许的祖先各轴滚动、粘性位移与祖先 `Clip` 扩展裁剪。
+系统 SHALL 把 `Position::Sticky` 纳入 `Position::Absolute` 的最近定位祖先集合。粘性节点为绝对后代提供的包含块 SHALL 始终是其未受粘性位移、相对偏移、任一轴祖先滚动、祖先或自身 `translate`、`Clip` 或祖先裁剪边距改写的正常流 `content_box`；逐轴滚动偏移、`translate`、`Clip` 与裁剪边距不改变包含块选择或尺寸求解。绝对后代先基于该未移位包含块完成尺寸与位置求解，再在最终视觉阶段继承允许的祖先各轴滚动、粘性位移、祖先与自身 `translate` 及祖先 `Clip` 扩展裁剪。
 
 #### Scenario: 绝对后代使用未移位粘性内容盒求解
 
@@ -131,7 +141,7 @@
 
 ### Requirement: 粘性位移遵循隐藏裁剪且粘性容器自身使用最终边框盒裁剪后代
 
-系统 SHALL 在求得逐轴滚动与粘性最终视觉 `border_box` 后计算 `clip_rect` 与 `visible`。粘性节点 SHALL NOT 重置祖先任一轴的 `Clip`、`Hidden`、`Scroll` 或 `Auto` 裁剪基准，自身及非固定后代继续受路径上容器在对应裁剪轴的最终视觉边框盒约束；祖先该轴为 `Clip` 时先以最终边框盒向两端扩展归一化 `overflow_clip_margin` 再求交，其他非 `Visible` 轴不扩展，`Visible` 轴保持当前继承区间；滚动容器裁剪与内容平移使用同一最终几何。粘性节点自身任一轴设置 `Clip`、`Hidden`、`Scroll` 或 `Auto` 时 SHALL 不裁剪自身，而在对应轴用自身最终边框盒裁剪正常流、相对、绝对与粘性后代；自身为 `Clip` 时按归一化裁剪边距扩展该轴最终边框盒，其余非 `Visible` 轴不扩展。其内部自有 `Clip` 与被扩展区间仍对非固定后代独立生效，单独 `Scroll`/`Auto` 容器仍施加滚动偏移，`Clip` 不成为同轴滚动参考。后续 `Position::Fixed` 后代 SHALL 同时重置两轴裁剪基准至目标视口并隔离祖先两轴滚动、`Clip` 与裁剪边距。节点在视口或有效裁剪任一轴无正面积交集时保留几何但 `visible = false`；显示与命中只消费最终几何、合成裁剪与 `stacking_order`。
+系统 SHALL 在按既定顺序求得包含祖先与自身 `translate` 的最终视觉 `border_box` 后计算 `clip_rect` 与 `visible`。粘性节点 SHALL NOT 重置祖先任一轴的 `Clip`、`Hidden`、`Scroll` 或 `Auto` 裁剪基准，自身及非固定后代继续受路径上容器在对应裁剪轴的最终视觉边框盒约束；祖先该轴为 `Clip` 时先以包含自身 `translate` 的最终边框盒向两端扩展归一化 `overflow_clip_margin` 再求交，其他非 `Visible` 轴不扩展，`Visible` 轴保持当前继承区间；滚动容器裁剪与内容平移使用同一最终几何。粘性节点自身任一轴设置 `Clip`、`Hidden`、`Scroll` 或 `Auto` 时 SHALL 不裁剪自身，而在对应轴用自身包含 `translate` 的最终边框盒裁剪正常流、相对、绝对与粘性后代；自身为 `Clip` 时按归一化裁剪边距扩展该轴最终边框盒，其余非 `Visible` 轴不扩展。其内部自有 `Clip` 与被扩展区间仍对非固定后代独立生效，单独 `Scroll`/`Auto` 容器仍施加滚动偏移，`Clip` 不成为同轴滚动参考。后续 `Position::Fixed` 后代 SHALL 同时重置两轴裁剪基准至目标视口并隔离祖先两轴滚动、继承 `translate`、`Clip` 与裁剪边距，但保留自身 `translate`；嵌套固定后代再次重置。节点在视口或有效裁剪任一轴无正面积交集时保留几何但 `visible = false`；显示与命中只消费最终几何、合成裁剪与 `stacking_order`。
 
 #### Scenario: 粘性节点受祖先隐藏裁剪且不重置基准
 
@@ -153,14 +163,19 @@
 - **WHEN** 设置 `Clip` 并具有正裁剪边距的粘性容器内部包含位于容器扩展区间外但位于目标视口内的固定后代
 - **THEN** 固定后代重新以目标视口为裁剪基准并隔离祖先滚动、粘性位移、`Clip` 与裁剪边距，逃逸该粘性祖先的裁剪，按自身最终视口几何决定可见性、绘制与命中
 
+#### Scenario: translate 更新粘性最终裁剪且保持显示命中一致
+
+- **WHEN** 粘性节点受祖先 `Clip` 与裁剪边距约束并分别设置祖先与自身 `translate`，使非固定后代从扩展区间内移到区间外后再移回，同时包含固定后代与重叠节点
+- **THEN** 祖先 `Clip` 使用包含自身 `translate` 的最终边框盒扩展区间，粘性节点自身 `Clip` 使用包含自身 `translate` 的最终边框盒裁剪非固定后代；移出后 `visible = false` 且无命令不可命中，移回后恢复，固定后代隔离祖先 `translate` 与裁剪但仍保留自身 `translate`，所有显示与命中使用同一最终几何
+
 ### Requirement: 粘性定位不自动创建层叠上下文并与 z-index 独立组合
 
-系统 SHALL NOT 因 `Position::Sticky` 自动创建层叠上下文，也不得因逐轴 `Overflow` 模式或滚动偏移改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。根节点继续始终创建上下文，非根节点仅在显式整数 `z-index` 时创建；负/正常/正分组、同值源先序与子上下文原子规则保持不变。滚动与粘性位移不改变源先序或排序分组；`z-index` 不改变逐轴滚动范围、粘性求解、裁剪、可见性或树关系。组合时显示顺序与命中优先级只由最终 `stacking_order` 决定，绘制与命中使用最终视觉几何。
+系统 SHALL NOT 因 `Position::Sticky` 自动创建层叠上下文，也不得因逐轴 `Overflow` 模式、滚动偏移或受限 `translate` 改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。根节点继续始终创建上下文，非根节点仅在显式整数 `z-index` 时创建；负/正常/正分组、同值源先序与子上下文原子规则保持不变。滚动、粘性位移与 `translate` 不改变源先序、排序分组或节点树关系；`z-index` 不改变逐轴滚动范围、粘性求解、裁剪、可见性或树关系。组合时显示顺序与命中优先级只由最终 `stacking_order` 决定，绘制与命中使用最终视觉几何。
 
 #### Scenario: 粘性定位不改变层叠元数据与非上下文状态
 
-- **WHEN** 对同一重叠视图只改变 `overflow`、滚动偏移或粘性 inset，不修改 `z-index`
-- **THEN** 对应节点的 `z_index`、`stacking_context` 与 `stacking_order` 与零偏移静态基线一致
+- **WHEN** 对同一重叠视图只改变 `overflow`、滚动偏移、粘性 inset 或祖先与自身 `translate`，不修改 `z-index`
+- **THEN** 对应节点的 `z_index`、`stacking_context` 与 `stacking_order` 与零偏移零平移静态基线一致
 
 #### Scenario: 粘性节点与正负 z-index 重叠时显示与命中一致
 
@@ -169,7 +184,7 @@
 
 ### Requirement: 粘性边界保持有限确定、双后端一致与架构红线
 
-系统 SHALL 对逐轴滚动范围、偏移钳制、滚动累计、粘性 inset 换算、合法区间、视觉累计、padding 内缩、`overflow_clip_margin` 归一化与区间扩展、逐轴裁剪区间与最终几何使用 `f64` 中间精度并钳制到 `MAX_LAYOUT_EXTENT`。负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限边距 SHALL 钳制到安全上限；仅 `Clip` 轴扩展，其他非 `Visible` 轴不扩展。所有最终坐标、位移、矩形与裁剪 SHALL 有限，宽高非负，`content_box` 不越出 `border_box`；任一轴裁剪区间无正面积时合成空 `clip_rect` 并令 `visible = false`。零视口、零滚动范围、极端或非有限滚动偏移、极端 inset、极大或非有限裁剪边距、父内容盒不足、嵌套逐轴滚动与粘性、`Clip`、固定逃逸及重复布局 SHALL NOT 导致 panic、非有限几何或不确定结果。含五变体溢出、`Clip`、裁剪边距、逐轴滚动与粘性场景 SHALL 生成单一 `DisplayList` 并由 CPU/GPU 共同消费，在既有容差内一致。工作区 SHALL NOT 引入新 crate/第三方依赖、反向边、循环依赖、`unsafe`、运行期 HTML/CSS/JS 解析器、JIT 或 tracing GC。
+系统 SHALL 对逐轴滚动范围、偏移钳制、滚动累计、粘性 inset 换算、合法区间、视觉与 `translate` 累计、padding 内缩、`overflow_clip_margin` 归一化与区间扩展、逐轴裁剪区间与最终几何使用 `f64` 中间精度并钳制到 `MAX_LAYOUT_EXTENT`。程序化 `Transform::Translate` 的非有限分量 SHALL 通过 `normalize_signed` 归零，有限极值 SHALL 钳制到 `±MAX_LAYOUT_EXTENT`；负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限边距 SHALL 钳制到安全上限；仅 `Clip` 轴扩展，其他非 `Visible` 轴不扩展。所有最终坐标、位移、矩形与裁剪 SHALL 有限且负零归零，宽高非负，`content_box` 不越出 `border_box`；任一轴裁剪区间无正面积时合成空 `clip_rect` 并令 `visible = false`。零视口、零滚动范围、极端或非有限滚动偏移、极端 inset、极端或非有限 `translate`、极大或非有限裁剪边距、父内容盒不足、嵌套逐轴滚动与粘性、`Clip`、固定逃逸及重复布局 SHALL NOT 导致 panic、非有限几何或不确定结果。含五变体溢出、`Clip`、裁剪边距、逐轴滚动、粘性与受限 `translate` 场景 SHALL 生成单一 `DisplayList` 并由 CPU/GPU 共同消费，在既有容差内一致。工作区 SHALL NOT 引入新 crate/第三方依赖、反向边、循环依赖、`unsafe`、运行期 HTML/CSS/JS 解析器、JIT 或 tracing GC。
 
 #### Scenario: 极端粘性输入与嵌套累计保持有限
 
@@ -181,9 +196,14 @@
 - **WHEN** 对包含嵌套 `Clip` 与滚动、滚动中粘性、粘性内绝对定位、固定子树隔离、裁剪边距、显式 `z-index` 与非有限 inset/边距的视图连续执行两次显式滚动布局
 - **THEN** 两次布局的节点数量、ID、关系、来源路径、位置、最终几何、裁剪、可见性、层叠顺序与显示结果逐项相同
 
+#### Scenario: 非有限与极端粘性 translate 归一化且重复布局一致
+
+- **WHEN** 粘性节点及祖先具有非有限、负零与有限极值 `Transform::Translate`，并位于含嵌套滚动、粘性位移与 `Clip` 的路径中，连续执行两次布局
+- **THEN** 非有限分量通过 `normalize_signed` 归零，有限极值钳制到 `±MAX_LAYOUT_EXTENT`，负零归零，粘性求解与滚动范围不受 `translate` 影响，公开 `translate`、几何、裁剪和显示保持有限且两次逐项一致
+
 #### Scenario: 粘性场景 CPU/GPU 双后端一致
 
-- **WHEN** 运行包含正常流滚动、滚动中顶部/左侧粘性、父内容盒约束、`Clip` 与裁剪边距、固定逃逸与 `z-index` 组合的场景并分别使用 CPU 与 GPU 后端
+- **WHEN** 运行包含正常流滚动、滚动中顶部/左侧粘性、父内容盒约束、`Clip` 与裁剪边距、固定逃逸、祖先与自身 `translate` 与 `z-index` 组合的场景并分别使用 CPU 与 GPU 后端
 - **THEN** 两个后端消费同一显示列表并在既有容差内产生一致的矩形、裁剪与像素结果，既有零偏移基线不回归
 
 #### Scenario: 逐轴粘性极端组合有限且双后端一致
@@ -198,14 +218,14 @@
 
 ### Requirement: 文档与蓝图记录粘性定位迭代边界
 
-系统 SHALL 在实现完成后更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录五种 `Position`、五变体 `Overflow`、粘性正常流参与、按轴选择最近同轴 `Scroll`/`Auto` 祖先、`Clip` 不作为滚动参考、无滚动祖先时的静态规则、逐轴约束视口与滚动后基础几何、逐轴滚动/粘性最终视觉累计、祖先 `Clip` 与裁剪边距约束、粘性容器自身最终视觉边框盒与 `Clip` 扩展区间裁剪、固定逃逸、显示命中与层叠规则、版本 `1.12` 与实际验证命令。文档 SHALL 明确完整 CSS sticky 条件、滚动条、惯性/吸附、滚动事件、完整 CSS `overflow-clip-margin` 或 scroll coupling、`clip-path`、圆角精确裁剪、`transform`/`translate`、grid 与增量布局仍未实现，不得把本轮描述为完整 CSS 定位或完整滚动系统，也不得继续声称 `overflow: clip` 或基础裁剪边距尚未实现。
+系统 SHALL 在实现完成后更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录五种 `Position`、五变体 `Overflow`、粘性正常流参与、按轴选择最近同轴 `Scroll`/`Auto` 祖先、`Clip` 不作为滚动参考、无滚动祖先时的静态规则、逐轴约束视口与滚动后基础几何、祖先滚动/相对/粘性/祖先与自身 `translate` 的最终视觉累计、`translate` 不改变求解输入与滚动范围、祖先 `Clip` 与裁剪边距约束、粘性容器自身最终视觉边框盒与 `Clip` 扩展区间裁剪、固定逃逸与继承 `translate` 重置、显示命中与层叠规则、版本 `1.13` 与实际验证命令。文档 SHALL 明确完整 CSS sticky 条件、滚动条、惯性/吸附、滚动事件、完整 CSS `overflow-clip-margin` 或 scroll coupling、`clip-path`、圆角精确裁剪、`rotate`、`scale`、`skew`、`transform-origin`、多函数 transform list、百分比/`calc` 平移、完整 CSS transform 包含块或层叠上下文、grid 与增量布局仍未实现，不得把本轮描述为完整 CSS 定位、transform 或完整滚动系统，也不得继续声称 `overflow: clip`、基础裁剪边距或基础静态 `translate` 尚未实现。
 
 #### Scenario: 文档能力与真实证据一致
 
 - **WHEN** 本轮实现完成后核对语言、几何、架构、蓝图、成熟度、版本和验证文档
-- **THEN** 文档一致说明五变体溢出下粘性的同轴 `Scroll`/`Auto` 参考选择、`Clip` 不参与滚动参考、祖先 `Clip` 与边距约束、粘性自身 `Clip` 扩展裁剪、固定逃逸与最终视觉累计规则，版本为 `1.12`，所有测试数字、后端一致性与命令均来自实际运行结果
+- **THEN** 文档一致说明五变体溢出下粘性的同轴 `Scroll`/`Auto` 参考选择、`Clip` 不参与滚动参考、祖先 `Clip` 与边距约束、粘性自身 `Clip` 扩展裁剪、固定逃逸与包含受限 `translate` 的最终视觉累计规则，版本为 `1.13`，所有测试数字、后端一致性与命令均来自实际运行结果
 
 #### Scenario: 粘性定位文档记录 Clip 边界且无过期声明
 
 - **WHEN** 核对语言、几何、架构、蓝图与验证文档中的粘性定位和溢出能力声明
-- **THEN** 文档明确五变体 `Overflow` 与基础裁剪边距已实现、`Clip` 不是同轴滚动参考、粘性节点受祖先 `Clip` 扩展区间裁剪、粘性自身 `Clip` 使用最终边框盒与边距裁剪非固定后代、固定子树逃逸祖先 `Clip`，版本为 `1.12`；仍列明滚动条、惯性/吸附、滚动事件、完整 CSS sticky、完整 CSS 裁剪边距/滚动耦合、`clip-path`、grid 与增量布局未实现，且不再把 `overflow: clip` 或基础裁剪边距列入未实现能力
+- **THEN** 文档明确五变体 `Overflow`、基础裁剪边距与受限静态 `translate` 已实现、`Clip` 不是同轴滚动参考、粘性节点受祖先 `Clip` 扩展区间裁剪、粘性自身 `Clip` 使用含平移的最终边框盒与边距裁剪非固定后代、固定子树逃逸祖先 `Clip` 并重置继承 `translate`，版本为 `1.13`；仍列明滚动条、惯性/吸附、滚动事件、完整 CSS sticky、完整 CSS 裁剪边距/滚动耦合、完整 CSS transform 的非目标、`clip-path`、grid 与增量布局未实现，且不再把 `overflow: clip`、基础裁剪边距或基础静态 `translate` 列入未实现能力

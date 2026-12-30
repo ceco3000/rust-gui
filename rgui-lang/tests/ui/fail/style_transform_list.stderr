@@ -1,0 +1,5 @@
+error: 非法 transform 语法 'translate(1px, 2px) translate(3px, 4px)'
+ --> tests/ui/fail/style_transform_list.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(1px, 2px) translate(3px, 4px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

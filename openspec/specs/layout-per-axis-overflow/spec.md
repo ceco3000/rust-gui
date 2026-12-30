@@ -73,6 +73,8 @@
 
 每个轴 SHALL 独立按 `Visible`、`Clip`、`Hidden`、`Scroll` 与 `Auto` 执行语义。`Visible` 不裁剪不滚动。`Clip` 与 `Hidden` 裁剪非固定后代且不滚动，最大滚动范围为 `0`，但只有 `Clip` 具有静态裁剪身份且是 `overflow_clip_margin` 唯一可扩展的轴。`Scroll` 与 `Auto` 裁剪并允许既有确定性滚动，不应用裁剪边距。任何模式 SHALL NOT 裁剪或移动节点自身。
 
+受限 `transform: translate(...)` SHALL NOT 改变逐轴 `overflow_x`/`overflow_y` 模式、裁剪身份、滚动身份、最大滚动范围、程序化滚动偏移或滚轮偏移；平移数值归一化后 SHALL 只进入最终视觉几何，并由逐轴有效裁剪、显示列表与命中共同消费。
+
 #### Scenario: 单轴滚动另一轴保持可见
 - **WHEN** 容器设置 `overflow-x: scroll`、`overflow-y: visible`，其后代分别沿 x 与 y 超出容器最终边框盒
 - **THEN** x 轴裁剪并可滚动后代，y 轴不裁剪且不施加 y 偏移；沿 y 超出的部分仍可由显示列表绘制并在命中范围内返回后代
@@ -85,6 +87,10 @@
 
 - **WHEN** 容器设置 `overflow_x: clip`、`overflow_y: visible` 与 `overflow_clip_margin: 5.0`，另一容器设置 `overflow_x: hidden`、`overflow_y: scroll`
 - **THEN** 前者仅 x 轴扩展并裁剪，y 轴保持可见，后者 x 轴裁剪不扩展、y 轴允许滚动与裁剪，两轴互不串扰
+
+#### Scenario: translate 不改变逐轴溢出、滚动范围与偏移
+- **WHEN** 对含 x=`Clip`/y=`Scroll` 容器、越界后代及两侧受限 `translate` 的同一视图，分别以零平移和受限平移执行显式滚动布局并传入非零偏移
+- **THEN** 两次布局的逐轴溢出模式、滚动身份、滚动范围、钳制后偏移、正常流几何与树关系逐项相同；最终视觉边框盒累计平移，x 轴裁剪与命中均基于平移后的最终几何，y 轴滚动与可见区域不被改写
 
 ### Requirement: 逐轴滚动范围、归一化与嵌套累计
 
@@ -107,6 +113,8 @@
 
 系统 SHALL 对每个轴独立应用祖先裁剪，`Clip` 轴先将最终视觉边框盒向两端扩展归一化裁剪边距，其他非 `Visible` 轴不扩展，`Visible` 轴保留继承区间。最终逐轴交集 SHALL 合成公开唯一的 `Rect` 型 `clip_rect`，任一轴无正面积时归一化为确定空矩形并将节点 `visible` 设为 `false`。显示与命中 SHALL 只消费该最终 `clip_rect`，不得再次应用 `Clip` 或边距。
 
+祖先逐轴裁剪区间 SHALL 基于包含受限 `translate`、滚动、相对与粘性位移的最终视觉边框盒计算；进入固定节点时祖先 `translate` 与继承裁剪 SHALL 重置并保留固定节点自身 `translate`，嵌套固定节点再次重置。
+
 #### Scenario: 单轴裁剪不误裁另一轴
 - **WHEN** 一个 `overflow-x: clip`、`overflow-y: visible` 的祖先边框盒为 `(20, 0, 40, 50)` 且裁剪边距为 `0.0`，视口为 `(0, 0, 120, 80)`，后代边框盒为 `(70, 10, 30, 20)`
 - **THEN** 后代只在 x 轴与祖先相交得到 x 区间 `[70, 80)`，y 区间仍来自视口 `[10, 30)`，`clip_rect` 为 `(70, 10, 10, 20)`，其 y 轴不被祖先的 `[0, 50)` 误裁
@@ -119,6 +127,10 @@
 
 - **WHEN** 路径上祖先 A 设置 `overflow_x: clip`、`overflow_y: visible` 与边距 `6.0`，祖先 B 设置 `overflow_x: hidden`、`overflow_y: hidden`，节点位于两祖先边界之间
 - **THEN** x 区间先按 B 的隐藏边框盒与 A 的扩展区间求交，y 区间仅按 B 的隐藏边框盒求交，结果合成为单个 `clip_rect`，显示与命中使用同一矩形
+
+#### Scenario: 平移后的逐轴裁剪与固定边界重置
+- **WHEN** 带受限 `translate`、x=`Clip`/y=`Visible` 与裁剪边距的祖先包含普通后代和固定后代，普通后代与固定后代分别通过滚动或自身 `translate` 移动，固定后代内部再包含嵌套固定节点
+- **THEN** 普通后代按祖先平移后的最终边框盒与自身最终几何进行 x 轴裁剪，y 轴保持继承区间；固定后代不累计祖先平移或裁剪并保留自身平移，仅受目标视口与自身裁剪约束；嵌套固定节点再次重置祖先累计，显示与命中均只消费最终 `clip_rect`
 
 ### Requirement: 滚轮按增量分量独立查找可滚动祖先
 
@@ -152,35 +164,35 @@
 
 ### Requirement: 数值安全、兼容性与双后端一致
 
-系统 SHALL 对五变体逐轴语义、滚动范围、偏移、裁剪边距归一化、区间两端扩展、交集与可见性使用有限、确定且无 panic 的算法。负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到 `MAX_LAYOUT_EXTENT`，公开几何与裁剪保持有限、宽高非负。既有四变体、缺省样式与零偏移零边距基线 SHALL 保持兼容。含 `Clip`、裁剪边距与混合轴的场景 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 后端在既有容差内一致消费。工作区 SHALL 保持向下无环依赖，不引入新 crate、`unsafe`、动态解释器、JIT 或 tracing GC。
+系统 SHALL 对五变体逐轴语义、滚动范围、偏移、裁剪边距归一化、区间两端扩展、交集、受限 `translate` 累计与可见性使用有限、确定且无 panic 的算法。负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到 `MAX_LAYOUT_EXTENT`；程序化 `Transform::Translate` 的 `NaN` 与正负无穷 SHALL 按既有 `normalize_signed` 规则归零，有限极值 SHALL 钳制到 `±MAX_LAYOUT_EXTENT`，累计 SHALL 使用 `f64` 中间精度，公开坐标保持有限且 `-0.0` 归零，矩形宽高非负且 `content_box` 不越出 `border_box`。既有五变体兼容语义、缺省样式与零偏移零边距零平移基线 SHALL 保持兼容。含 `Clip`、裁剪边距、混合轴与受限 `translate` 的场景 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 后端在既有容差内一致消费。工作区 SHALL 保持向下无环依赖，不引入新 crate、`unsafe`、动态解释器、JIT 或 tracing GC。
 
 #### Scenario: 极端混合轴场景有限且可重现
-- **WHEN** 对含零视口、极端/非有限 offset、五变体混合轴、多层逐轴裁剪与滚动、`Clip` 边距、粘性、固定、极大 padding/min/max 的视图连续执行两次布局
-- **THEN** 两次节点、ID、关系、来源路径、正常流/最终几何、`overflow_x/y`、`clip_rect`、可见性、层叠顺序与显示命令逐项相同，所有数值有限且无 panic
+- **WHEN** 对含零视口、极端/非有限 offset、受限/非有限 `translate`、五变体混合轴、多层逐轴裁剪与滚动、`Clip` 边距、粘性、固定、极大 padding/min/max 的视图连续执行两次布局
+- **THEN** 两次节点、ID、关系、来源路径、正常流/最终几何、`overflow_x/y`、`translate`、`clip_rect`、可见性、层叠顺序与显示命令逐项相同，所有数值有限且无 panic
 
 #### Scenario: 逐轴场景 CPU/GPU 一致
-- **WHEN** 分别使用 CPU 与 GPU 后端渲染包含单轴裁剪、`Clip` 扩展区间、单轴滚动、嵌套不同轴滚动、逐轴粘性与固定隔离的同一场景
-- **THEN** 两后端消费同一显示列表并在既有容差内产生一致的矩形、裁剪与像素结果，既有单值与零偏移基线不回归
+- **WHEN** 分别使用 CPU 与 GPU 后端渲染包含单轴裁剪、`Clip` 扩展区间、单轴滚动、嵌套不同轴滚动、逐轴粘性、固定隔离与受限 `translate` 的同一场景
+- **THEN** 两后端消费同一显示列表并在既有容差内产生一致的矩形、裁剪与像素结果，五变体兼容基线与零平移基线不回归
 
 #### Scenario: 极端裁剪边距与混合轴有限可重现
 
-- **WHEN** 对含零视口、负值、非有限或极大裁剪边距、五变体混合轴、嵌套裁剪、粘性与固定子树的视图连续执行两次布局
-- **THEN** 两次节点、几何、溢出、边距、裁剪、可见性与显示命令逐项相同，所有数值有限且无 panic
+- **WHEN** 对含零视口、负值、非有限或极大裁剪边距、受限/非有限 `translate`、五变体混合轴、嵌套裁剪、粘性与固定子树的视图连续执行两次布局
+- **THEN** 两次节点、几何、溢出、平移、边距、裁剪、可见性与显示命令逐项相同，所有数值有限且无 panic
 
 #### Scenario: 混合轴与 Clip 场景 CPU/GPU 一致
 
-- **WHEN** 分别使用 CPU 与 GPU 后端渲染含五变体混合轴、`Clip` 扩展区间、滚动、粘性与固定隔离的同一显示列表
-- **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，旧四变体与零偏移基线不回归
+- **WHEN** 分别使用 CPU 与 GPU 后端渲染含五变体混合轴、受限 `translate`、`Clip` 扩展区间、滚动、粘性与固定隔离的同一显示列表
+- **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，五变体兼容基线与零平移基线不回归
 
 ### Requirement: 文档与验证证据记录逐轴溢出迭代边界
 
-实现完成后，系统 SHALL 更新 `docs/layout-geometry.md`、`docs/language-subset.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录五变体 `Overflow`、`overflow_clip_margin` 级联与基础语法、五变体聚合优先级、逐轴 `Clip` 扩展与非滚动身份、逐轴滚轮与同步、版本 `1.12`、实际验证命令与结果。文档 SHALL NOT 再把 `overflow: clip` 或基础裁剪边距描述为未实现，也不得声称已实现完整 CSS 溢出系统、滚动条、惯性/吸附、滚动事件、完整 CSS scroll coupling、`transform`/`translate`、grid、`clip-path`、圆角裁剪或增量布局。
+实现完成后，系统 SHALL 更新 `docs/layout-geometry.md`、`docs/language-subset.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录五变体 `Overflow`、`overflow_clip_margin` 级联与基础语法、五变体聚合优先级、逐轴 `Clip` 扩展与非滚动身份、逐轴滚轮与同步、受限静态 `translate` 的最终视觉累计及逐轴裁剪与命中集成、版本 `1.13`、实际验证命令与结果。文档 SHALL NOT 再把 `overflow: clip`、基础裁剪边距或受限静态 `translate` 描述为未实现，也不得声称已实现完整 CSS 溢出系统、滚动条、惯性/吸附、滚动事件、完整 CSS scroll coupling、完整 CSS `transform`（旋转、缩放、倾斜、transform-origin、多函数 transform list、百分比/calc、完整 transform 包含块与层叠上下文）、grid、`clip-path`、圆角裁剪或增量布局。
 
 #### Scenario: 文档与实际能力一致
 - **WHEN** 实现完成后核对语言、几何、架构、蓝图、成熟度/版本表和验证记录
-- **THEN** 文档一致说明五变体逐轴溢出、`overflow_clip_margin` 基础、逐轴滚动与裁剪、逐轴粘性/固定/滚轮/同步语义、版本 `1.12`、可复现验证数字与双后端证据，并清除已归档滚动变更的过期 active 声明
+- **THEN** 文档一致说明五变体逐轴溢出、`overflow_clip_margin` 基础、逐轴滚动与裁剪、逐轴粘性/固定/滚轮/同步语义、受限静态 `translate` 的最终视觉与裁剪命中边界、版本 `1.13`、可复现验证数字与双后端证据，并清除已归档滚动变更的过期 active 声明
 
 #### Scenario: 逐轴溢出文档与真实证据一致
 
 - **WHEN** 实现完成后核对语言、几何、架构、蓝图成熟度/版本表与验证记录
-- **THEN** 文档一致说明五变体、独立边距级联、仅 `Clip` 轴扩展、非滚动身份、逐轴滚轮与同步规则、版本 `1.12` 与真实测试结果，不再保留 `overflow: clip` 未实现声明
+- **THEN** 文档一致说明五变体、独立边距级联、仅 `Clip` 轴扩展、非滚动身份、逐轴滚轮与同步规则、受限静态 `translate` 不改写逐轴溢出/滚动且进入最终裁剪与命中、版本 `1.13` 与真实测试结果，不再保留 `overflow: clip` 或基础 `translate` 未实现声明

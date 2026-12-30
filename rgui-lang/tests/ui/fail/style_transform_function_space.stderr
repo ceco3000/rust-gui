@@ -1,0 +1,5 @@
+error: 不支持的 transform 值 'translate (10px)'
+ --> tests/ui/fail/style_transform_function_space.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate (10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: 不支持的 transform 值 'none'
+ --> tests/ui/fail/style_transform_none.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: none; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^

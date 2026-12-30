@@ -1,0 +1,5 @@
+error: 不支持的 CSS 属性 'transform-origin'
+ --> tests/ui/fail/style_transform_origin_property.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: center; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

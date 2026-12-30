@@ -74,7 +74,7 @@
 
 ### Requirement: 相对定位只做视觉平移并保持正常流不变
 
-相对定位 SHALL 在正常流布局与定位求解完成后仅执行视觉平移，不得改变尺寸、兄弟位置、父容器尺寸、flex 分配、margin、`order`、节点 ID、父子关系、`source_path` 或正常流求解结果。最终视觉平移 SHALL 由节点自身相对偏移、相对祖先累计偏移与允许累计的祖先 `Scroll`/`Auto` 滚动偏移组成。`Visible`、`Clip`、`Hidden` 轴的滚动贡献 SHALL 恒为零，`Clip` 与裁剪边距 SHALL NOT 改变相对偏移求解输入或正常流参照。进入固定节点时 SHALL 隔离固定节点之上的滚动、相对偏移、`Clip` 与裁剪边距。
+相对定位 SHALL 在正常流布局与定位求解完成后仅执行视觉平移，不得改变尺寸、兄弟位置、父容器尺寸、flex 分配、margin、`order`、节点 ID、父子关系、`source_path` 或正常流求解结果。最终视觉平移 SHALL 由节点自身相对偏移、相对祖先累计偏移、允许累计的祖先 `Scroll`/`Auto` 滚动偏移、粘性视觉位移以及祖先与自身 `translate` 按确定顺序组成。`translate` SHALL NOT 改变相对偏移求解输入或正常流参照；`Visible`、`Clip`、`Hidden` 轴的滚动贡献恒为零。进入固定节点时 SHALL 隔离固定节点之上的滚动、相对偏移、粘性视觉位移、继承 `translate`、`Clip` 与裁剪边距。
 
 #### Scenario: Clip 与混合轴不改变相对偏移求解
 
@@ -111,14 +111,24 @@
 - **WHEN** 可滚动祖先包含固定节点及其后代
 - **THEN** 固定子树不累计祖先两轴滚动或相对偏移，内部自身滚动仍按轴生效
 
+#### Scenario: 相对位移与祖先 translate 按顺序累计
+
+- **WHEN** 相对节点位于含祖先滚动、粘性视觉位移与自身 `translate` 的嵌套祖先内，且祖先及节点均设置有限 `translate`
+- **THEN** 正常流与相对偏移求解不变，最终视觉几何按祖先滚动、相对位移、粘性视觉位移、祖先及自身 `translate` 的顺序累计，固定节点则重置祖先位移并保留自身 `translate`
+
 ### Requirement: LayoutNode 公开归一化定位元数据与最终视觉几何
 
-`LayoutNode` SHALL 公开归一化后的 `position: Position` 与本地像素偏移 `relative_offset: Point`。`position` 在缺省或 `None` 时为 `Position::Static`，否则保留有效值，包括 `Position::Absolute`、`Position::Fixed` 与 `Position::Sticky`；`relative_offset` SHALL 只表示 `Position::Relative` 节点自身 inset 解析后的偏移，不包含祖先累计偏移、任一轴滚动偏移或粘性位移，并在 `Position::Static`、`Position::Absolute`、`Position::Fixed` 与 `Position::Sticky` 时恒为 `(0, 0)`。`LayoutNode::border_box` 与 `content_box` SHALL 表示应用正常流、绝对定位、固定定位与粘性局部位移求解，并按规则叠加允许的相对偏移、祖先粘性视觉位移与祖先逐轴滚动偏移后的最终视觉几何；滚动或粘性位移不得通过 `relative_offset` 重复计入，固定节点及其固定子树不得累计固定节点之上的祖先相对偏移、任一轴滚动偏移、粘性视觉位移或祖先裁剪；固定子树的内部 overflow 仍按 `overflow_x`/`overflow_y` 权威字段生效。`content_box` SHALL 继续由最终 `border_box` 按 padding 内缩得到，宽高非负且不越出边框盒。
+`LayoutNode` SHALL 公开归一化后的 `position: Position`、本地像素偏移 `relative_offset: Point` 与自身 `translate: Point`。`position` 在缺省或 `None` 时为 `Position::Static`，否则保留有效值；`relative_offset` SHALL 只表示 `Position::Relative` 节点自身 inset 解析后的偏移，不包含祖先累计、滚动、粘性位移或 `translate`，非相对定位时恒为 `(0, 0)`。`LayoutNode.translate` SHALL 只表示节点自身归一化平移，不含祖先累计。`border_box` 与 `content_box` SHALL 表示正常流、定位与粘性求解后，叠加允许的相对偏移、粘性视觉位移、逐轴滚动及祖先与自身 `translate` 的最终视觉几何；固定子树 SHALL 不累计固定节点之上的祖先相对、滚动、粘性位移或继承 `translate`。`content_box` 由最终 `border_box` 按 padding 内缩得到，宽高非负且不越出边框盒。
 
 #### Scenario: 查询本地偏移与最终累计几何
 
 - **WHEN** 根、父、子三层均为 `Relative` 并分别具有本地偏移 `(5, 0)`、`(10, 20)` 与 `(-3, 4)`，整体位于具有非零逐轴滚动偏移的 `Scroll`/`Auto` 容器内，并另外查询一个位于相对与滚动祖先内的 `Absolute` 节点与一个 `Fixed` 节点
 - **THEN** 三个相对节点的 `relative_offset` 分别为 `(5, 0)`、`(10, 20)` 与 `(-3, 4)`，不包含祖先累计或任一轴滚动；最终矩形分别累计对应相对偏移与允许的祖先逐轴滚动；绝对节点的 `position` 为 `Absolute`、`relative_offset` 为 `(0, 0)`，最终矩形同时包含绝对定位求解与允许的祖先逐轴滚动及相对累计；固定节点的 `position` 为 `Fixed`、`relative_offset` 为 `(0, 0)`，最终矩形由视口求解产生且不累计固定节点之上的祖先偏移或任一轴滚动
+
+#### Scenario: translate 独立于 relative_offset 并累计到最终几何
+
+- **WHEN** 相对节点及其祖先分别设置 `transform: translate(...)`，同时祖先具有滚动与粘性视觉位移
+- **THEN** 节点 `relative_offset` 只含自身 inset 解析结果、不包含 `translate`，`LayoutNode.translate` 只含自身归一化平移，最终 `border_box`/`content_box` 按顺序累计允许的滚动、相对、粘性视觉位移及祖先和自身 `translate`，固定边界重置祖先 `translate`
 
 #### Scenario: 静态节点与无 inset 相对节点元数据确定
 
@@ -152,7 +162,7 @@
 
 ### Requirement: 最终视觉几何驱动固定视口裁剪与可见性
 
-相对定位节点的最终 `border_box`、`content_box`、`clip_rect` 与 `visible` SHALL 在最终视觉阶段统一计算。祖先每个轴 SHALL 按 `Visible`、`Clip`、`Hidden`、`Scroll`、`Auto` 应用裁剪，`Clip` 轴先扩展归一化 `overflow_clip_margin` 再与继承区间求交，其他非 `Visible` 轴不扩展。固定节点及其固定子树 SHALL 在固定边界同时重置两轴裁剪基准为目标视口，隔离祖先 `Clip`、裁剪边距、滚动与相对偏移，并在内部继续应用自身 `Clip` 与边距。
+相对定位节点的最终 `border_box`、`content_box`、`clip_rect` 与 `visible` SHALL 在最终视觉阶段统一计算，并包含允许的相对、粘性视觉位移、滚动与 `translate`。祖先每个轴 SHALL 按 `Visible`、`Clip`、`Hidden`、`Scroll`、`Auto` 应用裁剪；`Clip` 轴先基于含 `translate` 的最终视觉边框盒扩展归一化 `overflow_clip_margin` 再求交，其他非 `Visible` 轴不扩展。固定节点及其固定子树 SHALL 在固定边界同时重置两轴裁剪基准为目标视口，隔离祖先 `Clip`、裁剪边距、滚动、相对、粘性视觉位移与继承 `translate`，保留固定自身 `translate`，并在内部继续应用自身 `Clip` 与边距。
 
 #### Scenario: 相对偏移后的 Clip 扩展区间裁剪
 
@@ -196,17 +206,17 @@
 
 ### Requirement: 显示列表与命中统一消费最终视觉几何
 
-`LayoutTree::display_list` SHALL 按最终 `stacking_order` 升序仅消费最终 `border_box`、`clip_rect` 与 `visible`，`LayoutTree::hit_test` SHALL 按最终 `stacking_order` 降序仅检查可见节点且查询点同时位于最终 `clip_rect` 与最终 `border_box` 内。显示与命中 SHALL NOT 重新求解相对偏移、滚动、定位、`Clip` 或裁剪边距。`clip_rect` SHALL 已包含 `Clip` 轴扩展后的逐轴交集。
+`LayoutTree::display_list` SHALL 按最终 `stacking_order` 升序仅消费最终 `border_box`、`content_box`、`clip_rect` 与 `visible`；`LayoutTree::hit_test` SHALL 按最终 `stacking_order` 降序仅检查可见节点，且查询点同时位于最终 `clip_rect` 与含 `translate` 的最终 `border_box` 内。显示与命中 SHALL NOT 重新求解相对偏移、滚动、定位、`translate`、`Clip` 或裁剪边距。`clip_rect` SHALL 已包含最终平移、`Clip` 轴扩展与逐轴交集。
 
 #### Scenario: 显示与命中共享扩展后的最终裁剪
 
-- **WHEN** 对含相对偏移、`Clip` 祖先与裁剪边距的布局树执行 `display_list` 与 `hit_test`
-- **THEN** 每个可见命令矩形等于最终 `border_box` 且裁剪等于节点 `clip_rect`，扩展区间内且位于最终边框盒的点可命中，区间外点不可命中
+- **WHEN** 对含相对偏移、`translate`、`Clip` 祖先与裁剪边距的布局树执行 `display_list` 与 `hit_test`
+- **THEN** 每个可见命令矩形等于含平移的最终 `border_box` 且裁剪等于节点 `clip_rect`，扩展区间内且位于最终边框盒的点可命中，区间外点或平移前位置不可命中
 
 #### Scenario: 显示列表与命中共享最终几何
 
-- **WHEN** 对含相对偏移的布局树生成显示列表并测试最终边框盒内外点
-- **THEN** 命令矩形、裁剪与命中判定共享同一最终视觉几何
+- **WHEN** 对含相对偏移与 `translate` 的布局树生成显示列表并测试原位置及最终边框盒内外点
+- **THEN** 命令矩形、裁剪与命中判定共享同一最终视觉几何，移动后原位置不再命中，查询不重新累计平移
 
 #### Scenario: 显示与命中共享逐轴合成裁剪
 
@@ -215,12 +225,17 @@
 
 ### Requirement: 相对定位与 z-index 层叠规则独立组合
 
-`position: relative` SHALL NOT 创建层叠上下文，也不得改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。五变体溢出、`Clip` 静态裁剪、裁剪边距、滚动与相对偏移 SHALL ONLY 改变最终视觉几何及对应轴裁剪与可见性，不得改变层叠排序。显示顺序与命中优先级 SHALL 仍由最终 `stacking_order` 决定。
+`position: relative` SHALL NOT 创建层叠上下文，也不得改变任何节点的 `z_index`、`stacking_context` 或 `stacking_order`。五变体溢出、`Clip` 静态裁剪、裁剪边距、滚动、相对偏移与 `translate` SHALL ONLY 改变最终视觉几何及对应轴裁剪与可见性，不得改变层叠排序。显示顺序与命中优先级 SHALL 仍由最终 `stacking_order` 决定。
 
 #### Scenario: Clip 与相对偏移不改变层叠元数据
 
 - **WHEN** 对同一含重叠兄弟与嵌套节点的视图仅添加相对偏移、五变体混合轴、`Clip` 裁剪边距或滚动偏移，不改变任何 `z-index`
 - **THEN** 每个节点的 `z_index`、`stacking_context` 与 `stacking_order` 与无偏移基线逐项一致，仅最终几何、裁剪与可见性可能变化
+
+#### Scenario: translate 不改变层叠元数据
+
+- **WHEN** 对同一视图仅添加祖先或节点 `translate`，不修改 `z-index`、定位与树关系
+- **THEN** 所有节点 `z_index`、`stacking_context`、`stacking_order`、显示顺序与命中优先级保持不变，仅最终视觉几何与裁剪可见性变化
 
 #### Scenario: 相对定位不改变层叠元数据与顺序
 
@@ -239,7 +254,7 @@
 
 ### Requirement: 非有限与极端偏移保持有限确定性
 
-系统 SHALL 将非有限 `Inset` 归一化为零，并以 `f64` 与 `MAX_LAYOUT_EXTENT` 安全钳制极端像素、百分比、相对偏移累计、滚动累计与 `Clip` 边距扩展。负值或非有限裁剪边距 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到安全上限。所有最终坐标、边界与裁剪 SHALL 保持有限，宽高非负且 `content_box` 不越出 `border_box`，空交集 SHALL 归一化为确定空矩形且 `visible = false`。
+系统 SHALL 将非有限 `Inset` 归一化为零，并以 `f64` 与 `MAX_LAYOUT_EXTENT` 安全钳制极端像素、百分比、相对、滚动、粘性与 `translate` 累计以及 `Clip` 边距扩展。`Transform::Translate` 非有限分量按 `normalize_signed` 归零，有限极值钳制到 `±MAX_LAYOUT_EXTENT`；负值或非有限裁剪边距归一化为 `0.0`。所有最终坐标、边界与裁剪 SHALL 有限且 `-0.0` 归零，宽高非负且 `content_box` 不越出 `border_box`，空交集归一化为确定空矩形且 `visible = false`。
 
 #### Scenario: 极端相对偏移与 Clip 边距有限确定
 
@@ -261,9 +276,14 @@
 - **WHEN** 混合轴滚动、相对偏移、嵌套 `Clip` 与极端边距同时出现
 - **THEN** 所有轴独立归一化，交集空时返回确定空矩形，重复布局逐项一致
 
+#### Scenario: 非有限与极端 translate 归一化
+
+- **WHEN** 相对节点及其祖先设置含 `NaN`、正负无穷、负零或超限有限值的 `Transform::Translate`，并连续执行两次布局
+- **THEN** 非有限分量归零、有限极值钳制、公开 `translate` 与全部最终几何有限且负零归零，两次布局、裁剪、可见性与显示结果逐项相同且无 panic
+
 ### Requirement: 缺省兼容、双后端一致与架构红线
 
-缺省定位、`Static` 与无 inset 的 `Relative` 场景 SHALL 保持既有零偏移几何、裁剪、可见性、显示、命中与 CPU/GPU 像素基线。单值 `overflow` 与零偏移的既有相对定位场景 SHALL 保持兼容。含相对定位、五变体混合轴、`Clip`、裁剪边距与滚动组合的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 在既有容差内一致消费。工作区 SHALL 不引入新 crate、第三方依赖、反向边、循环依赖、`unsafe`、动态解释器、JIT 或 tracing GC。
+缺省定位、`Static` 与无 inset 的 `Relative` 场景 SHALL 保持既有零偏移、零 `translate` 几何、裁剪、可见性、显示、命中与 CPU/GPU 像素基线。单值 `overflow` 与零偏移的既有相对定位场景 SHALL 保持兼容。含相对定位、五变体混合轴、`Clip`、裁剪边距、滚动与 `translate` 组合的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 在既有容差内一致消费。工作区 SHALL 不引入新 crate、第三方依赖、反向边、循环依赖、`unsafe`、动态解释器、JIT 或 tracing GC。
 
 #### Scenario: 旧相对定位基线不回归
 
@@ -272,7 +292,7 @@
 
 #### Scenario: 相对定位场景双后端一致
 
-- **WHEN** 分别使用 CPU 与 GPU 后端渲染含相对偏移、五变体混合轴、嵌套 `Clip`、裁剪边距、滚动与固定隔离的同一显示列表
+- **WHEN** 分别使用 CPU 与 GPU 后端渲染含相对偏移、`translate`、五变体混合轴、嵌套 `Clip`、裁剪边距、滚动与固定隔离的同一显示列表
 - **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，旧缺省与零偏移基线不回归
 
 #### Scenario: 缺省与显式 Static/Auto 基线一致
@@ -292,19 +312,19 @@
 
 ### Requirement: 文档与蓝图记录相对定位迭代边界
 
-实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录五变体 `Overflow`、`overflow_clip_margin`、相对定位最终视觉平移、`Clip` 与扩展区间裁剪、固定隔离、版本 `1.12`、实际验证命令与结果。文档 SHALL NOT 再把 `overflow: clip` 或基础裁剪边距描述为未实现，并继续明确滚动条、惯性/吸附、滚动事件、完整 CSS 定位与 scroll coupling、`clip-path`、圆角裁剪、`transform`/`translate`、grid 与增量布局等非目标。
+实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录相对定位最终视觉平移、`translate` 累计、`Clip` 与扩展区间裁剪、固定隔离、版本 `1.13`、实际验证命令与结果。文档 SHALL NOT 再把相对定位、`overflow: clip`、基础裁剪边距或基础静态 `translate` 描述为未实现，并继续明确旋转、缩放、矩阵、百分比、`calc`、完整 CSS transform 包含块/层叠上下文、`clip-path`、grid、文本测量与增量布局等非目标。
 
 #### Scenario: 相对定位文档与真实证据一致
 
 - **WHEN** 实现完成后核对语言、几何、架构、蓝图、成熟度、版本与验证文档
-- **THEN** 文档一致说明相对定位只在最终视觉平移、`Clip` 轴扩展区间参与最终裁剪、固定子树隔离祖先裁剪与边距、版本 `1.12`，所有测试数字与命令均来自实际运行结果
+- **THEN** 文档一致说明相对定位只在最终视觉平移、`translate` 累计、`Clip` 轴扩展区间参与最终裁剪、固定子树隔离祖先裁剪与边距、版本 `1.13`，所有测试数字与命令均来自实际运行结果
 
 #### Scenario: 文档能力与真实证据一致
 
 - **WHEN** 开发者阅读布局、语言、架构、蓝图和验证文档
-- **THEN** 能确认相对定位、逐轴溢出、`Clip` 边距与固定逃逸的真实能力及未实现限制
+- **THEN** 能确认相对定位、逐轴溢出、`Clip` 边距、固定逃逸与基础静态 `translate` 的真实能力，并区分旋转、缩放、矩阵、百分比及完整 CSS transform 等未实现限制
 
 #### Scenario: 相对定位文档记录逐轴溢出边界且无过期声明
 
 - **WHEN** 完成迭代后检查文档与变更状态
-- **THEN** 不得遗留相对定位或逐轴溢出未实现声明，并保留完整 CSS 裁剪与滚动耦合等非目标说明
+- **THEN** 不得遗留相对定位、逐轴溢出或基础静态 `translate` 未实现声明，并保留完整 CSS 裁剪、滚动耦合与完整 transform 等非目标说明

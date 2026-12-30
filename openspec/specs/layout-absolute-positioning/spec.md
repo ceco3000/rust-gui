@@ -89,7 +89,7 @@
 
 ### Requirement: 绝对节点脱离父级正常流并保留源树关系
 
-系统 SHALL 把 `Position::Absolute` 子节点从父级的正常流参与集合中排除：绝对子节点 SHALL NOT 参与 flex 行分组、主轴游标推进、`grow`/`shrink`、交叉轴拉伸、`order` 重排、`gap` 计数、父容器自动尺寸或父级固有尺寸汇总。仅有绝对子节点的自动尺寸父容器 SHALL 只保留自身 padding 等正常流尺寸贡献。与此同时，每个绝对节点 SHALL 保留直接父节点、在 `LayoutTree::children` 中的源顺序、`source_path`、源先序和确定性的 `LayoutNodeId`；混合正常流与绝对子节点时，节点 IDs、父子关系与源路径 SHALL NOT 因绝对节点后置求解、任一轴滚动偏移或混合轴裁剪而漂移。绝对节点自身的子节点 SHALL 继续保留为直接后代。`Position::Sticky` SHALL 保持完整正常流参与，不适用本节的脱离正常流规则。
+系统 SHALL 把 `Position::Absolute` 子节点从父级的正常流参与集合中排除：绝对子节点 SHALL NOT 参与 flex 行分组、主轴游标推进、`grow`/`shrink`、交叉轴拉伸、`order` 重排、`gap` 计数、父容器自动尺寸或父级固有尺寸汇总。仅有绝对子节点的自动尺寸父容器 SHALL 只保留自身 padding 等正常流尺寸贡献。与此同时，每个绝对节点 SHALL 保留直接父节点、在 `LayoutTree::children` 中的源顺序、`source_path`、源先序和确定性的 `LayoutNodeId`；混合正常流与绝对子节点时，节点 IDs、父子关系与源路径 SHALL NOT 因绝对节点后置求解、任一轴滚动偏移、混合轴裁剪或祖先及自身 `translate` 而漂移。绝对节点自身的子节点 SHALL 继续保留为直接后代。`Position::Sticky` SHALL 保持完整正常流参与，不适用本节的脱离正常流规则。
 
 #### Scenario: 绝对兄弟不改变正常流分配
 
@@ -151,7 +151,7 @@
 
 ### Requirement: 绝对节点后代布局与相对偏移累计分离
 
-`NormalizedStyle::relative_offset` SHALL 只在 `Position::Relative` 时解析；`Position::Static`、`Position::Absolute`、`Position::Fixed` 与 `Position::Sticky` 的 `relative_offset` SHALL 恒为 `(0, 0)`。绝对节点自身的位置与尺寸 SHALL 只由绝对定位求解表达，固定节点自身的位置与尺寸 SHALL 只由目标视口求解表达，粘性节点自身 SHALL 保持正常流几何并只获得最终视觉粘性位移，均不得通过 `relative_offset` 重复计入。绝对节点的正常流子节点 SHALL 基于该绝对节点解析后的正常流 `content_box` 排布，百分比尺寸、百分比 gap 与相对定位百分比 inset 均参照该内容盒。若绝对、固定或粘性节点自身是定位节点，其解析后的未移位正常流 `content_box` SHALL 成为后代绝对节点的包含块。相对祖先与滚动容器的本地偏移 SHALL NOT 改写任何后代的正常流或绝对定位求解参照，只在最终视觉几何累计阶段应用一次；非固定绝对后代 SHALL 在最终视觉阶段分别按 x、y 累计适用祖先该轴的 `Scroll`/`Auto` 滚动偏移与相对偏移，传播适用祖先的粘性视觉位移，并按路径上 `Clip` 与 `overflow-clip-margin` 生成最终有效裁剪；嵌套滚动偏移逐轴累计。固定节点及其固定子树 SHALL 同时隔离固定节点之上的祖先两轴滚动偏移、相对偏移、粘性视觉位移、`Clip`、`overflow-clip-margin` 及其对应轴裁剪，固定子树内部自己的逐轴 `Clip`、`Hidden`、`Scroll`/`Auto` 容器以及相对、绝对与粘性后代仍继续按内部规则求解并累计内部偏移与内部裁剪边距。
+`NormalizedStyle::relative_offset` SHALL 只在 `Position::Relative` 时解析；`Position::Static`、`Position::Absolute`、`Position::Fixed` 与 `Position::Sticky` 的 `relative_offset` SHALL 恒为 `(0, 0)`。绝对节点自身的位置与尺寸 SHALL 只由绝对定位求解表达，固定节点自身的位置与尺寸 SHALL 只由目标视口求解表达，粘性节点自身 SHALL 保持正常流几何并只获得最终视觉粘性位移，均不得通过 `relative_offset` 重复计入。绝对节点的正常流子节点 SHALL 基于该绝对节点解析后的正常流 `content_box` 排布，百分比尺寸、百分比 gap 与相对定位百分比 inset 均参照该内容盒。若绝对、固定或粘性节点自身是定位节点，其解析后的未移位正常流 `content_box` SHALL 成为后代绝对节点的包含块。相对祖先、滚动容器与祖先 `translate` SHALL NOT 改写任何后代的正常流或绝对定位求解参照，只在最终视觉几何累计阶段应用一次；非固定绝对后代 SHALL 在最终视觉阶段分别按 x、y 累计适用祖先该轴的 `Scroll`/`Auto` 滚动偏移，并依次叠加相对偏移、粘性视觉位移与祖先及自身 `translate`，再按路径上 `Clip` 与 `overflow-clip-margin` 生成最终有效裁剪；嵌套滚动偏移逐轴累计。固定节点及其固定子树 SHALL 同时隔离固定节点之上的祖先两轴滚动偏移、相对偏移、粘性视觉位移、继承的祖先 `translate`、`Clip`、`overflow-clip-margin` 及其对应轴裁剪，固定节点自身 `translate` SHALL 保留作用于自身及后代，嵌套固定节点再次重置并隔离外层固定节点 `translate`；固定子树内部自己的逐轴 `Clip`、`Hidden`、`Scroll`/`Auto` 容器以及相对、绝对与粘性后代仍继续按内部规则求解并累计内部偏移与内部裁剪边距。
 
 #### Scenario: 绝对节点 local offset 恒为零
 
@@ -188,9 +188,19 @@
 - **WHEN** 非固定绝对节点位于两个祖先内：外层设置 `overflow_x: scroll; overflow_y: hidden` 并接收 `(35, 50)`，内层设置 `overflow_x: clip; overflow_y: auto` 并接收 `(20, 45)` 且设置正裁剪边距，旁边另有固定绝对节点
 - **THEN** 非固定绝对后代仅在最终视觉阶段累计 x=`35` 与 y=`45`，两轴互不串扰，其 x 轴按 `Clip` 扩展区间裁剪、y 轴按 `Auto` 原始区间裁剪；固定绝对节点同时隔离外层与内层祖先两轴滚动、`Clip`、裁剪边距及对应轴裁剪
 
+#### Scenario: 非固定绝对后代累计祖先 translate 而不改变求解输入
+
+- **WHEN** 绝对包含块与绝对节点自身均带正负 `translate`，路径上同时存在相对偏移、粘性视觉位移、逐轴滚动偏移、`Clip` 与裁剪边距；另一相同结构不含 `translate` 作为对照
+- **THEN** 两个布局中的正常流尺寸、绝对包含块、尺寸与 inset 求解输入、节点 ID、关系及 `source_path` 逐项相同；实验组只在最终视觉阶段依次累计祖先滚动、相对偏移、粘性位移与祖先及自身 `translate`，其中 `Clip` 与裁剪边距按平移后的最终视觉边框盒和有效区间生成单一 `clip_rect`
+
+#### Scenario: 固定边界重置继承 translate 并保留自身平移
+
+- **WHEN** 具有 `translate`、滚动偏移、相对偏移、粘性视觉位移、`Clip` 与裁剪边距的祖先包含固定节点，固定节点自身与内部绝对后代声明非零 `translate`，其内部再嵌套一个固定后代
+- **THEN** 固定节点及固定子树不继承祖先 `translate`、滚动、相对或粘性位移，也不继承祖先 `Clip` 与裁剪基准；固定节点自身 `translate` 作用于自身及内部非固定后代，嵌套固定节点再次重置祖先平移与裁剪基准并只保留自身 `translate`，所有绝对包含块与求解输入保持未平移值
+
 ### Requirement: 最终几何统一驱动裁剪、可见性、显示与命中
 
-系统 SHALL 由定位、粘性与逐轴滚动求解后的未移位基础 `border_box` 叠加允许的相对偏移、粘性视觉位移与祖先逐轴滚动偏移，生成最终 `content_box`、单个 `clip_rect` 与 `visible`，并让显示列表与命中测试只消费这些最终数据。`content_box` 按 padding 内缩且不越出边框盒；有效裁剪内部 SHALL 分别维护 x、y 区间，初始为目标视口区间。路径上的祖先每轴 SHALL 按该轴五变体模式更新区间：`Visible` 不裁剪；`Clip` 先将该轴最终视觉 `border_box` 区间向两端各扩展归一化 `overflow_clip_margin`，再与当前轴区间求交；`Hidden`、`Scroll` 与 `Auto` 使用该轴最终视觉 `border_box` 原区间求交且不扩展。任一轴无正面积交集时 SHALL 归一化为确定空矩形且 `visible = false`。固定节点及其固定子树 SHALL 隔离固定节点之上祖先的相对偏移、任一轴滚动偏移、粘性视觉位移、`Clip`、裁剪边距与对应轴裁剪，进入固定节点同时重置两轴裁剪区间为目标视口；固定节点自身或其固定子树内祖先的 `Clip` 与裁剪边距 SHALL 仍作用于内部非固定后代，嵌套固定后代再次同时重置两轴。显示列表与命中测试 SHALL NOT 重新解释 `Clip`、重新扩展裁剪边距或再次求解定位。
+系统 SHALL 由定位、粘性与逐轴滚动求解后的未移位基础 `border_box` 叠加允许的祖先逐轴滚动偏移、相对偏移、粘性视觉位移与祖先及自身 `translate`，生成最终 `content_box`、单个 `clip_rect` 与 `visible`，并让显示列表与命中测试只消费这些最终数据。`content_box` 按 padding 内缩且不越出边框盒；祖先 `translate` SHALL 更新其最终视觉 `border_box` 并以该平移后边框盒参与裁剪，被裁剪非固定后代仍保留完整最终几何。有效裁剪内部 SHALL 分别维护 x、y 区间，初始为目标视口区间。路径上的祖先每轴 SHALL 按该轴五变体模式更新区间：`Visible` 不裁剪；`Clip` 先将该轴最终视觉 `border_box` 区间向两端各扩展归一化 `overflow_clip_margin`，再与当前轴区间求交；`Hidden`、`Scroll` 与 `Auto` 使用该轴最终视觉 `border_box` 原区间求交且不扩展。任一轴无正面积交集时 SHALL 归一化为确定空矩形且 `visible = false`。固定节点及其固定子树 SHALL 隔离固定节点之上祖先的相对偏移、任一轴滚动偏移、粘性视觉位移、继承的祖先 `translate`、`Clip`、裁剪边距与对应轴裁剪，进入固定节点同时重置两轴裁剪区间为目标视口；固定节点自身或其固定子树内祖先的 `Clip` 与裁剪边距 SHALL 仍作用于内部非固定后代，嵌套固定后代再次同时重置两轴。显示列表与命中测试 SHALL NOT 重新解释 `Clip`、重新扩展裁剪边距或再次求解定位。
 
 #### Scenario: 隐藏祖先裁剪绝对后代
 
@@ -206,6 +216,16 @@
 
 - **WHEN** `Scroll`/`Auto` 容器内绝对节点具有固定 inset，容器设置裁剪边距且逐轴滚动偏移使该绝对节点的最终视觉边框盒部分或完全离开容器最终边框盒
 - **THEN** 非固定绝对后代的最终 `border_box` 按轴包含累计滚动偏移，`clip_rect` 按该轴非 `Clip` 模式使用容器原始最终边框盒与继承区间求交，容器设置的裁剪边距不扩展该轴；任一轴完全越界时保留几何但 `visible = false`
+
+#### Scenario: translate 祖先裁剪非固定绝对后代而固定子树逃逸
+
+- **WHEN** 设置 `overflow: clip` 与正裁剪边距的祖先通过 `translate` 移出其原位置，内部包含非固定绝对后代与位于平移后裁剪区外但位于视口内的固定子树，固定节点自身另声明 `translate`
+- **THEN** 祖先使用包含自身 `translate` 的最终视觉边框盒和裁剪边距裁剪非固定绝对后代；固定节点及其固定子树重置祖先裁剪与平移，逃逸该裁剪并继续以目标视口为裁剪基准，固定节点自身 `translate` 仅作用于自身及固定子树
+
+#### Scenario: translate 移出与移回裁剪区时显示命中同步
+
+- **WHEN** 同一绝对节点及其祖先具有 `translate`，先通过祖先或自身平移使有效裁剪交集仍为正面积，再移出为无正面积，最后移回
+- **THEN** 移出时节点保留完整最终 `border_box` 与 `content_box`，`clip_rect` 归一化为确定空矩形且 `visible = false`，无显示命令且命中跳过；移回后恢复 `visible = true`，显示命令矩形、命令裁剪与命中判定均只消费同一最终几何和 `stacking_order`
 
 #### Scenario: 固定节点逃逸隐藏祖先裁剪
 
@@ -229,7 +249,7 @@
 
 #### Scenario: 显示列表与命中共享最终几何
 
-- **WHEN** 对包含绝对定位、固定定位、相对偏移、粘性视觉位移、逐轴滚动偏移、五变体混合轴裁剪、裁剪边距与重叠节点的同一布局树调用 `display_list` 和 `hit_test`
+- **WHEN** 对包含绝对定位、固定定位、相对偏移、粘性视觉位移、逐轴滚动偏移、祖先及自身 `translate`、五变体混合轴裁剪、裁剪边距与重叠节点的同一布局树调用 `display_list` 和 `hit_test`
 - **THEN** 每个可见节点的绘制矩形等于其最终 `border_box`、命令裁剪等于最终生效的 `clip_rect`，命中仅检查可见节点并按最终 `stacking_order` 降序返回最上层节点
 
 #### Scenario: 粘性视觉位移更新最终显示与命中几何
@@ -288,7 +308,7 @@
 
 ### Requirement: 非有限 inset 与极端绝对几何保持有限确定
 
-系统 SHALL 把 `Inset::Px` 与 `Inset::Percent` 中的 `NaN` 和正负无穷归一化为数值零，同时为 `Position::Absolute`、`Position::Fixed` 与 `Position::Sticky` 保留该侧“已指定”的语义，使其仍参与两侧指定判断、自动拉伸、起始侧优先或粘性合法区间判断。百分比换算、拉伸空间、margin、坐标、padding 内缩、逐轴滚动范围与偏移归一化、按轴累计、逐轴裁剪区间扩展与求交、绝对与相对视觉累计及粘性视觉位移累计 SHALL 使用 `f64` 中间精度并钳制到 `MAX_LAYOUT_EXTENT` 安全有限范围；`overflow_clip_margin` 中的负值与非有限值 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到安全上限。所有最终坐标、偏移、矩形边界和裁剪矩形 SHALL 有限，宽度与高度 SHALL 非负，`content_box` SHALL 不越出 `border_box`；负坐标 SHALL 允许用于表达位于包含块起点、视口起点左上方、视口外或滚动平移后的位置。零视口、零尺寸包含块、极值 inset、极大有限或非有限裁剪边距、极大有限或非有限逐轴滚动偏移、极大粘性祖先位移、混合轴嵌套 `Clip` 与滚动和重复布局 SHALL NOT 导致 panic、非有限矩形或非确定结果。
+系统 SHALL 把 `Inset::Px` 与 `Inset::Percent` 中的 `NaN` 和正负无穷归一化为数值零，同时为 `Position::Absolute`、`Position::Fixed` 与 `Position::Sticky` 保留该侧“已指定”的语义，使其仍参与两侧指定判断、自动拉伸、起始侧优先或粘性合法区间判断。程序化 `Transform::Translate` 的 `NaN` 与正负无穷 SHALL 按既有 `normalize_signed` 规则归一化为零，有限极端值 SHALL 钳制到 `±MAX_LAYOUT_EXTENT`，祖先与自身平移累计 SHALL 使用 `f64` 中间精度并安全转换为公开有限值。百分比换算、拉伸空间、margin、坐标、padding 内缩、逐轴滚动范围与偏移归一化、按轴累计、逐轴裁剪区间扩展与求交、绝对与相对视觉累计及粘性视觉位移累计 SHALL 使用 `f64` 中间精度并钳制到 `MAX_LAYOUT_EXTENT` 安全有限范围；`overflow_clip_margin` 中的负值与非有限值 SHALL 归一化为 `0.0`，正有限值 SHALL 钳制到安全上限。所有最终坐标、偏移、矩形边界和裁剪矩形 SHALL 有限，宽度与高度 SHALL 非负，`content_box` SHALL 不越出 `border_box`；负坐标 SHALL 允许用于表达位于包含块起点、视口起点左上方、视口外或滚动平移后的位置。零视口、零尺寸包含块、极值 inset、极大有限或非有限裁剪边距、极大有限或非有限逐轴滚动偏移、极大粘性祖先位移、极端或非有限 `translate`、混合轴嵌套 `Clip` 与滚动和重复布局 SHALL NOT 导致 panic、非有限矩形或非确定结果。
 
 #### Scenario: 非有限 inset 作为已指定零参与求解
 
@@ -304,6 +324,11 @@
 
 - **WHEN** 固定节点位于零尺寸视口中并使用接近或超过安全上限的正负像素/百分比 inset、极大 margin 与 min/max，同时位于具有极大逐轴滚动偏移、裁剪边距、相对偏移或粘性视觉位移的 `Clip` 祖先内
 - **THEN** 所有百分比贡献为零，祖先任一轴滚动、视觉位移、`Clip` 与裁剪边距不进入固定节点求解，所有中间运算与最终累计被钳制到安全有限范围，最终坐标与边界不含 `NaN` 或无穷
+
+#### Scenario: 非有限与极端 translate 在绝对链中归一化
+
+- **WHEN** 程序化设置 `Transform::Translate { x: f32::NAN, y: f32::INFINITY }`、负无穷、负零与接近或超过 `MAX_LAYOUT_EXTENT` 的有限平移，覆盖非固定绝对节点、其祖先与固定子树，并连续布局两次
+- **THEN** 非有限平移归一化为零、负零归零、有限极值被钳制，固定边界按重置规则处理继承平移，所有公开坐标、矩形与裁剪有限且宽高非负，两次结果逐项一致且无 panic
 
 #### Scenario: 复杂绝对场景重复布局确定一致
 
@@ -322,7 +347,7 @@
 
 ### Requirement: 缺省兼容、双后端一致与架构红线
 
-position 缺省、`Static`、既有 `Relative`、`Absolute`、`Fixed`、`Sticky` 场景、四边 inset 缺省或 `Auto`、`Visible`/`Hidden`/`Scroll`/`Auto` 组合、零滚动偏移与零裁剪边距的现有布局 SHALL 保持既有几何、裁剪、可见性、显示列表、命中与 CPU/GPU 像素基线。含绝对、固定或粘性定位与五变体溢出、`Clip`、非零裁剪边距、逐轴滚动或混合轴裁剪组合的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 后端共同消费，两个后端 SHALL 在既有容差内产生一致结果，单轴裁剪与非 `Clip` 轴不得误裁。工作区 SHALL NOT 引入新 crate 或第三方依赖、反向边、循环依赖、`unsafe`、运行期 HTML/CSS/JS 解释器、JIT 或 tracing GC。
+position 缺省、`Static`、既有 `Relative`、`Absolute`、`Fixed`、`Sticky` 场景、四边 inset 缺省或 `Auto`、`Visible`/`Hidden`/`Scroll`/`Auto` 组合、零滚动偏移、零裁剪边距与零 `translate` 的现有布局 SHALL 保持既有几何、裁剪、可见性、显示列表、命中与 CPU/GPU 像素基线。含绝对、固定或粘性定位、受限静态 `translate`、五变体溢出、`Clip`、非零裁剪边距、逐轴滚动或混合轴裁剪组合的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 后端共同消费，两个后端 SHALL 在既有容差内产生一致结果，单轴裁剪与非 `Clip` 轴不得误裁。工作区 SHALL NOT 引入新 crate 或第三方依赖、反向边、循环依赖、`unsafe`、运行期 HTML/CSS/JS 解释器、JIT 或 tracing GC。
 
 #### Scenario: 缺省与相对定位基线不回归
 
@@ -334,6 +359,11 @@ position 缺省、`Static`、既有 `Relative`、`Absolute`、`Fixed`、`Sticky`
 - **WHEN** 运行包含绝对定位拉伸、嵌套绝对节点、`Clip` 与裁剪边距、嵌套逐轴滚动平移、粘性祖先包含块、固定子树逃逸与五变体混合轴裁剪的集成场景，并分别使用 CPU 与 GPU 后端
 - **THEN** 两个后端消费同一显示列表并在现有容差内产生一致的矩形、逐轴裁剪与像素结果
 
+#### Scenario: 绝对定位与 translate 场景 CPU/GPU 一致
+
+- **WHEN** 分别使用 CPU 与 GPU 后端渲染包含非固定绝对后代祖先 `translate` 累计、固定边界重置与固定节点自身 `translate`、且叠加滚动、裁剪边距和混合轴裁剪的同一 `DisplayList`
+- **THEN** 两个后端在既有容差内产生一致的最终矩形、单一 `clip_rect`、可见性与像素结果，零平移旧基线保持不变
+
 #### Scenario: 依赖与安全红线保持
 
 - **WHEN** 执行工作区依赖策略、元数据检查与源码静态检查
@@ -342,23 +372,23 @@ position 缺省、`Static`、既有 `Relative`、`Absolute`、`Fixed`、`Sticky`
 #### Scenario: 混合轴绝对定位场景双后端一致
 
 - **WHEN** 分别使用 CPU 与 GPU 后端渲染非固定绝对后代位于混合 `Clip`/`Hidden`/`Scroll`/`Auto` 祖先与正裁剪边距下、并包含固定双轴重置的同一显示列表
-- **THEN** 两个后端消费同一 `DisplayList` 并在既有容差内产生一致的矩形、单一 `clip_rect`、可见性与像素结果，零边距与旧模式基线保持不变
+- **THEN** 两个后端消费同一 `DisplayList` 并在既有容差内产生一致的矩形、单一 `clip_rect`、可见性与像素结果，五变体兼容与零平移基线保持不变
 
 ### Requirement: 文档与蓝图记录绝对定位迭代边界
 
-系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节及成熟度/版本表、`docs/verification.md`，准确记录 `position: static|relative|absolute|fixed|sticky` 子集、最近定位祖先（含固定与粘性节点）正常流内容盒包含块规则、五变体 `Overflow`、`Clip` 静态非滚动身份、`overflow_clip_margin` 基础语法与仅扩展 `Clip` 轴的规则、非固定绝对后代在最终视觉阶段累计祖先滚动并消费 `Clip` 与裁剪边距、固定绝对子树同时逃逸祖先滚动、`Clip` 与裁剪边距、有效裁剪合成单一 `clip_rect`、版本 `1.12` 和实际验证命令。文档 SHALL 明确 `overflow_x`/`overflow_y`、`Clip`、基础裁剪边距、`ScrollOffset` 与滚动容器已实现，仍不包含滚动条绘制或占位、惯性/吸附、滚动事件消息、完整 CSS 滚动包含块（含 `transform`/`filter`/`contain`）、完整 CSS `overflow-clip-margin` 或 scroll coupling、`clip-path`、圆角精确裁剪、`transform`/`translate`、自动对齐、完整 shrink-to-fit、逻辑属性、RTL、grid、文本/图片固有尺寸、增量布局、稳定跨修订节点身份与完整输入系统；不得把本轮描述为完整 CSS 定位、溢出或滚动系统，也不得继续声称 `overflow: clip` 或基础裁剪边距尚未实现。
+系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节及成熟度/版本表、`docs/verification.md`，准确记录 `position: static|relative|absolute|fixed|sticky` 子集、最近定位祖先（含固定与粘性节点）正常流内容盒包含块规则、五变体 `Overflow`、`Clip` 静态非滚动身份、`overflow_clip_margin` 基础语法与仅扩展 `Clip` 轴的规则、非固定绝对后代在最终视觉阶段累计祖先滚动、相对、粘性位移与祖先及自身 `translate` 并消费 `Clip` 与裁剪边距、固定边界重置祖先滚动/相对/粘性位移/继承 `translate` 与裁剪基准并保留固定节点自身 `translate`、有效裁剪合成单一 `clip_rect`、版本 `1.13` 和实际验证命令。文档 SHALL 明确 `overflow_x`/`overflow_y`、`Clip`、基础裁剪边距、`ScrollOffset`、滚动容器与受限静态 `translate` 已实现，仍不包含滚动条绘制或占位、惯性/吸附、滚动事件消息、完整 CSS 滚动包含块（含 `transform`/`filter`/`contain`）、完整 CSS transform 包含块或层叠上下文、完整 CSS `overflow-clip-margin` 或 scroll coupling、`clip-path`、圆角精确裁剪、自动对齐、完整 shrink-to-fit、逻辑属性、RTL、grid、文本/图片固有尺寸、增量布局、稳定跨修订节点身份与完整输入系统；不得把本轮描述为完整 CSS 定位、溢出、滚动或 transform 系统，也不得继续声称 `overflow: clip`、基础裁剪边距或基础静态 `translate` 尚未实现。
 
 #### Scenario: 文档能力与非目标一致
 
 - **WHEN** 本轮实现完成后核对语言、几何、架构、蓝图、成熟度、版本和验证文档
-- **THEN** 文档一致说明绝对包含块与求解输入不因滚动、`Clip` 或裁剪边距改变、非固定绝对后代的 `Clip` 扩展区间、固定绝对子树隔离祖先 `Clip` 与边距、单一 `clip_rect` 与命中一致性及版本 `1.12`，不包含已实现滚动条、完整 CSS 溢出系统或完整定位系统的错误声明
+- **THEN** 文档一致说明绝对包含块与求解输入不因滚动、`Clip`、裁剪边距或 `translate` 改变、非固定绝对后代的最终视觉平移与 `Clip` 扩展区间、固定边界重置继承 `translate`/裁剪基准并保留自身 `translate`、单一 `clip_rect` 与命中一致性及版本 `1.13`，不包含已实现滚动条、完整 CSS 溢出系统、完整定位系统或完整 CSS transform 系统的错误声明
 
 #### Scenario: 验证证据来自实际结果
 
-- **WHEN** 核对蓝图和验证记录中的命令、测试数量、后端一致性与版本 `1.12` 声明
+- **WHEN** 核对蓝图和验证记录中的命令、测试数量、后端一致性与版本 `1.13` 声明
 - **THEN** 每项数字与结论均来自实际执行的验证命令和产物，失败或未运行项被如实标明且不得写成通过
 
 #### Scenario: 绝对定位文档记录逐轴边界且无过期声明
 
 - **WHEN** 核对语言、几何、架构、蓝图与验证文档中的绝对定位和溢出能力声明
-- **THEN** 文档明确五变体 `Overflow` 与基础裁剪边距已实现、非固定绝对后代消费祖先 `Clip` 与边距、固定子树逃逸并保留内部裁剪、最终 `clip_rect` 为条件求交结果且版本为 `1.12`；仍列明滚动条、惯性/吸附、滚动事件、完整 CSS 溢出与定位耦合、`clip-path`、grid 与增量布局未实现，且不再把 `overflow: clip` 或基础裁剪边距列入未实现能力
+- **THEN** 文档明确五变体 `Overflow`、基础裁剪边距与受限静态 `translate` 已实现、非固定绝对后代消费祖先平移后的 `Clip` 与边距、固定边界重置继承平移与裁剪基准、固定子树逃逸并保留内部裁剪、最终 `clip_rect` 为条件求交结果且版本为 `1.13`；仍列明滚动条、惯性/吸附、滚动事件、完整 CSS 溢出与定位耦合、完整 CSS transform 包含块或层叠上下文、`clip-path`、grid 与增量布局未实现，且不再把 `overflow: clip`、基础裁剪边距或基础静态 `translate` 列入未实现能力

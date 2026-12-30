@@ -1,0 +1,5 @@
+error: 非法 transform 参数 '+ 10px'
+ --> tests/ui/fail/style_transform_sign_space.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(+ 10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

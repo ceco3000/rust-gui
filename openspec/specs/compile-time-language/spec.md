@@ -39,11 +39,19 @@
 
 ### Requirement: `style!` 支持 CSS 风格静态子集
 
-系统 SHALL 提供 `style!` 宏，支持文档列出的类、ID、标签与后代选择器以及盒模型、颜色、边框、圆角、间距和布局声明，并将它们转换为编译期静态类型样式表。
+系统 SHALL 提供 `style!` 宏，支持文档列出的类、ID、标签与后代选择器以及盒模型、颜色、边框、圆角、间距、布局声明和受限静态 `transform: translate(...)` 声明，并将它们转换为编译期静态类型样式表。`translate` 在编译期大小写敏感解析，接受一到两个像素参数、可选符号、ASCII 数字、至多一个小数点、可选小写 `px` 和参数周围 ASCII 空白；单参数等价 `y = 0`，重复声明取最后一次，`-0.0` 归一化为 `0.0`，不得生成运行期解析路径。
 
 #### Scenario: 编译合法样式
 - **WHEN** 使用受支持选择器和声明编写 `style!`
 - **THEN** 宏生成静态 Rust 样式定义并可被视图或组件引用
+
+#### Scenario: 编译合法 translate 子集
+- **WHEN** 使用 `transform: translate(12px, -4.5px)`、`transform: translate(12px)`、裸数字、小数、前导符号、`px` 后缀、参数外围空白或重复 `transform` 声明编写 `style!`
+- **THEN** 宏在编译期展开为对应 `Transform::Translate` 字面量，单参数设置 `y = 0.0`，重复声明只保留最后一次，且不保留原始字符串解析
+
+#### Scenario: 拒绝非法 transform 语法
+- **WHEN** `style!` 包含 `rotate`、`scale`、`skew`、`transform-origin`、多函数变换列表、`none`、百分比、`calc`、表达式、科学计数法、`NaN`、`infinite`、超出 `f32`、错误大小写、非法空白、空参数、额外逗号或 token、畸形括号或函数名与括号间空白
+- **THEN** 编译失败，诊断包含 `transform` 属性语境与具体原因，不生成可执行样式规则
 
 #### Scenario: 拒绝非法样式
 - **WHEN** `style!` 包含未知属性、非法值、未支持选择器或语法错误

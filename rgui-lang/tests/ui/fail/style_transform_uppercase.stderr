@@ -1,0 +1,5 @@
+error: 不支持的 transform 值 'Translate(10px, 0px)'
+ --> tests/ui/fail/style_transform_uppercase.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: Translate(10px, 0px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

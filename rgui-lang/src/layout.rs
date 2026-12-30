@@ -5,7 +5,7 @@ use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
     FlexWrap, Inset, JustifyContent, Length, Overflow, Position, ScrollOffset, Style, StyleQuery,
-    StyleSheet, Tag, ViewNode, ZIndex,
+    StyleSheet, Tag, Transform, ViewNode, ZIndex,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -31,9 +31,21 @@ fn normalize_optional_length(value: Option<Length>) -> Option<Length> {
 
 fn normalize_signed(value: f32) -> f32 {
     if value.is_finite() {
-        value.clamp(-MAX_LAYOUT_EXTENT, MAX_LAYOUT_EXTENT)
+        let clamped = value.clamp(-MAX_LAYOUT_EXTENT, MAX_LAYOUT_EXTENT);
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
     } else {
         0.0
+    }
+}
+
+fn normalize_transform(value: Option<Transform>) -> Point {
+    match value {
+        Some(Transform::Translate { x, y }) => Point::new(normalize_signed(x), normalize_signed(y)),
+        None => Point::new(0.0, 0.0),
     }
 }
 
@@ -469,6 +481,7 @@ struct NormalizedStyle {
     right: Option<Inset>,
     bottom: Option<Inset>,
     left: Option<Inset>,
+    translate: Point,
 }
 
 impl NormalizedStyle {
@@ -515,6 +528,7 @@ impl NormalizedStyle {
             right: normalize_inset(style.right),
             bottom: normalize_inset(style.bottom),
             left: normalize_inset(style.left),
+            translate: normalize_transform(style.transform),
         }
     }
 
@@ -901,6 +915,7 @@ pub struct LayoutNode {
     pub overflow_y: Overflow,
     pub overflow_clip_margin: f32,
     pub relative_offset: Point,
+    pub translate: Point,
     pub border_box: Rect,
     pub content_box: Rect,
     pub clip_rect: Rect,
@@ -1473,6 +1488,7 @@ struct NodeVisualMeta {
     overflow_y: Overflow,
     overflow_clip_margin: f32,
     position: Position,
+    translate: Point,
     top: Option<Inset>,
     right: Option<Inset>,
     bottom: Option<Inset>,
@@ -1523,12 +1539,14 @@ fn apply_visual_geometry(
         let base_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
         let is_fixed = node.position == Position::Fixed;
         let sticky = sticky_displacements.get(index).copied().unwrap_or_default();
+        let own_translate_x = f64::from(meta.translate.x);
+        let own_translate_y = f64::from(meta.translate.y);
         let (accumulated_x, accumulated_y) = if is_fixed {
-            (0.0_f64, 0.0_f64)
+            (own_translate_x, own_translate_y)
         } else {
             (
-                parent_x + f64::from(node.relative_offset.x) + sticky.x,
-                parent_y + f64::from(node.relative_offset.y) + sticky.y,
+                parent_x + f64::from(node.relative_offset.x) + sticky.x + own_translate_x,
+                parent_y + f64::from(node.relative_offset.y) + sticky.y + own_translate_y,
             )
         };
         let final_border = Rect::new(
@@ -1762,6 +1780,7 @@ impl LayoutBuilder<'_> {
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
             relative_offset,
+            translate: norm.translate,
             border_box,
             content_box,
             clip_rect,
@@ -1777,6 +1796,7 @@ impl LayoutBuilder<'_> {
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
             position: norm.position,
+            translate: norm.translate,
             top: norm.top,
             right: norm.right,
             bottom: norm.bottom,
@@ -2344,6 +2364,7 @@ mod tests {
             overflow_y: Overflow::Visible,
             overflow_clip_margin: 0.0,
             relative_offset: Point::new(0.0, 0.0),
+            translate: Point::new(0.0, 0.0),
             border_box,
             content_box: border_box,
             clip_rect: Rect::new(0.0, 0.0, 100.0, 100.0),

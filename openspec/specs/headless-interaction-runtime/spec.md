@@ -26,7 +26,7 @@
 
 ### Requirement: 规范化输入事件与有限值边界
 
-系统 SHALL 定义可比较的规范输入事件，覆盖指针移动、指针按下、指针释放、`Wheel { position: Point, delta: Point }`，以及 `Tab`、`Enter`、`Space` 的键盘按下和释放；键盘事件 SHALL 携带是否按下 Shift 的修饰信息。输入事件 SHALL 支持 `Debug + Clone + Copy + PartialEq`，坐标 SHALL 使用与 `LayoutTree` 几何一致的视口局部逻辑坐标。指针或滚轮 `position` 的任一坐标分量、或 `Wheel.delta.x`/`Wheel.delta.y` 任一坐标分量非有限时，整个输入 SHALL 被视为无效，不命中目标、不输出消息、不改变滚动偏移、当前布局、按下次态或焦点；对 `Wheel` 而言四个分量必须全部有限，任一轴非有限不得只跳过该轴，也不得更新另一轴。有效 `PointerMove` 在当前阶段 SHALL 不产生点击或焦点转移；`Wheel` SHALL 始终返回空消息，不形成点击或焦点转移，也不改变或清除尚未完成的按下状态。
+系统 SHALL 定义可比较的规范输入事件，覆盖指针移动、指针按下、指针释放、`Wheel { position: Point, delta: Point }`，以及 `Tab`、`Enter`、`Space` 的键盘按下和释放；键盘事件 SHALL 携带是否按下 Shift 的修饰信息。输入事件 SHALL 支持 `Debug + Clone + Copy + PartialEq`，坐标 SHALL 使用与 `LayoutTree` 最终几何一致的视口局部逻辑坐标。指针或滚轮 `position` 的任一坐标分量、或 `Wheel.delta.x`/`Wheel.delta.y` 任一坐标分量非有限时，整个输入 SHALL 被视为无效，不命中目标、不输出消息、不改变滚动偏移、当前布局、按下次态或焦点；对 `Wheel` 而言四个分量必须全部有限，任一轴非有限不得只跳过该轴，也不得更新另一轴。布局树 SHALL 在生成当前布局时完成受限 `translate` 的归一化与累计，运行时命中、显示查询与事件重放 SHALL 只消费其有限最终几何与有效 `clip_rect`，不得重新归一化、重算平移或产生非有限查询几何。有效 `PointerMove` 在当前阶段 SHALL 不产生点击或焦点转移；`Wheel` SHALL 始终返回空消息，不形成点击或焦点转移，也不改变或清除尚未完成的按下状态。
 
 #### Scenario: 规范输入可比较且覆盖所需动作
 
@@ -48,14 +48,18 @@
 - **WHEN** 在 x 轴与 y 轴均可滚动的容器后代上派发 `Wheel`，其中 `position` 有限、`delta.x` 为有限正值但 `delta.y` 为 `NaN` 或无穷；随后再派发 `position` 或 `delta.x` 任一分量非有限的滚轮
 - **THEN** 每次 `dispatch` 均返回空消息，x 与 y 两轴滚动偏移、当前布局、焦点与按下状态均保持事件前值，不 panic
 
+#### Scenario: 非有限与极端 translate 经布局归一化后命中安全
+- **WHEN** 布局对程序化 `Transform::Translate` 设置 `NaN`、正负无穷、负零或接近/超过 `MAX_LAYOUT_EXTENT` 的有限值，并与裁剪和重叠节点组合后，分别派发位于归一化最终可见矩形内的有限指针事件与含非有限坐标的指针事件
+- **THEN** 当前布局的平移、最终几何、裁剪与可见性均有限且确定；有限点在最终边框盒与 `clip_rect` 交集内按最终 `stacking_order` 命中，非有限输入不命中且不改变状态，重复派发不 panic
+
 ### Requirement: 事件绑定与布局修订保持同源
 
 系统 SHALL 在每次创建或同步运行时的时候，由同一 `ViewNode`、`StyleSheet` 与 `RenderTarget` 结合运行时当前滚动状态计算当前 `LayoutTree`，并递增布局修订标识。事件绑定 SHALL 通过 `LayoutNode.source_path` 从当前视图解析，不得依据无序集合或过期的布局节点身份决定消息顺序。同步新布局 SHALL 清除尚未完成的指针按下状态，且同步本身 SHALL 不产生消息。`sync` SHALL 以稳定 `source_path` 为键复核每个旧滚动状态：新视图中该路径节点存在且 `overflow_x` 或 `overflow_y` 至少一个轴仍为 `Scroll`/`Auto` 时保留键，并按新视图中该节点各轴正常流范围重新归一化与钳制偏移，不可滚动轴归一化为 `0`；节点消失或两轴均不再可滚动时移除键。旧布局 `LayoutNodeId` SHALL NOT 作为滚动状态键，也不得用于把旧偏移错误迁移给新节点。
 
 #### Scenario: 同步后路由使用新布局与新视图
 
-- **WHEN** 调用方在状态变化后重建视图并调用 `sync`，随后派发指针、键盘或滚轮事件
-- **THEN** 运行时使用新布局与新视图执行命中、焦点候选、滚动祖先查找和事件绑定解析，旧布局的节点身份不再参与路由
+- **WHEN** 调用方在状态变化后重建视图，包括改变受限 `translate` 或滚动状态后调用 `sync`，随后派发指针、键盘或滚轮事件
+- **THEN** 运行时使用新布局的最终几何、裁剪、`stacking_order` 与新视图执行命中、焦点候选、滚动祖先查找和事件绑定解析，旧布局的节点身份或平移前位置不再参与路由
 
 #### Scenario: 跨布局修订的按下与释放不形成点击
 
@@ -79,7 +83,7 @@
 
 ### Requirement: 指针命中与目标到根的确定冒泡
 
-系统 SHALL 仅通过当前 `LayoutTree::hit_test` 解析指针与滚轮目标，并复用其可见性、半开边框盒、逐轴滚动后的最终几何、逐轴有效裁剪与层叠顺序语义。一次成功点击 SHALL 从精确目标节点开始，沿 `parent` 链逐级向上直到根节点，收集每个节点上名称为 `click` 的事件绑定；同一节点内 SHALL 按 `ViewNode.events` 的原始绑定顺序输出消息，目标节点优先于祖先节点。无命中、不可见、滚动或隐藏裁剪外目标 SHALL NOT 产生消息。`Wheel` SHALL 使用同一 `hit_test` 目标解析规则，但对 `delta.x` 从目标自身沿 `parent` 链查找最近 `overflow_x` 为 `Scroll`/`Auto` 的祖先，对 `delta.y` 独立查找最近 `overflow_y` 为 `Scroll`/`Auto` 的祖先；两轴可选中同一容器或不同容器，SHALL NOT 进入点击冒泡路由。
+系统 SHALL 仅通过当前 `LayoutTree::hit_test` 解析指针与滚轮目标，并复用其可见性、半开最终视觉边框盒、包含祖先滚动、相对、粘性及受限 `translate` 的最终几何、唯一有效 `clip_rect` 与最终 `stacking_order` 语义。显示列表与命中 SHALL 使用同一最终 `border_box` 与 `clip_rect`，运行时 SHALL NOT 重新解析样式、重算 `translate`、裁剪或层叠顺序。一次成功点击 SHALL 从精确目标节点开始，沿 `parent` 链逐级向上直到根节点，收集每个节点上名称为 `click` 的事件绑定；同一节点内 SHALL 按 `ViewNode.events` 的原始绑定顺序输出消息，目标节点优先于祖先节点。无命中、不可见、滚动、平移或隐藏裁剪外目标 SHALL NOT 产生消息。`Wheel` SHALL 使用同一 `hit_test` 目标解析规则，但对 `delta.x` 从目标自身沿 `parent` 链查找最近 `overflow_x` 为 `Scroll`/`Auto` 的祖先，对 `delta.y` 独立查找最近 `overflow_y` 为 `Scroll`/`Auto` 的祖先；两轴可选中同一容器或不同容器，SHALL NOT 进入点击冒泡路由。
 
 #### Scenario: 目标与祖先绑定按目标优先顺序冒泡
 
@@ -105,6 +109,10 @@
 
 - **WHEN** 目标位于仅 y 轴为 `Scroll`/`Auto` 的容器内，派发有限 `Wheel` 且 `delta.x` 与 `delta.y` 均非零，或目标无任何有效滚动祖先
 - **THEN** 仅 y 轴更新对应容器偏移并重算布局，x 轴不产生状态或布局变化；无任何滚动祖先时所有滚动状态与布局保持不变
+
+#### Scenario: 平移后的最终几何驱动命中与冒泡
+- **WHEN** 一个绑定 `click` 的按钮位于带受限 `translate`、裁剪与显式 `z-index` 的嵌套容器内，先在平移前位置派发按下与释放，再在归一化最终 `border_box` 与 `clip_rect` 交集内派发匹配的按下与释放
+- **THEN** 平移前位置不命中该按钮且不输出其绑定；最终位置按当前 `stacking_order` 命中按钮并从目标向根按既有绑定顺序输出消息，不因查询时重新计算平移产生偏移
 
 ### Requirement: 按下与释放的点击判定状态机
 
@@ -137,7 +145,7 @@
 
 ### Requirement: 可见 Button 焦点模型与确定性遍历
 
-系统 SHALL 仅把当前布局中 `visible == true` 且 `tag == Tag::Button` 的节点作为焦点候选，并按布局树先序遍历顺序排列。`KeyDown` 的 `Tab` 在未按 Shift 时 SHALL 前进到下一个候选并在末尾回绕，按下 Shift 时 SHALL 后退到上一个候选并在首端回绕；无有效焦点时正向选择首候选、反向选择尾候选；只有一个候选时保持该候选，无候选时保持无焦点。`KeyUp` 的 `Tab` SHALL NOT 改变焦点，焦点遍历 SHALL NOT 输出消息。有效或无效 `Wheel` SHALL NOT 改变当前焦点或触发遍历，即使其对一个或两个轴更新了不同容器的滚动偏移。
+系统 SHALL 仅把当前布局中 `visible == true` 且 `tag == Tag::Button` 的节点作为焦点候选，并按布局树先序遍历顺序排列；受限 `translate` 只更新最终视觉几何，不改变可见性之外的候选先序或焦点身份。`KeyDown` 的 `Tab` 在未按 Shift 时 SHALL 前进到下一个候选并在末尾回绕，按下 Shift 时 SHALL 后退到上一个候选并在首端回绕；无有效焦点时正向选择首候选、反向选择尾候选；只有一个候选时保持该候选，无候选时保持无焦点。`KeyUp` 的 `Tab` SHALL NOT 改变焦点，焦点遍历 SHALL NOT 输出消息。有效或无效 `Wheel` SHALL NOT 改变当前焦点或触发遍历，即使其对一个或两个轴更新了不同容器的滚动偏移。
 
 #### Scenario: Tab 与 Shift+Tab 在候选间循环
 
@@ -151,7 +159,7 @@
 
 #### Scenario: 不可见与非 Button 节点不可聚焦
 
-- **WHEN** 布局中包含不可见按钮、被滚动或隐藏裁剪排除的按钮、零尺寸按钮、标签和面板容器
+- **WHEN** 布局中包含不可见按钮、被滚动、受限 `translate` 或隐藏裁剪排除的按钮、零尺寸按钮、标签和面板容器
 - **THEN** 这些节点不进入焦点候选序列，焦点只落到当前 `visible == true` 的 `Button` 节点，滚轮不改变该候选或当前焦点
 
 #### Scenario: 混合轴滚动不改变焦点候选或当前焦点
@@ -175,7 +183,7 @@
 
 #### Scenario: 按钮消失或不再可聚焦时清除焦点
 
-- **WHEN** 焦点按钮在重新生成的视图中被删除、移动到不同 `source_path`、变为不可见、被裁剪排除或标签不再是 `Button`，随后调用 `sync`；或已聚焦时派发有效 `Wheel`
+- **WHEN** 焦点按钮在重新生成的视图中被删除、移动到不同 `source_path`、因受限 `translate` 或裁剪变化变为不可见、被裁剪排除或标签不再是 `Button`，随后调用 `sync`；或已聚焦时派发有效 `Wheel`
 - **THEN** `sync` 后焦点被清除为无，不自动聚焦到其他按钮；有效 `Wheel` 则保持原焦点，且不以过期节点 ID 参与后续键盘激活
 
 #### Scenario: 逐轴滚轮保持当前焦点节点身份
@@ -209,11 +217,11 @@
 
 ### Requirement: 类型化消息输出与确定性事件重放
 
-系统 SHALL 由 `dispatch` 返回按确定顺序排列的类型化消息 `Vec<M>`，且不得依赖随机性、时钟、线程调度或无序容器迭代。`Wheel` SHALL 始终返回空消息，其唯一可观察副作用是按 `delta.x` 与 `delta.y` 分别更新最近同轴 `Scroll`/`Auto` 祖先对应 `source_path` 的钳制偏移并重算布局。`Clip`、`Hidden` 与 `Visible` 轴 SHALL NOT 被查找或更新，一个轴无滚动祖先不得阻止另一轴更新。对于相同初始输入、同步边界、滚动状态与事件序列，运行时 SHALL 产生完全相同的消息、焦点、滚动偏移与布局结果。
+系统 SHALL 由 `dispatch` 返回按确定顺序排列的类型化消息 `Vec<M>`，且不得依赖随机性、时钟、线程调度或无序容器迭代。`Wheel` SHALL 始终返回空消息，其唯一可观察副作用是按 `delta.x` 与 `delta.y` 分别更新最近同轴 `Scroll`/`Auto` 祖先对应 `source_path` 的钳制偏移并重算布局。`Clip`、`Hidden` 与 `Visible` 轴 SHALL NOT 被查找或更新，一个轴无滚动祖先不得阻止另一轴更新，受限 `translate` SHALL NOT 被解释为滚动状态或改变滚动身份。对于相同初始输入、同步边界、滚动状态与事件序列，运行时 SHALL 产生完全相同的消息、焦点、滚动偏移、布局最终几何、裁剪、可见性与显示列表结果。
 
 #### Scenario: 相同输入脚本重复执行得到一致结果
 
-- **WHEN** 使用相同视图、样式、视口与同步边界，对两个独立运行时实例重放包含 `Clip` 路径、`Scroll`/`Auto` 滚动、无效滚轮、指针与键盘事件的相同脚本
+- **WHEN** 使用相同视图、样式、视口与同步边界，对两个独立运行时实例重放包含 `Clip` 路径、`Scroll`/`Auto` 滚动、受限 `translate`、无效滚轮、指针与键盘事件的相同脚本
 - **THEN** 每一步消息、焦点、滚动偏移与布局节点、最终几何、裁剪和可见性逐项一致
 
 #### Scenario: 同节点多绑定顺序稳定
@@ -235,6 +243,10 @@
 
 - **WHEN** 目标父链只含 `Clip`、`Hidden` 与 `Visible`，派发有限或非有限 `Wheel`，随后同步移除或改为仅 `Clip` 的旧可滚动容器
 - **THEN** 滚轮返回空消息且不改变任何状态，同步清理不再可滚动的 `source_path` 键且不产生消息
+
+#### Scenario: 含 translate 的显示、命中与同步事件序列重放一致
+- **WHEN** 对两个独立运行时实例重放包含受限 `translate`、固定隔离、裁剪、显式 `z-index` 和混合轴滚动的相同脚本，并在状态更新后改变 `translate` 与滚动状态再调用 `sync`，随后在最终几何位置派发按下与释放
+- **THEN** 每一步的消息列表、焦点、滚动偏移、布局修订、最终 `border_box`、`translate`、`clip_rect`、`visible`、`stacking_order`、显示列表与命中目标逐项一致，旧平移位置不触发按钮点击
 
 ### Requirement: 垂直切片集成与状态更新
 
@@ -260,26 +272,30 @@
 - **WHEN** 交互会话同步包含 x=`Scroll`/y=`Visible` 与 x=`Visible`/y=`Auto` 容器的视图，派发有限 `Wheel` 更新两轴偏移并同步布局，再在当前可见 `Button` 的最终边框盒内执行按下与释放
 - **THEN** 会话仍通过 `CounterCardEvent` 与既有 `update` 递增计数，`display_list()` 反映更新后状态；滚轮本身返回空消息且不改变焦点、按下状态或既有键盘激活语义
 
+#### Scenario: 平移按钮的显示、命中与状态更新共享最终几何
+- **WHEN** 交互会话同步一个包含受限 `translate`、裁剪与显式 `z-index` 的视图，其中可见 `Button` 的最终边框盒部分位于裁剪区内，先在平移前位置尝试按下与释放，再在当前最终边框盒与 `clip_rect` 交集内按下与释放
+- **THEN** `display_list()` 的按钮命令矩形等于包含平移的最终 `border_box`、裁剪等于最终 `clip_rect`；平移前位置不更新计数，最终位置通过 `CounterCardEvent` 驱动 `update` 递增计数并同步新的显示状态
+
 ### Requirement: 兼容性、安全治理与文档证据
 
-本轮改造 SHALL 保持既有单值 `overflow`、四变体行为、零偏移布局、命中语义、`style!` 既有语法、组件职责、CPU/GPU 输出与无环向下依赖拓扑不变，同时公开五变体 `Overflow`、`overflow_clip_margin`、逐轴权威字段与兼容聚合投影、单个 `clip_rect` 及既有布局入口签名。工作区 SHALL 继续禁止 `unsafe`、运行动态引擎、JIT、tracing GC 与运行期 HTML/CSS/JS 解析器。系统 SHALL 更新语言、几何、架构、蓝图与验证文档，记录 `Clip` 静态非滚动身份、裁剪边距基础子集、固定逃逸、滚轮与同步规则、版本 `1.12`、实际命令与结果，并且不得再把 `overflow: clip` 列为未实现能力。
+本轮改造 SHALL 保持既有单值 `overflow`、五变体兼容语义、零偏移零平移布局、命中语义、`style!` 既有语法、组件职责、CPU/GPU 输出与无环向下依赖拓扑不变，同时公开五变体 `Overflow`、`overflow_clip_margin`、逐轴权威字段与兼容聚合投影、单个 `clip_rect`、受限静态 `Transform::Translate` 及既有布局入口签名。受限 `translate` SHALL 只进入最终视觉几何，并由最终裁剪、显示列表、命中与事件重放统一消费，不改变正常流、滚动身份/范围/偏移、粘性求解、包含块或层叠元数据。工作区 SHALL 继续禁止 `unsafe`、运行动态引擎、JIT、tracing GC 与运行期 HTML/CSS/JS 解析器。系统 SHALL 更新语言、几何、架构、蓝图与验证文档，记录 `Clip` 静态非滚动身份、裁剪边距基础子集、固定逃逸、受限静态 `translate` 最终累计与固定隔离、滚轮与同步规则、版本 `1.13`、实际命令与结果，并且不得再把 `overflow: clip` 或基础静态 `translate` 列为未实现能力。
 
 #### Scenario: 自动化依赖与安全门禁通过
 
 - **WHEN** 执行 workspace 依赖策略、运行期依赖审计与 Rust 静态检查
-- **THEN** 依赖拓扑保持向下无环，组件不依赖运行时或具体后端，运行动态引擎闭包不含禁用项，源码无 `unsafe`，格式、Clippy、测试与 CPU/GPU 基线门禁通过
+- **THEN** 依赖拓扑保持向下无环，组件不依赖运行时或具体后端，运行动态引擎闭包不含禁用项，源码无 `unsafe`，格式、Clippy、测试、最终几何一致性与 CPU/GPU 基线门禁通过
 
 #### Scenario: 文档准确说明基础能力与边界
 
 - **WHEN** 开发者阅读交互运行时、语言、几何、架构与蓝图文档
-- **THEN** 能确认滚轮和同步只识别 `Scroll`/`Auto`，`Clip` 不建立滚动状态，裁剪边距只扩展 `Clip` 轴，版本为 `1.12`，并明确滚动条、惯性/吸附、滚动事件消息、完整 CSS 裁剪边距与 scroll coupling、transform、grid、增量布局、原生窗口、IME、pointer capture 与完整无障碍仍属后续能力
+- **THEN** 能确认滚轮和同步只识别 `Scroll`/`Auto`，`Clip` 不建立滚动状态，裁剪边距只扩展 `Clip` 轴，受限静态 `translate` 已进入最终视觉几何且命中、显示与重放只消费最终几何，版本为 `1.13`，并明确滚动条、惯性/吸附、滚动事件消息、完整 CSS 裁剪边距与 scroll coupling、完整 CSS `transform`（旋转、缩放、倾斜、transform-origin、多函数 transform list、百分比/calc、完整 transform 包含块与层叠上下文）、grid、增量布局、原生窗口、IME、pointer capture 与完整无障碍仍属后续能力
 
 #### Scenario: 蓝图记录可复现验证证据
 
 - **WHEN** 本轮验证完成后检查架构、框架蓝图第 6.1、6.4、6.8 节、成熟度/版本表与验证记录
-- **THEN** 已覆盖能力、剩余差距、版本 `1.12`、验证命令与结果与实际执行一致，不包含未经验证的“已完成完整运行时”或“已完成完整滚动系统”声明
+- **THEN** 已覆盖能力、剩余差距、版本 `1.13`、验证命令与结果与实际执行一致，不包含未经验证的“已完成完整运行时”或“已完成完整滚动系统”声明
 
 #### Scenario: 文档不再遗留分轴溢出未实现声明
 
 - **WHEN** 完成本轮实现后检查 `docs/layout-geometry.md`、`docs/language-subset.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与 `docs/verification.md`
-- **THEN** 文档记录 `overflow_x`/`overflow_y`、级联顺序、兼容投影、逐轴裁剪/滚动/滚轮、`Clip` 与裁剪边距、版本 `1.12` 与真实验证结果，且不再把分轴 `overflow`、单 `clip_rect`、逐轴滚轮基础或 `overflow: clip` 列为未实现或 active 过期变更；仍明确保留完整 CSS 滚动耦合、滚动条、惯性/吸附、transform 与完整裁剪边距等非目标边界
+- **THEN** 文档记录 `overflow_x`/`overflow_y`、级联顺序、兼容投影、逐轴裁剪/滚动/滚轮、`Clip` 与裁剪边距、受限静态 `translate`、最终几何显示/命中/重放一致性、版本 `1.13` 与真实验证结果，且不再把分轴 `overflow`、单 `clip_rect`、逐轴滚轮基础、`overflow: clip` 或基础静态 `translate` 列为未实现或 active 过期变更；仍明确保留完整 CSS 滚动耦合、滚动条、惯性/吸附、完整 CSS transform 与完整裁剪边距等非目标边界

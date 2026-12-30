@@ -1,0 +1,5 @@
+error: 非法 transform 参数数量 'translate(1px, 2px, 3px)'
+ --> tests/ui/fail/style_transform_extra_comma.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(1px, 2px, 3px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

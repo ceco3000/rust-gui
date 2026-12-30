@@ -1,0 +1,5 @@
+error: 非法 transform 参数 'infinite'
+ --> tests/ui/fail/style_transform_infinite.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(infinite, 0px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
