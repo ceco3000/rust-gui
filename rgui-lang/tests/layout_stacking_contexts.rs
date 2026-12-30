@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Clip, DrawCommand, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Overflow, Position, Selector,
-    SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode, ZIndex,
+    SelectorPart, Style, StyleRule, StyleSheet, Tag, Transform, ViewNode, ZIndex,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -162,6 +162,238 @@ fn non_root_auto_does_not_create_context_while_integers_do() {
     let positive = node_by_id(&tree, "positive");
     assert!(positive.stacking_context);
     assert_eq!(positive.z_index, ZIndex::Integer(1));
+}
+
+#[test]
+fn explicit_zero_translate_creates_auto_stacking_context_while_none_does_not() {
+    let view_node: ViewNode<()> = view! {
+        <Row id="root">
+            <Panel id="node" />
+        </Row>
+    };
+    let make_sheet = |transform: Option<Transform>| {
+        StyleSheet::new(vec![
+            StyleRule {
+                selector: Selector {
+                    segments: vec![vec![SelectorPart::Id("root".to_owned())]],
+                },
+                style: Style {
+                    width: Some(rgui_lang::Length::Px(160.0)),
+                    height: Some(rgui_lang::Length::Px(80.0)),
+                    ..Style::default()
+                },
+            },
+            StyleRule {
+                selector: Selector {
+                    segments: vec![vec![SelectorPart::Id("node".to_owned())]],
+                },
+                style: Style {
+                    width: Some(rgui_lang::Length::Px(60.0)),
+                    height: Some(rgui_lang::Length::Px(30.0)),
+                    z_index: Some(ZIndex::Auto),
+                    transform,
+                    ..Style::default()
+                },
+            },
+        ])
+    };
+
+    let without_transform =
+        compute_layout(&view_node, &make_sheet(None), RenderTarget::new(160, 80));
+    let explicit_zero = compute_layout(
+        &view_node,
+        &make_sheet(Some(Transform::Translate { x: 0.0, y: 0.0 })),
+        RenderTarget::new(160, 80),
+    );
+    let baseline = node_by_id(&without_transform, "node");
+    let transformed = node_by_id(&explicit_zero, "node");
+
+    assert_eq!(baseline.translate, Point::new(0.0, 0.0));
+    assert_eq!(transformed.translate, Point::new(0.0, 0.0));
+    assert_eq!(baseline.z_index, ZIndex::Auto);
+    assert_eq!(transformed.z_index, ZIndex::Auto);
+    assert_eq!(baseline.border_box, transformed.border_box);
+    assert_eq!(baseline.content_box, transformed.content_box);
+    assert!(!baseline.stacking_context);
+    assert!(transformed.stacking_context);
+}
+
+#[test]
+fn auto_transform_context_is_atomic_and_keeps_descendants_contiguous() {
+    let view_node: ViewNode<()> = view! {
+        <Row id="root">
+            <Panel id="outside_neg" />
+            <Column id="ctx">
+                <Panel id="ctx_neg" />
+                <Panel id="ctx_normal" />
+                <Panel id="ctx_pos" />
+            </Column>
+            <Panel id="outside_pos" />
+        </Row>
+    };
+    let sheet = StyleSheet::new(vec![
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("outside_neg".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(-1)),
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("ctx".to_owned())]],
+            },
+            style: Style {
+                z_index: Some(ZIndex::Auto),
+                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("ctx_neg".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(-2)),
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("ctx_pos".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(2)),
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("outside_pos".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(3)),
+        },
+    ]);
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(240, 120));
+    let ctx = node_by_id(&tree, "ctx");
+    let ctx_neg = node_by_id(&tree, "ctx_neg");
+    let ctx_normal = node_by_id(&tree, "ctx_normal");
+    let ctx_pos = node_by_id(&tree, "ctx_pos");
+    let outside_neg = node_by_id(&tree, "outside_neg");
+    let outside_pos = node_by_id(&tree, "outside_pos");
+
+    assert!(ctx.stacking_context);
+    assert_eq!(
+        ordered_ids(&tree),
+        vec![
+            "<root>",
+            "outside_neg",
+            "ctx",
+            "ctx_neg",
+            "ctx_normal",
+            "ctx_pos",
+            "outside_pos",
+        ]
+    );
+    assert!(ctx_neg.stacking_order < ctx_normal.stacking_order);
+    assert!(ctx_normal.stacking_order < ctx_pos.stacking_order);
+    assert!(outside_neg.stacking_order < ctx.stacking_order);
+    assert!(ctx_pos.stacking_order < outside_pos.stacking_order);
+    let subtree_min = [ctx, ctx_neg, ctx_normal, ctx_pos]
+        .into_iter()
+        .map(|node| node.stacking_order)
+        .min()
+        .unwrap();
+    let subtree_max = [ctx, ctx_neg, ctx_normal, ctx_pos]
+        .into_iter()
+        .map(|node| node.stacking_order)
+        .max()
+        .unwrap();
+    for node in [outside_neg, outside_pos] {
+        assert!(!(subtree_min..=subtree_max).contains(&node.stacking_order));
+    }
+    assert_dense_stacking_order(&tree);
+}
+
+#[test]
+fn valid_transform_and_integer_z_index_preserve_integer_group_order() {
+    let view_node: ViewNode<()> = view! {
+        <Row id="root">
+            <Panel id="positive_a" />
+            <Panel id="normal" />
+            <Panel id="negative" />
+            <Panel id="positive_transform" />
+            <Panel id="positive_larger" />
+        </Row>
+    };
+    let sheet = StyleSheet::new(vec![
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("positive_a".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(2)),
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("negative".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(-1)),
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("positive_transform".to_owned())]],
+            },
+            style: Style {
+                z_index: Some(ZIndex::Integer(2)),
+                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Id("positive_larger".to_owned())]],
+            },
+            style: style_with_z_index(ZIndex::Integer(3)),
+        },
+    ]);
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(240, 120));
+    assert!(node_by_id(&tree, "positive_a").stacking_context);
+    assert!(node_by_id(&tree, "positive_transform").stacking_context);
+    assert_eq!(
+        ordered_ids(&tree),
+        vec![
+            "<root>",
+            "negative",
+            "normal",
+            "positive_a",
+            "positive_transform",
+            "positive_larger",
+        ]
+    );
+}
+
+#[test]
+fn fixed_sticky_relative_and_overflow_without_transform_do_not_create_context() {
+    let view_node: ViewNode<()> = view! {
+        <Row id="root">
+            <Panel id="fixed" />
+            <Panel id="sticky" />
+            <Panel id="relative" />
+            <Panel id="hidden" />
+            <Panel id="clip" />
+        </Row>
+    };
+    let sheet = style! { "
+        .root { width: 240px; height: 120px; }
+        .fixed { position: fixed; width: 20px; height: 20px; }
+        .sticky { position: sticky; width: 20px; height: 20px; }
+        .relative { position: relative; width: 20px; height: 20px; }
+        .hidden { overflow: hidden; width: 20px; height: 20px; }
+        .clip { overflow: clip; width: 20px; height: 20px; }
+    " };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(240, 120));
+
+    for id in ["fixed", "sticky", "relative", "hidden", "clip"] {
+        let node = node_by_id(&tree, id);
+        assert!(
+            !node.stacking_context,
+            "{id} unexpectedly created a context"
+        );
+        assert_eq!(node.z_index, ZIndex::Auto);
+    }
 }
 
 #[test]

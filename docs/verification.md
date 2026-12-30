@@ -880,6 +880,76 @@ git diff --check
 - 本轮仅完成受限静态 `transform: translate(...)` 基础子集，不代表完整 CSS transform；`rotate`/`scale`/`skew`、`transform-origin`、百分比/`calc()`/多函数/三维变换、动画、矩阵组合、完整 CSS 固定包含块条件、由 `transform` 触发的层叠上下文、grid、增量布局、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
 - 第 1–25 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；本轮交付判断以第 26 节、ECC 审查报告、归档后一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 27. 2026-12-31：有效 transform 包含块与层叠上下文基础迭代
+
+### 27.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-transform-containment-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-transform-containment-verify/`。除明确标注的严格 lint 退出码 `1` 外，其余已执行命令退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-vertical-slice --test transform_containment -- --nocapture
+cargo test -p rgui-vertical-slice --test transform_translate -- --nocapture
+cargo test -p rgui-runtime --test transform_translate -- --nocapture
+cargo test -p rgui-lang --test layout_transform_containment
+cargo test -p rgui-lang --test layout_stacking_contexts
+cargo test -p rgui-lang --test layout_transform_clipping
+cargo test -p rgui-lang --test layout_transform_numeric
+cargo test -p rgui-lang --test layout_transform_translate
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate --all --no-interactive
+openspec validate layout-transform-containment-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异（`01-fmt.log`）。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示（`02-clippy.log`）。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `80` 个 test-result 分组，`454 passed / 0 failed / 0 ignored`，日志无 `GpuUnavailable`（`03-workspace-test.log`）。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed / 0 ignored`，依赖方向、CPU/GPU 渲染约束与运行期依赖约束均通过（`01-command.log`）。
+- `cargo test -p rgui-vertical-slice --test transform_containment -- --nocapture`：退出码 `0`，`2 passed / 0 failed`；输出 `transform containment scene max channel diff: 0` 与 `untransformed fixed baseline max channel diff: 0`，无 `GpuUnavailable`（`02-command.log`）。
+- `cargo test -p rgui-vertical-slice --test transform_translate -- --nocapture`：退出码 `0`，`4 passed / 0 failed`；输出 `zero-translate baseline max channel diff: 0` 与 `transform scene max channel diff: 0`，无 `GpuUnavailable`（`03-command.log`）。
+- `cargo test -p rgui-runtime --test transform_translate -- --nocapture`：退出码 `0`，`7 passed / 0 failed`，覆盖 `Auto` 原子层叠命中、条件固定祖先裁剪与滚轮搜索、零平移及条件固定同步重放（`04-command.log`）。
+- `cargo test -p rgui-lang --test layout_transform_containment`：退出码 `0`，`11 passed / 0 failed`，覆盖有效 `transform` 选择、根/自身候选、零尺寸候选、粘性滚动参考、`Auto` 上下文显示/命中与布局/滚动/粘性输入不变量（`05-command.log`）。
+- `cargo test -p rgui-lang --test layout_stacking_contexts`：退出码 `0`，`20 passed / 0 failed`，覆盖显式零平移与 `None` 差异、`Auto` 原子边界、整数分组与定位/溢出不建上下文（`06-command.log`）。
+- `cargo test -p rgui-lang --test layout_transform_clipping`：退出码 `0`，`5 passed / 0 failed`，覆盖有效 `transform` 祖先对固定子树的裁剪累计（`07-command.log`）。
+- `cargo test -p rgui-lang --test layout_transform_numeric`：退出码 `0`，`4 passed / 0 failed`，覆盖非有限平移仍保留有效身份、重复布局与极端/零视口确定性（`08-command.log`）。
+- `cargo test -p rgui-lang --test layout_transform_translate`：退出码 `0`，`5 passed / 0 failed`，覆盖条件固定祖先视觉累计、无有效 `transform` 祖先时的固定隔离及嵌套固定（`09-command.log`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，既有垂直切片双后端运行完成（`10-command.log`）。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 为 `11` packages / `11` workspace members，未新增 crate 或第三方依赖（`11-command.log`）。
+- `openspec validate --all --no-interactive`：退出码 `0`，`21 passed / 0 failed`（`12-command.log`）。
+- `openspec validate layout-transform-containment-foundation --strict --no-interactive`：退出码 `1`，输出 `41` 条需求正文超过 `500` 字符的 `WARNING`，无解析或结构 error；未修改冻结的已批准规格正文来掩盖该非阻断 lint（`13-command.log`）。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记（`14-command.log`）。
+- 全部 15 份日志中均未出现 `GpuUnavailable`。
+
+### 27.2 实现、安全与一致性摘要
+
+- **有效 `transform` 身份**：`NormalizedStyle` 新增 `has_transform: bool` 并直接取原始 `Style.transform.is_some()`；显式 `translate(0, 0)` 与非有限值归零后仍为有效 `transform`，不得用 `LayoutNode.translate == (0, 0)` 反推存在性。`NodeVisualMeta.nearest_transform_block` 记录祖先候选的正常流 `content_box`。
+- **层叠上下文与原子排序**：根节点始终建立上下文；非根节点在显式整数 `z_index` 或有效 `transform` 时建立上下文，并公开兼容的 `stacking_context` 元数据。`ZIndex::Auto + 有效 transform` 保留正常流组身份但作为原子成员参与父级排序，其内部负整数、正常流和正整数后代不逃逸；整数上下文继续按负整数、正常流/`Integer(0)`、正整数分组并以原树先序决胜。
+- **绝对与固定包含块**：绝对节点选择最近 `Position != Static` 或有效 `transform` 祖先的正常流 `content_box`，不使节点自身成为自身包含块；固定节点选择最近有效 `transform` 祖先的 `content_box`，无候选时回退目标视口；根或节点自身可作为其后代的候选，零尺寸候选不被跳过。
+- **固定条件隔离与最终消费**：`LayoutTree::is_fixed_viewport_isolated(id)` 仅对“固定节点且无有效 `transform` 祖先”返回 `true`，交互运行时滚轮祖先搜索消费该结果。有效 `transform` 祖先存在时，固定节点累计祖先滚动、相对/粘性位移、`translate` 与祖先裁剪；无有效祖先时维持既有视口边界重置和嵌套固定重锚定。最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order` 统一驱动显示列表和命中测试，CPU/GPU 消费同一 `DisplayList`。
+- **布局不变量与数值安全**：有效 `transform` 不改变正常流、尺寸、flex、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、`z_index`、滚动范围/偏移或粘性求解输入；非有限值归零、`-0.0` 归零、有限极值钳制、`f64` 中间累计，零视口和重复布局保持有限确定。
+- **安全与依赖红线**：工作区 `unsafe_code = "deny"` 保持；未新增 `unsafe`、crate、第三方依赖或反向 DAG 边，未引入运行期 CSS 解析器、JIT/VM/动态引擎或 tracing GC；`rgui-workspace-checks` `9 passed` 与元数据 `11/11` 共同验证依赖及渲染约束。
+
+### 27.3 OpenSpec、任务、计划与一致性说明
+
+- `layout-transform-containment-foundation` 包含 `14` 份 delta specs，合计 `196 Requirements / 217 Scenarios`；已批准且冻结的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 正文未修改。
+- `openspec validate --all --no-interactive` 通过 `21/21`；严格校验仅因 `41` 条超长需求正文警告返回退出码 `1`，无结构错误。该严格 lint 失败已如实记录，不作为已通过的命令证据，也不改写冻结规格掩盖。
+- `openspec/changes/layout-transform-containment-foundation/tasks.md` 全部 `17/17` 项已勾选；Superpowers 计划 `docs/superpowers/plans/2026-12-31-layout-transform-containment-foundation.md` 全部 `21/21` 个步骤已勾选，执行状态更新为“已完成实现、验证与一致性复核。”
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-31-layout-transform-containment-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-31-layout-transform-containment-foundation-consistency.md` 均记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（当前版本 `1.14`）与本节已同步有效 `transform` 身份、`Auto` 原子上下文、绝对/固定 `content_box` 候选、固定条件隔离、最终显示/命中/运行时消费与完整 CSS transform 非目标；蓝图中的 `1.8`、`1.13` 历史版本行保留对应历史时点语义。
+- 本轮尚未归档 `layout-transform-containment-foundation`、尚未同步主规格、尚未创建分支、尚未提交或推送；交付审批仍需用户确认。
+
+### 27.4 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响 Clippy、编译或测试退出码。
+- 本轮 `design_change = false`、`ui = false`，未启用 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍检查（`a11y_checked = false`）；渲染证据来自真实 CPU/GPU 离屏 `DisplayList` 一致性测试。
+- 本轮完成的是受限静态 `transform: translate(...)` 之上的有效 `transform` 包含块与层叠上下文基础，不代表完整 CSS transform 或完整 CSS 层叠/包含块模型；`rotate`/`scale`/`skew`/`transform-origin`/百分比/`calc()`/多函数/三维变换、动画与矩阵组合、`filter`/`contain`/完整滚动容器等其余固定包含块条件、`opacity`/`filter`/`isolation` 等完整层叠条件、grid、增量布局、文本测量、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
+- 第 1–26 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前交付判断以第 27 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

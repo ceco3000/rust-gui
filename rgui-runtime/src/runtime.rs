@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use rgui_graphics_core::RenderTarget;
 use rgui_lang::{
-    compute_layout_with_scroll_offsets, LayoutNode, LayoutNodeId, LayoutTree, Overflow, Position,
+    compute_layout_with_scroll_offsets, LayoutNode, LayoutNodeId, LayoutTree, Overflow,
     ScrollOffset, StyleSheet, Tag, ViewNode,
 };
 
@@ -129,7 +129,7 @@ impl<M> InteractionRuntime<M> {
             if is_scrollable_overflow(overflow) {
                 return Some(id);
             }
-            if node.position == Position::Fixed {
+            if self.layout.is_fixed_viewport_isolated(id) {
                 return None;
             }
             current = node.parent;

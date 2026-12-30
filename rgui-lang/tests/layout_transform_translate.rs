@@ -83,11 +83,15 @@ fn nested_translate_propagates_and_records_only_own_translate() {
         assert_eq!(after.source_path, before.source_path);
         assert_eq!(after.position, before.position);
         assert_eq!(after.z_index, before.z_index);
-        assert_eq!(after.stacking_context, before.stacking_context);
-        assert_eq!(after.stacking_order, before.stacking_order);
         assert_eq!(after.border_box.width, before.border_box.width);
         assert_eq!(after.border_box.height, before.border_box.height);
     }
+
+    assert!(node_by_id(&tree, "root").stacking_context);
+    assert!(node_by_id(&tree, "a").stacking_context);
+    assert!(node_by_id(&tree, "b").stacking_context);
+    assert!(node_by_id(&tree, "c").stacking_context);
+    assert!(!node_by_id(&tree, "sibling").stacking_context);
 
     assert_point(node_by_id(&tree, "root").translate, Point::new(0.0, 0.0));
     assert_point(node_by_id(&tree, "a").translate, Point::new(10.0, 5.0));
@@ -180,17 +184,19 @@ fn scroll_range_and_requested_offset_exclude_translate_and_sticky_remains_additi
 }
 
 #[test]
-fn fixed_boundary_resets_ancestor_translate_and_nested_fixed_isolates_outer_translate() {
+fn fixed_under_transform_ancestor_accumulates_ancestor_visual_geometry_and_clip() {
     let sheet = style! { "
         .root { width: 320px; height: 200px; align-items: flex-start; }
-        .anchor { position: relative; left: 30px; top: 20px; width: 260px; height: 160px; flex-shrink: 0; flex-direction: column; align-items: flex-start; transform: translate(40px, 30px); }
+        .anchor { position: relative; left: 30px; top: 20px; width: 200px; height: 120px; padding: 10px; flex-shrink: 0; flex-direction: column; align-items: flex-start; overflow: scroll; transform: translate(40px, 30px); }
+        .tall { width: 40px; height: 300px; flex-shrink: 0; }
         .fixed_main { position: fixed; left: 50px; top: 40px; width: 120px; height: 90px; flex-shrink: 0; flex-direction: column; align-items: flex-start; overflow: clip; transform: translate(5px, -3px); }
         .fixed_child { width: 30px; height: 20px; flex-shrink: 0; transform: translate(2px, 1px); }
-        .nested_fixed { position: fixed; left: 200px; top: 80px; width: 50px; height: 30px; transform: translate(-4px, 7px); }
+        .nested_fixed { position: fixed; left: 20px; top: 10px; width: 50px; height: 30px; transform: translate(-4px, 7px); }
     " };
     let view_node: ViewNode<()> = view! {
         <Column class="root">
             <Column id="anchor" class="anchor">
+                <Panel id="tall" class="tall" />
                 <Column id="fixed_main" class="fixed_main">
                     <Panel id="fixed_child" class="fixed_child" />
                     <Panel id="nested_fixed" class="nested_fixed" />
@@ -198,17 +204,102 @@ fn fixed_boundary_resets_ancestor_translate_and_nested_fixed_isolates_outer_tran
             </Column>
         </Column>
     };
-    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let baseline = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let anchor_path = node_by_id(&baseline, "anchor").source_path.clone();
+    let requested = BTreeMap::from([(anchor_path.clone(), ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(320, 200),
+        &requested,
+    );
+    let anchor = node_by_id(&tree, "anchor");
     let fixed_main = node_by_id(&tree, "fixed_main");
     let fixed_child = node_by_id(&tree, "fixed_child");
     let nested_fixed = node_by_id(&tree, "nested_fixed");
 
+    assert_eq!(tree.applied_scroll_offset(&anchor_path).unwrap().y, 30.0);
+    assert_rect(anchor.border_box, Rect::new(70.0, 50.0, 200.0, 120.0));
+    assert_rect(anchor.content_box, Rect::new(80.0, 60.0, 180.0, 100.0));
+    assert_eq!(fixed_main.position, rgui_lang::Position::Fixed);
+    assert_eq!(fixed_main.clip_rect, anchor.border_box);
+    assert_rect(fixed_main.border_box, Rect::new(135.0, 67.0, 120.0, 90.0));
+    assert_rect(fixed_main.content_box, Rect::new(135.0, 67.0, 120.0, 90.0));
+    assert!(fixed_main.visible);
+    assert_rect(fixed_child.border_box, Rect::new(137.0, 68.0, 30.0, 20.0));
+    assert_eq!(fixed_child.clip_rect, fixed_main.border_box);
+    assert!(fixed_child.visible);
+    assert_eq!(nested_fixed.clip_rect, fixed_main.border_box);
+    assert_rect(nested_fixed.border_box, Rect::new(151.0, 84.0, 50.0, 30.0));
+    assert!(nested_fixed.visible);
+    assert_point(fixed_main.translate, Point::new(5.0, -3.0));
+    assert_point(fixed_child.translate, Point::new(2.0, 1.0));
+    assert_point(nested_fixed.translate, Point::new(-4.0, 7.0));
+
+    let base_fixed = node_by_id(&baseline, "fixed_main");
+    assert_eq!(
+        (base_fixed.border_box.y, base_fixed.border_box.height),
+        (97.0, 90.0)
+    );
+}
+
+#[test]
+fn fixed_without_transform_ancestor_isolates_ancestor_translate_and_nested_fixed() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; }
+        .anchor { position: relative; left: 30px; top: 20px; width: 200px; height: 120px; padding: 10px; flex-shrink: 0; flex-direction: column; align-items: flex-start; overflow-y: scroll; }
+        .tall { width: 40px; height: 300px; flex-shrink: 0; }
+        .fixed_main { position: fixed; left: 50px; top: 40px; width: 120px; height: 90px; flex-shrink: 0; flex-direction: column; align-items: flex-start; overflow: clip; }
+        .fixed_child { width: 30px; height: 20px; flex-shrink: 0; }
+        .nested_fixed { position: fixed; left: 20px; top: 10px; width: 50px; height: 30px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="anchor" class="anchor">
+                <Panel id="tall" class="tall" />
+                <Column id="fixed_main" class="fixed_main">
+                    <Panel id="fixed_child" class="fixed_child" />
+                    <Panel id="nested_fixed" class="nested_fixed" />
+                </Column>
+            </Column>
+        </Column>
+    };
+    let baseline = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let anchor_path = node_by_id(&baseline, "anchor").source_path.clone();
+    let requested = BTreeMap::from([(anchor_path.clone(), ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(320, 200),
+        &requested,
+    );
+    let anchor = node_by_id(&tree, "anchor");
+    let fixed_main = node_by_id(&tree, "fixed_main");
+    let fixed_child = node_by_id(&tree, "fixed_child");
+    let nested_fixed = node_by_id(&tree, "nested_fixed");
+
+    assert_eq!(tree.applied_scroll_offset(&anchor_path).unwrap().y, 30.0);
+    assert_rect(anchor.border_box, Rect::new(30.0, 20.0, 200.0, 120.0));
+    assert_rect(anchor.content_box, Rect::new(40.0, 30.0, 180.0, 100.0));
     assert_eq!(fixed_main.position, rgui_lang::Position::Fixed);
     assert_eq!(fixed_main.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
-    assert_rect(fixed_main.border_box, Rect::new(55.0, 37.0, 120.0, 90.0));
-    assert_rect(fixed_child.border_box, Rect::new(57.0, 38.0, 30.0, 20.0));
-    assert_rect(nested_fixed.border_box, Rect::new(196.0, 87.0, 50.0, 30.0));
+    assert_rect(fixed_main.border_box, Rect::new(50.0, 40.0, 120.0, 90.0));
+    assert!(fixed_main.visible);
+    assert_rect(fixed_child.border_box, Rect::new(50.0, 40.0, 30.0, 20.0));
+    assert_eq!(fixed_child.clip_rect, fixed_main.border_box);
+    assert!(fixed_child.visible);
+    assert_rect(nested_fixed.border_box, Rect::new(20.0, 10.0, 50.0, 30.0));
     assert_eq!(nested_fixed.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
-    assert_point(fixed_main.translate, Point::new(5.0, -3.0));
-    assert_point(nested_fixed.translate, Point::new(-4.0, 7.0));
+    assert!(nested_fixed.visible);
+    for id in ["anchor", "fixed_main", "fixed_child", "nested_fixed"] {
+        let node = node_by_id(&tree, id);
+        assert_point(node.translate, Point::new(0.0, 0.0));
+    }
+
+    let base_fixed = node_by_id(&baseline, "fixed_main");
+    assert_eq!(base_fixed.border_box, fixed_main.border_box);
+    assert_eq!(
+        node_by_id(&baseline, "nested_fixed").border_box,
+        nested_fixed.border_box
+    );
 }

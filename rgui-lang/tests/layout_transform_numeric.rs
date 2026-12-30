@@ -1,8 +1,25 @@
 use rgui_graphics_core::RenderTarget;
 use rgui_lang::{
-    compute_layout, style, view, Length, Selector, SelectorPart, Style, StyleRule, StyleSheet,
-    Transform, ViewNode,
+    compute_layout, style, view, LayoutNode, LayoutTree, Length, Selector, SelectorPart, Style,
+    StyleRule, StyleSheet, Transform, ViewNode, ZIndex,
 };
+
+fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
+    tree.nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some(id))
+        .unwrap_or_else(|| panic!("missing layout node {id}"))
+}
+
+fn assert_rect(actual: rgui_graphics_core::Rect, expected: rgui_graphics_core::Rect) {
+    assert!(
+        (actual.x - expected.x).abs() <= 1e-3
+            && (actual.y - expected.y).abs() <= 1e-3
+            && (actual.width - expected.width).abs() <= 1e-3
+            && (actual.height - expected.height).abs() <= 1e-3,
+        "expected {expected:?}, got {actual:?}"
+    );
+}
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
     StyleRule {
@@ -152,5 +169,139 @@ fn zero_viewport_and_extreme_nested_tree_do_not_panic_and_are_deterministic() {
         let second = compute_layout(&view_node, &sheet, target);
         assert_eq!(first, second);
         assert_geometry_safe(&first);
+    }
+}
+
+#[test]
+fn non_finite_translate_still_counts_as_effective_transform_and_is_finite_repeatable() {
+    let base = style! { "
+        .root { width: 200px; height: 120px; padding: 10px; align-items: flex-start; }
+        .anchor { width: 120px; height: 70px; padding: 5px; flex-shrink: 0; align-items: flex-start; }
+        .absolute { position: absolute; left: 0px; top: 0px; width: 50%; height: 50%; }
+        .fixed { position: fixed; left: 0px; top: 0px; width: 25%; height: 50%; }
+    " };
+    let invalid_transform = StyleSheet::new(vec![class_rule(
+        "anchor",
+        Style {
+            transform: Some(Transform::Translate {
+                x: f32::NAN,
+                y: f32::INFINITY,
+            }),
+            ..Style::default()
+        },
+    )]);
+    let sheet = StyleSheet::merge([base.clone(), invalid_transform]);
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="anchor" class="anchor">
+                <Panel id="absolute" class="absolute" />
+                <Panel id="fixed" class="fixed" />
+            </Row>
+        </Row>
+    };
+    let first = compute_layout(&view_node, &sheet, RenderTarget::new(200, 120));
+    let second = compute_layout(&view_node, &sheet, RenderTarget::new(200, 120));
+    assert_eq!(first, second);
+    assert_geometry_safe(&first);
+
+    let anchor = node_by_id(&first, "anchor");
+    assert_eq!(anchor.translate, rgui_graphics_core::Point::new(0.0, 0.0));
+    assert_eq!(anchor.z_index, ZIndex::Auto);
+    assert!(anchor.stacking_context);
+    assert_rect(
+        node_by_id(&first, "absolute").border_box,
+        rgui_graphics_core::Rect::new(15.0, 15.0, 55.0, 30.0),
+    );
+    assert_rect(
+        node_by_id(&first, "fixed").border_box,
+        rgui_graphics_core::Rect::new(15.0, 15.0, 27.5, 30.0),
+    );
+    assert!(!first.is_fixed_viewport_isolated(node_by_id(&first, "fixed").id));
+
+    let baseline = compute_layout(&view_node, &base, RenderTarget::new(200, 120));
+    let baseline_anchor = node_by_id(&baseline, "anchor");
+    assert_eq!(baseline_anchor.z_index, ZIndex::Auto);
+    assert!(!baseline_anchor.stacking_context);
+    assert_rect(
+        node_by_id(&baseline, "absolute").border_box,
+        rgui_graphics_core::Rect::new(0.0, 0.0, 100.0, 60.0),
+    );
+    assert_rect(
+        node_by_id(&baseline, "fixed").border_box,
+        rgui_graphics_core::Rect::new(0.0, 0.0, 50.0, 60.0),
+    );
+    assert!(baseline.is_fixed_viewport_isolated(node_by_id(&baseline, "fixed").id));
+}
+
+#[test]
+fn zero_viewport_and_extreme_transform_containment_are_deterministic() {
+    let base = style! { "
+        .root { width: 160px; height: 100px; padding: 5px; align-items: flex-start; }
+        .outer { width: 100px; height: 60px; padding: 10px; flex-shrink: 0; overflow: clip; align-items: flex-start; }
+        .zero { width: 0px; height: 0px; flex-shrink: 0; align-items: flex-start; }
+        .absolute { position: absolute; left: 50%; top: 50%; width: 50%; height: 50%; }
+        .fixed { position: fixed; left: 0px; top: 0px; width: 40px; height: 20px; align-items: flex-start; }
+        .nested_fixed { position: fixed; left: 50%; top: 50%; width: 50%; height: 50%; }
+    " };
+    let overrides = StyleSheet::new(vec![
+        class_rule(
+            "outer",
+            Style {
+                transform: Some(Transform::Translate {
+                    x: f32::MAX,
+                    y: f32::MIN,
+                }),
+                ..Style::default()
+            },
+        ),
+        class_rule(
+            "zero",
+            Style {
+                transform: Some(Transform::Translate { x: -0.0, y: 0.0 }),
+                ..Style::default()
+            },
+        ),
+        class_rule(
+            "fixed",
+            Style {
+                transform: Some(Transform::Translate { x: -0.0, y: -0.0 }),
+                ..Style::default()
+            },
+        ),
+    ]);
+    let sheet = StyleSheet::merge([base, overrides]);
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="outer" class="outer">
+                <Column id="zero" class="zero">
+                    <Panel id="absolute" class="absolute" />
+                    <Column id="fixed" class="fixed">
+                        <Panel id="nested_fixed" class="nested_fixed" />
+                    </Column>
+                </Column>
+            </Column>
+        </Column>
+    };
+
+    for target in [RenderTarget::new(0, 0), RenderTarget::new(160, 100)] {
+        let first = compute_layout(&view_node, &sheet, target);
+        let second = compute_layout(&view_node, &sheet, target);
+        assert_eq!(first, second);
+        assert_geometry_safe(&first);
+
+        for id in ["outer", "zero", "fixed"] {
+            assert!(
+                node_by_id(&first, id).stacking_context,
+                "{id} must be atomic"
+            );
+        }
+        assert!(!node_by_id(&first, "nested_fixed").stacking_context);
+        let zero = node_by_id(&first, "zero");
+        let fixed = node_by_id(&first, "fixed");
+        assert_eq!(zero.translate.x.to_bits(), 0.0_f32.to_bits());
+        assert_eq!(fixed.translate.x.to_bits(), 0.0_f32.to_bits());
+        assert_eq!(fixed.translate.y.to_bits(), 0.0_f32.to_bits());
+        assert!(!first.is_fixed_viewport_isolated(fixed.id));
+        assert!(!first.is_fixed_viewport_isolated(node_by_id(&first, "nested_fixed").id));
     }
 }

@@ -409,14 +409,14 @@ fn normalize_containing_block(rect: Rect) -> Rect {
 
 fn descendant_absolute_containing_block(
     position: Position,
+    has_transform: bool,
     content_box: Rect,
     inherited: Rect,
 ) -> Rect {
-    match position {
-        Position::Static => inherited,
-        Position::Relative | Position::Absolute | Position::Fixed | Position::Sticky => {
-            normalize_containing_block(content_box)
-        }
+    if position != Position::Static || has_transform {
+        normalize_containing_block(content_box)
+    } else {
+        inherited
     }
 }
 
@@ -482,6 +482,7 @@ struct NormalizedStyle {
     bottom: Option<Inset>,
     left: Option<Inset>,
     translate: Point,
+    has_transform: bool,
 }
 
 impl NormalizedStyle {
@@ -529,6 +530,7 @@ impl NormalizedStyle {
             bottom: normalize_inset(style.bottom),
             left: normalize_inset(style.left),
             translate: normalize_transform(style.transform),
+            has_transform: style.transform.is_some(),
         }
     }
 
@@ -932,6 +934,7 @@ pub struct LayoutTree {
     root: LayoutNodeId,
     nodes: Vec<LayoutNode>,
     applied_scroll_offsets: BTreeMap<Vec<usize>, ScrollOffset>,
+    fixed_viewport_isolated: Vec<bool>,
 }
 
 impl LayoutTree {
@@ -980,6 +983,16 @@ impl LayoutTree {
                 .copied()
                 .unwrap_or_default(),
         )
+    }
+
+    #[must_use]
+    pub fn is_fixed_viewport_isolated(&self, id: LayoutNodeId) -> bool {
+        self.node(id).is_some()
+            && self
+                .fixed_viewport_isolated
+                .get(id.index())
+                .copied()
+                .unwrap_or(false)
     }
 
     #[must_use]
@@ -1105,6 +1118,7 @@ pub fn compute_layout_with_scroll_offsets<M>(
             ancestors: &[],
             ancestor_clip: ClipAxes::from_rect(viewport),
             absolute_containing_block: viewport,
+            nearest_transform_block: None,
             viewport_rect: normalize_containing_block(viewport),
             containing_width: target_width,
             containing_height: target_height,
@@ -1112,11 +1126,19 @@ pub fn compute_layout_with_scroll_offsets<M>(
     );
     let nodes = builder.nodes;
     let visual_meta = builder.visual_meta;
+    let fixed_viewport_isolated = nodes
+        .iter()
+        .zip(&visual_meta)
+        .map(|(node, meta)| {
+            node.position == Position::Fixed && meta.nearest_transform_block.is_none()
+        })
+        .collect();
     let mut tree = LayoutTree {
         target,
         root: root_id,
         nodes,
         applied_scroll_offsets: BTreeMap::new(),
+        fixed_viewport_isolated,
     };
     tree.applied_scroll_offsets = compute_applied_scroll_offsets(&tree, scroll_offsets);
     let scrolled_base =
@@ -1274,7 +1296,12 @@ fn compute_scrolled_base_borders(
         let Some(node) = tree.nodes.get(index) else {
             continue;
         };
-        let accumulation = if node.position == Position::Fixed {
+        let accumulation = if node.position == Position::Fixed
+            && visual_meta
+                .get(index)
+                .and_then(|meta| meta.nearest_transform_block)
+                .is_none()
+        {
             ScrollAccumulation::default()
         } else {
             inherited
@@ -1410,8 +1437,8 @@ fn precompute_sticky_displacements(
         if meta.position != Position::Sticky {
             continue;
         }
-        let x_container = nearest_scroll_ancestor_for_axis(tree, node, Axis::Width);
-        let y_container = nearest_scroll_ancestor_for_axis(tree, node, Axis::Height);
+        let x_container = nearest_scroll_ancestor_for_axis(tree, visual_meta, node, Axis::Width);
+        let y_container = nearest_scroll_ancestor_for_axis(tree, visual_meta, node, Axis::Height);
         let node_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
         let parent_content = node.parent.map_or(fallback_viewport, |parent| {
             let parent_index = parent.index();
@@ -1460,12 +1487,14 @@ fn precompute_sticky_displacements(
 
 fn nearest_scroll_ancestor_for_axis(
     tree: &LayoutTree,
+    visual_meta: &[NodeVisualMeta],
     node: &LayoutNode,
     axis: Axis,
 ) -> Option<usize> {
     let mut current = node.parent;
     while let Some(parent_id) = current {
-        let parent = tree.nodes.get(parent_id.index())?;
+        let parent_index = parent_id.index();
+        let parent = tree.nodes.get(parent_index)?;
         let overflow = match axis {
             Axis::Width => parent.overflow_x,
             Axis::Height => parent.overflow_y,
@@ -1473,7 +1502,11 @@ fn nearest_scroll_ancestor_for_axis(
         if is_scrollable_overflow(overflow) {
             return Some(parent_id.index());
         }
-        if parent.position == Position::Fixed {
+        if parent.position == Position::Fixed
+            && visual_meta
+                .get(parent_index)
+                .is_none_or(|meta| meta.nearest_transform_block.is_none())
+        {
             return None;
         }
         current = parent.parent;
@@ -1493,6 +1526,7 @@ struct NodeVisualMeta {
     right: Option<Inset>,
     bottom: Option<Inset>,
     left: Option<Inset>,
+    nearest_transform_block: Option<Rect>,
 }
 
 fn aggregate_overflow(overflow_x: Overflow, overflow_y: Overflow) -> Overflow {
@@ -1537,7 +1571,7 @@ fn apply_visual_geometry(
         };
         let node = &tree.nodes[index];
         let base_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
-        let is_fixed = node.position == Position::Fixed;
+        let is_fixed = node.position == Position::Fixed && meta.nearest_transform_block.is_none();
         let sticky = sticky_displacements.get(index).copied().unwrap_or_default();
         let own_translate_x = f64::from(meta.translate.x);
         let own_translate_y = f64::from(meta.translate.y);
@@ -1653,7 +1687,7 @@ fn apply_stacking_order(tree: &mut LayoutTree) {
                     if node.stacking_context && index != context_index {
                         match node.z_index {
                             ZIndex::Auto => {
-                                normal.push((preorder_rank[index], index, false));
+                                normal.push((preorder_rank[index], index, true));
                             }
                             ZIndex::Integer(value) if value < 0 => {
                                 negative.push((value, preorder_rank[index], index));
@@ -1722,6 +1756,7 @@ struct TraversalContext<'a, 'b> {
     ancestors: &'a [AncestorQuery<'b>],
     ancestor_clip: ClipAxes,
     absolute_containing_block: Rect,
+    nearest_transform_block: Option<Rect>,
     viewport_rect: Rect,
     containing_width: f32,
     containing_height: f32,
@@ -1734,6 +1769,7 @@ struct AppendNodeContext<'a> {
     norm: &'a NormalizedStyle,
     clip_rect: Rect,
     relative_offset: Point,
+    nearest_transform_block: Option<Rect>,
 }
 
 impl LayoutBuilder<'_> {
@@ -1750,6 +1786,7 @@ impl LayoutBuilder<'_> {
             norm,
             clip_rect,
             relative_offset,
+            nearest_transform_block,
         } = context;
         let id = LayoutNodeId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
@@ -1766,7 +1803,8 @@ impl LayoutBuilder<'_> {
             && content_box.width >= 0.0
             && content_box.height >= 0.0;
         let z_index = norm.z_index;
-        let stacking_context = parent.is_none() || matches!(z_index, ZIndex::Integer(_));
+        let stacking_context =
+            parent.is_none() || matches!(z_index, ZIndex::Integer(_)) || norm.has_transform;
         self.nodes.push(LayoutNode {
             id,
             parent,
@@ -1801,6 +1839,7 @@ impl LayoutBuilder<'_> {
             right: norm.right,
             bottom: norm.bottom,
             left: norm.left,
+            nearest_transform_block,
         });
         id
     }
@@ -1818,6 +1857,7 @@ impl LayoutBuilder<'_> {
             ancestors,
             ancestor_clip,
             absolute_containing_block,
+            nearest_transform_block,
             viewport_rect,
             containing_width,
             containing_height,
@@ -1835,6 +1875,7 @@ impl LayoutBuilder<'_> {
                 norm: &norm,
                 clip_rect,
                 relative_offset,
+                nearest_transform_block,
             },
         );
         if node.children.is_empty() {
@@ -1842,8 +1883,17 @@ impl LayoutBuilder<'_> {
         }
 
         let content = self.nodes[id.index()].content_box;
-        let next_absolute_containing_block =
-            descendant_absolute_containing_block(norm.position, content, absolute_containing_block);
+        let next_absolute_containing_block = descendant_absolute_containing_block(
+            norm.position,
+            norm.has_transform,
+            content,
+            absolute_containing_block,
+        );
+        let next_nearest_transform_block = if norm.has_transform {
+            Some(normalize_containing_block(content))
+        } else {
+            nearest_transform_block
+        };
         let child_ancestor_clip = ancestor_clip.clipped_by(
             border_box,
             norm.overflow_x,
@@ -2153,12 +2203,13 @@ impl LayoutBuilder<'_> {
             ));
         }
 
-        let viewport_block = normalize_containing_block(viewport_rect);
+        let fixed_containing_block =
+            normalize_containing_block(next_nearest_transform_block.unwrap_or(viewport_rect));
         for &source_index in &fixed_indices {
             let (child, child_style, child_norm) = &resolved_children[source_index];
             let horizontal = resolve_absolute_axis(
-                viewport_block.x,
-                viewport_block.width,
+                fixed_containing_block.x,
+                fixed_containing_block.width,
                 child_norm.left,
                 child_norm.right,
                 child_norm.width,
@@ -2176,8 +2227,8 @@ impl LayoutBuilder<'_> {
                 child_norm.max(Axis::Width),
             );
             let vertical = resolve_absolute_axis(
-                viewport_block.y,
-                viewport_block.height,
+                fixed_containing_block.y,
+                fixed_containing_block.height,
                 child_norm.top,
                 child_norm.bottom,
                 child_norm.height,
@@ -2222,6 +2273,7 @@ impl LayoutBuilder<'_> {
                     ancestors: &child_ancestors,
                     ancestor_clip: child_ancestor_clip,
                     absolute_containing_block: next_absolute_containing_block,
+                    nearest_transform_block: next_nearest_transform_block,
                     viewport_rect,
                     containing_width: content.width,
                     containing_height: content.height,
@@ -2391,6 +2443,7 @@ mod tests {
                 synthetic_node(2, Some(root_id), Rect::new(20.0, 20.0, 50.0, 50.0), 2, true),
             ],
             applied_scroll_offsets: BTreeMap::new(),
+            fixed_viewport_isolated: vec![false; 3],
         }
     }
 
@@ -2417,15 +2470,19 @@ mod tests {
         let content = Rect::new(40.0, 30.0, 200.0, 100.0);
 
         assert_eq!(
-            descendant_absolute_containing_block(Position::Static, content, inherited),
+            descendant_absolute_containing_block(Position::Static, false, content, inherited),
             inherited
         );
         assert_eq!(
-            descendant_absolute_containing_block(Position::Relative, content, inherited),
+            descendant_absolute_containing_block(Position::Relative, true, content, inherited),
             content
         );
         assert_eq!(
-            descendant_absolute_containing_block(Position::Absolute, content, inherited),
+            descendant_absolute_containing_block(Position::Absolute, true, content, inherited),
+            content
+        );
+        assert_eq!(
+            descendant_absolute_containing_block(Position::Static, true, content, inherited),
             content
         );
     }

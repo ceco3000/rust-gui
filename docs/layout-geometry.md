@@ -1,9 +1,9 @@
 # 布局与几何查询基础契约
 
-> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度、独立间距、五变体逐轴溢出裁剪（含静态 `Overflow::Clip` 与基础 `overflow-clip-margin`）、逐轴滚动容器与确定性滚动偏移、静态 `z-index`/层叠上下文、相对定位/inset 偏移、绝对定位、固定定位、逐轴滚动感知粘性定位与受限静态 2D `transform: translate(...)` 基础子集，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
+> 文档定位：说明当前布局树、几何查询、命中测试与多行像素 flex 约束求解的基础闭环，含盒模型、百分比长度、独立间距、五变体逐轴溢出裁剪（含静态 `Overflow::Clip` 与基础 `overflow-clip-margin`）、逐轴滚动容器与确定性滚动偏移、静态 `z-index`/层叠上下文、相对定位/inset 偏移、绝对定位、固定定位、逐轴滚动感知粘性定位、受限静态 2D `transform: translate(...)` 与有效 `transform` 包含块/层叠上下文基础，供框架迭代与验收对照。本文不把当前局部实现描述为完整布局系统。
 > 前置阅读：[架构说明](architecture.md)、[框架开发蓝图](framework-blueprint.md) 第 6.4 节。
-> 对应规格：当前变更位于 `openspec/changes/layout-transform-translate-foundation/`（`layout-transform-translate-foundation`，仍为活动变更，尚未归档或同步主规格）；更早的 `Overflow::Clip`、滚动容器、粘性定位、固定与绝对定位变更均已归档至 `openspec/changes/archive/`；既有主规格见 `openspec/specs/layout-relative-positioning/spec.md`、`openspec/specs/layout-tree-foundation/spec.md`、`openspec/specs/layout-stacking-contexts/spec.md` 与 `openspec/specs/layout-overflow-clipping/spec.md`。
-> 版本状态：2026-12-31，在 `Overflow::Clip` 与静态裁剪边距基础之上新增受限静态 2D `transform: translate(...)` 迭代：公开 `Transform::Translate { x, y }`、`Style.transform: Option<Transform>`、按需重导出的 `LayoutNode.translate: Point`；`style!` 在编译期解析精确小写 `translate(...)` 一/两参数语法并拒绝其余变换；`translate` 只进入最终视觉阶段，按祖先滚动、相对偏移、粘性位移、祖先与自身 `translate` 顺序以 `f64` 累计，不改变正常流、尺寸、flex、`order`、节点身份、滚动范围/偏移、粘性求解输入、绝对包含块或层叠结构；`Position::Fixed` 边界重置祖先滚动、相对偏移、粘性位移与继承 `translate` 并保留固定节点自身 `translate`，嵌套固定再次重置；最终几何统一驱动裁剪、可见性、显示列表与命中。完整 CSS transform、`rotate`/`scale`/`skew`、`transform-origin`、百分比 `translate`、`calc()`、多函数列表、以 `translate` 触发固定包含块或层叠上下文，以及完整 CSS 滚动/sticky/固定包含块、grid、自动对齐/自动外边距、完整 shrink-to-fit、BFC 与增量布局等仍按蓝图继续迭代。
+> 对应规格：当前变更位于 `openspec/changes/layout-transform-containment-foundation/`（`layout-transform-containment-foundation`，仍为活动变更，尚未归档或同步主规格）；更早的静态 `translate`、`Overflow::Clip`、滚动容器、粘性定位、固定与绝对定位变更均已归档至 `openspec/changes/archive/`；既有主规格见 `openspec/specs/layout-relative-positioning/spec.md`、`openspec/specs/layout-tree-foundation/spec.md`、`openspec/specs/layout-stacking-contexts/spec.md` 与 `openspec/specs/layout-overflow-clipping/spec.md`。
+> 版本状态：2026-12-31，版本 `1.14` 在受限静态 2D `transform: translate(...)` 基础上补齐有效 `transform` 包含块与层叠上下文基础：严格以原始 `Style.transform.is_some()` 判定有效 `transform`，显式 `Transform::Translate { x: 0.0, y: 0.0 }` 与缺省 `None` 不等价，非有限坐标归一化为零后仍保留有效身份；有效 `transform` 使非根节点建立层叠上下文，`ZIndex::Auto` 的 transform 上下文保留正常流组身份并作为原子成员参与父级排序；绝对包含块取最近 `Position != Static` 或有效 `transform` 祖先的正常流 `content_box`，固定包含块取最近有效 `transform` 祖先的 `content_box`，无候选时回退目标视口；仅无有效 `transform` 祖先的固定节点维持既有视口裁剪与祖先累计隔离，并公开 `LayoutTree::is_fixed_viewport_isolated`；`translate` 继续按祖先滚动、相对偏移、粘性位移、祖先与自身 `translate` 顺序以 `f64` 累计，最终几何统一驱动裁剪、可见性、显示列表与命中。完整 CSS transform（`rotate`/`scale`/`skew`/`transform-origin`/百分比/`calc()`/多函数/三维变换）、`filter`/`contain`/完整滚动容器等其余固定包含块条件、grid、自动对齐/自动外边距、完整 shrink-to-fit、BFC 与增量布局等仍按蓝图继续迭代。
 
 ## 1. 当前基础闭环
 
@@ -26,7 +26,7 @@ ViewNode + StyleSheet + RenderTarget
 - `LayoutTree` 保存节点正常流与最终视觉几何、裁剪区域、可见性、层叠顺序、定位与溢出元数据、实际生效的滚动偏移与绘制属性快照。
 - `LayoutTree::display_list` 和 `LayoutTree::hit_test` 都只消费同一份布局树，不再各自推算几何。
 - `build_display_list` 保留原有函数签名，作为 `compute_layout(...).display_list()` 的兼容包装。
-- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪、`overflow: visible|clip|hidden|scroll|auto` 简写及 `overflow-x`/`overflow-y` 逐轴后代裁剪与确定性逐轴滚动偏移（仅 `Scroll`/`Auto` 可滚动，`Clip` 支持基础 `overflow-clip-margin` 静态裁剪边距扩展）、静态 `z-index` 与层叠上下文基础（三组稳定排序、显式子上下文原子化与不逃逸）、相对定位与 inset 偏移基础（正常流不变、视觉累计平移、最终几何裁剪与查询）、绝对定位与最近定位祖先包含块基础（脱离 flex 正常流、简化轴求解、结束于统一最终几何）、固定定位与视口包含块基础（始终锚定目标视口、脱离父级正常流、固定子树两轴裁剪/偏移隔离、固定节点作为绝对定位祖先）、逐轴滚动感知粘性定位与最终视觉累计基础（正常流参与、逐轴独立寻找最近同轴可滚动祖先并按该轴滚动后视口或无同轴祖先时的目标视口求解、祖先滚动与视觉位移传播、固定隔离、未移位绝对包含块）、静态 `transform: translate(...)` 最终视觉平移基础（编译期受限解析、祖先与自身累计、固定边界隔离、裁剪/显示/命中统一消费）、确定性逐轴滚轮输入与运行时滚动状态同步（`Clip` 不参与滚动键保留）以及基础命中测试；不代表完整 CSS 布局、完整滚动系统或完整交互运行时已经完成。
+- 当前闭环覆盖固定像素与百分比长度、行/列排列、统一 `margin`/`padding`、`gap`/`row-gap`/`column-gap`、`Length` 宽高与四向 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、`flex-basis`/`flex-grow`/`flex-shrink`、`justify-content`、`align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、行盒 `align-content`、`align-self`、稳定视觉排序 `order`、视口裁剪、`overflow: visible|clip|hidden|scroll|auto` 简写及 `overflow-x`/`overflow-y` 逐轴后代裁剪与确定性逐轴滚动偏移（仅 `Scroll`/`Auto` 可滚动，`Clip` 支持基础 `overflow-clip-margin` 静态裁剪边距扩展）、静态 `z-index` 与层叠上下文基础（根节点、显式整数或有效 `transform` 建立上下文，三组稳定排序、`Auto` 的 transform 子上下文原子化与不逃逸）、相对定位与 inset 偏移基础（正常流不变、视觉累计平移、最终几何裁剪与查询）、绝对定位与最近定位或有效 `transform` 祖先包含块基础（脱离 flex 正常流、简化轴求解、结束于统一最终几何）、固定定位与条件包含块基础（存在有效 `transform` 祖先时使用其正常流 `content_box` 并累计祖先视觉/裁剪，否则锚定目标视口并隔离两轴祖先累计与裁剪，始终脱离父级正常流，固定节点可作为绝对定位祖先）、逐轴滚动感知粘性定位与最终视觉累计基础（正常流参与、逐轴独立寻找最近同轴可滚动祖先并按该轴滚动后视口或无同轴祖先时的目标视口求解、祖先滚动与视觉位移传播、条件固定隔离、未移位绝对包含块）、受限静态 `transform: translate(...)` 与有效 `transform` 包含块/层叠上下文基础（编译期受限解析、显式零平移身份、祖先与自身累计、层级传播、条件固定隔离、裁剪/显示/命中统一消费）、确定性逐轴滚轮输入与运行时滚动状态同步（`Clip` 不参与滚动键保留）以及基础命中测试；不代表完整 CSS 布局、完整滚动系统或完整交互运行时已经完成。
 
 ## 2. 公开 API
 
@@ -42,19 +42,20 @@ ViewNode + StyleSheet + RenderTarget
 | `BoxSizing::{BorderBox, ContentBox}` | `rgui-lang` | 公开盒模型枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `BorderBox`；`ContentBox` 的显式宽高按内容盒解释。 |
 | `Overflow::{Visible, Clip, Hidden, Scroll, Auto}` | `rgui-lang` | 公开逐轴溢出与滚动容器枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `Visible`；`Clip` 仅在对应轴静态裁剪非固定后代而不建立滚动容器，`Hidden`/`Scroll`/`Auto` 仅在对应轴按最终 `border_box` 裁剪后代而不裁剪自身，`Scroll`/`Auto` 额外把该轴作为可滚动轴接收确定性偏移；`Visible`/`Clip`/`Hidden` 滚动范围恒为零；两轴分别归一化。 |
 | `ScrollOffset { x, y }` | `rgui-lang` | 公开滚动偏移值（`Debug + Clone + Copy + PartialEq + Default`），字段为 `f32`，缺省 `(0.0, 0.0)`；由根模块重导出，作为 `compute_layout_with_scroll_offsets` 的有序路径映射值。 |
-| `ZIndex::{Auto, Integer(i32)}` | `rgui-lang` | 公开静态层叠枚举（`Debug + Clone + Copy + PartialEq + Eq`）；`Auto` 不创建非根层叠上下文，`Integer(_)` 含负数、`0`、正数均创建独立层叠上下文；由根模块重导出。 |
-| `Position::{Static, Relative, Absolute, Fixed, Sticky}` | `rgui-lang` | 公开定位枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `Static`；`Relative` 解析本地视觉偏移，`Absolute` 脱离正常流并相对最近定位祖先包含块求解，`Fixed` 始终以目标视口为包含块并脱离父级正常流，`Sticky` 参与正常流并在最终视觉阶段逐轴独立寻找最近同轴可滚动祖先（无同轴滚动祖先时该轴回退目标视口）并按父正常流 `content_box` 逐轴求解位移；由根模块重导出。 |
+| `ZIndex::{Auto, Integer(i32)}` | `rgui-lang` | 公开静态层叠枚举（`Debug + Clone + Copy + PartialEq + Eq`）；非根节点在显式整数或有效 `Style.transform` 时建立独立层叠上下文，`Auto` 本身不建立；`Integer(_)` 含负数、`0`、正数均建立上下文；由根模块重导出。 |
+| `Position::{Static, Relative, Absolute, Fixed, Sticky}` | `rgui-lang` | 公开定位枚举（`Debug + Clone + Copy + PartialEq + Eq`）；缺省 `Static`；`Relative` 解析本地视觉偏移，`Absolute` 脱离正常流并相对最近 `Position != Static` 或有效 `transform` 祖先的 `content_box` 求解，`Fixed` 脱离父级正常流并相对最近有效 `transform` 祖先的 `content_box` 求解，无有效 `transform` 祖先时回退目标视口并隔离祖先累计/裁剪，`Sticky` 参与正常流并在最终视觉阶段逐轴独立寻找最近同轴可滚动祖先（无同轴滚动祖先时该轴回退目标视口）并按父正常流 `content_box` 逐轴求解位移；由根模块重导出。 |
 | `Inset::{Auto, Px(f32), Percent(f32)}` | `rgui-lang` | 公开有符号 inset 枚举（`Debug + Clone + Copy + PartialEq`）；`Auto` 视为未指定，`Px` 为逻辑像素、`Percent` 相对包含块同物理轴尺寸；由根模块重导出；不复用非负 `Length` 契约。 |
-| `Transform::{Translate { x, y }}` | `rgui-lang` | 公开静态平移枚举（`Debug + Clone + Copy + PartialEq`）；字段为 `f32`，由根模块重导出；本轮只表达最终视觉平移，不引入矩阵或其它变换；编译期 `style!` 直接展开该类型字面量，不生成运行期解析路径。 |
-| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius`、`overflow_clip_margin` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`，`overflow`、`overflow_x`、`overflow_y` 均为 `Option<Overflow>`，`z_index` 为 `Option<ZIndex>`，`position` 为 `Option<Position>`，`top`/`right`/`bottom`/`left` 为 `Option<Inset>`，`transform` 为 `Option<Transform>`，且缺省均为 `None`（逐轴归一化为 `overflow_x`/`overflow_y` → `overflow` → `Visible`，`overflow_clip_margin` 解析为 `0.0`，以及 `ZIndex::Auto`、`Position::Static`、`Inset::Auto`）；`apply_over` 使后出现的 `overflow` 简写重置并同时设定两轴，后出现的 `overflow-x`/`overflow-y` 只覆盖对应轴，`overflow_clip_margin` 与 `transform` 均独立执行 `other.or(self)` 且不被其他属性重置，其余字段执行 `other.or(self)`，显式零值、枚举、定位与变换值均可覆盖前值。 |
+| `Transform::{Translate { x, y }}` | `rgui-lang` | 公开静态平移枚举（`Debug + Clone + Copy + PartialEq`）；字段为 `f32`，由根模块重导出；本轮只表达静态 2D 平移，不引入矩阵或其它变换；`Style.transform.is_some()` 即有效 `transform` 身份，显式零平移与 `None` 不等价，非有限坐标归一化为零后仍保留有效身份；编译期 `style!` 直接展开该类型字面量，不生成运行期解析路径。 |
+| `Style` | `rgui-lang` | 样式字段集合；`gap`、`row_gap`、`column_gap`、`width`、`height` 与四向 `min/max` 为 `Option<Length>`，`padding`、`margin`、`border_width`、`border_radius`、`overflow_clip_margin` 为 `Option<f32>`，`flex_basis` 为 `Option<FlexBasis>`，`box_sizing` 为 `Option<BoxSizing>`，`overflow`、`overflow_x`、`overflow_y` 均为 `Option<Overflow>`，`z_index` 为 `Option<ZIndex>`，`position` 为 `Option<Position>`，`top`/`right`/`bottom`/`left` 为 `Option<Inset>`，`transform` 为 `Option<Transform>`，且缺省均为 `None`（逐轴归一化为 `overflow_x`/`overflow_y` → `overflow` → `Visible`，`overflow_clip_margin` 解析为 `0.0`，`ZIndex::Auto`、`Position::Static`、`Inset::Auto`，有效 `transform` 以原始 `Option::is_some()` 判定）；`apply_over` 使后出现的 `overflow` 简写重置并同时设定两轴，后出现的 `overflow-x`/`overflow-y` 只覆盖对应轴，`overflow_clip_margin` 与 `transform` 均独立执行 `other.or(self)` 且不被其他属性重置，其余字段执行 `other.or(self)`，显式零值、枚举、定位与变换值均可覆盖前值。 |
 | `compute_layout(root, sheet, target)` | `rgui-lang` | 解析样式并计算完整 `LayoutTree`；相同输入产生确定结果。 |
 | `compute_layout_with_scroll_offsets(root, sheet, target, offsets)` | `rgui-lang` | 以 `&BTreeMap<Vec<usize>, ScrollOffset>` 按稳定 `source_path` 接收候选滚动偏移，对任一轴为 `Scroll`/`Auto` 的有效容器逐轴归一化并钳制后计算整棵树；`compute_layout` 等价于传入空映射的零偏移兼容入口。 |
 | `LayoutTree::target()` / `root()` / `nodes()` | `rgui-lang` | 查询目标视口、根节点 ID 和按先序插入顺序保存的扁平节点表。 |
 | `LayoutTree::node(id)` / `parent(id)` / `children(id)` | `rgui-lang` | 按 ID 查询节点、父节点和直接子节点；未知 ID 返回 `None`。 |
 | `LayoutTree::applied_scroll_offset(source_path)` | `rgui-lang` | 对任一轴为 `Scroll`/`Auto` 的有效节点返回该路径逐轴归一化并钳制后的实际生效偏移，未提供偏移时为 `(0.0, 0.0)`；未知路径或两轴均不可滚动的节点返回 `None`。 |
+| `LayoutTree::is_fixed_viewport_isolated(id)` | `rgui-lang` | 仅当节点为 `Position::Fixed` 且不存在有效 `transform` 祖先时返回 `true`；有效 `transform` 祖先使其参与祖先视觉与裁剪累计并返回 `false`；非固定节点或未知 ID 返回 `false`。 |
 | `LayoutTree::display_list()` | `rgui-lang` | 按最终 `stacking_order` 升序仅遍历可见节点，从布局快照生成绘制列表；每条命令携带该节点的裁剪区域。 |
 | `LayoutTree::hit_test(point)` | `rgui-lang` | 对有限点按最终 `stacking_order` 降序查找首个同时满足可见、裁剪包含与边框盒包含的节点；无命中返回 `None`。 |
-| `LayoutNode` | `rgui-lang` | 公开 `id`、`parent`、`children`、`tag`、`source_id`、`source_path`、`position`、`overflow`、`overflow_x`、`overflow_y`、`overflow_clip_margin`、`relative_offset`、`translate`、`border_box`、`content_box`、`clip_rect`、`visible`、`stacking_order`、`z_index` 与 `stacking_context`；`position` 为归一化定位（缺省 `Position::Static`），`overflow_x`/`overflow_y` 为逐轴归一化溢出模式（缺省 `Visible`），`overflow_clip_margin` 为归一化非负有限裁剪边距（缺省 `0.0`），`overflow` 是保守聚合投影（`Visible < Clip < Hidden < Auto < Scroll`）而非内部布局权威来源；`relative_offset` 与 `translate` 均只记录节点自身本地或自身视觉贡献（缺省 `(0.0, 0.0)`），不含祖先累计，静态、绝对、固定与粘性节点的 `relative_offset` 恒为零；`border_box`/`content_box`/`clip_rect`/`visible` 为逐轴求解并累计祖先滚动、相对偏移、粘性位移与祖先/自身 `translate` 后的最终视觉值，`Clip` 仅在对应轴按扩展后的 `border_box` 裁剪非固定后代且不建立滚动容器；固定节点使用视口包含块并隔离两轴祖先裁剪（含 `Clip` 与裁剪边距）、滚动、相对/粘性位移与继承 `translate` 并保留自身 `translate`，滚动容器自身不因自身溢出移动，粘性节点保持正常流身份并逐轴消费最近同轴可滚动祖先的滚动后几何与视觉阶段位移累计（`Clip` 不作为同轴滚动参考）；`z_index` 为归一化值（缺省 `ZIndex::Auto`），`stacking_context` 在根节点恒为 `true`、非根节点等于是否显式整数；绘制属性为内部快照。 |
+| `LayoutNode` | `rgui-lang` | 公开 `id`、`parent`、`children`、`tag`、`source_id`、`source_path`、`position`、`overflow`、`overflow_x`、`overflow_y`、`overflow_clip_margin`、`relative_offset`、`translate`、`border_box`、`content_box`、`clip_rect`、`visible`、`stacking_order`、`z_index` 与 `stacking_context`；`position` 为归一化定位（缺省 `Position::Static`），`overflow_x`/`overflow_y` 为逐轴归一化溢出模式（缺省 `Visible`），`overflow_clip_margin` 为归一化非负有限裁剪边距（缺省 `0.0`），`overflow` 是保守聚合投影（`Visible < Clip < Hidden < Auto < Scroll`）而非内部布局权威来源；`relative_offset` 与 `translate` 均只记录节点自身本地或自身视觉贡献（缺省 `(0.0, 0.0)`），不含祖先累计，静态、绝对、固定与粘性节点的 `relative_offset` 恒为零，且 `translate == (0.0, 0.0)` 不能用于推断缺省 `transform`；`border_box`/`content_box`/`clip_rect`/`visible` 为逐轴求解并累计祖先滚动、相对偏移、粘性位移与祖先/自身 `translate` 后的最终视觉值，`Clip` 仅在对应轴按扩展后的 `border_box` 裁剪非固定后代且不建立滚动容器；固定节点按 4.14 条件使用有效 `transform` 祖先 `content_box` 或回退视口，仅在无有效 `transform` 祖先时隔离两轴祖先裁剪（含 `Clip` 与裁剪边距）、滚动、相对/粘性位移与继承 `translate`，否则参与祖先累计与裁剪并保留自身 `translate`；滚动容器自身不因自身溢出移动，粘性节点保持正常流身份并逐轴消费最近同轴可滚动祖先的滚动后几何与视觉阶段位移累计（仅在无有效 `transform` 祖先的固定边界停止搜索）；`z_index` 为归一化值（缺省 `ZIndex::Auto`），`stacking_context` 在根节点恒为 `true`，非根节点等于显式整数 `z_index` 或有效 `transform`；绘制属性为内部快照。 |
 | `LayoutNodeId::index()` | `rgui-lang` | 返回当前节点表的密集 `usize` 下标，便于诊断与索引；不是跨树持久身份。 |
 | `build_display_list(root, sheet, target)` | `rgui-lang` | 兼容入口，等价于 `compute_layout(root, sheet, target).display_list()`。 |
 
@@ -101,7 +102,7 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 ### 4.1 外边距、外框与根节点
 
 - `margin` 是统一四边外边距，位于边框盒之外：`outer_size = border_size + 2 * margin`；`margin` 不进入 `content_box`，也不参与 grow/shrink 权重。
-- 正常流包含块规则：根节点的包含块是目标视口；正常流子项的包含块是直接父容器同物理轴的 `content_box`，不因 `Row`/`Column` 主轴方向交换物理轴。绝对定位子项改用独立的绝对包含块规则（见 4.13），固定定位子项始终改用目标视口规则（见 4.14），三者不得混用。
+- 正常流包含块规则：根节点的包含块是目标视口；正常流子项的包含块是直接父容器同物理轴的 `content_box`，不因 `Row`/`Column` 主轴方向交换物理轴。绝对定位子项改用独立的绝对包含块规则（见 4.13），固定定位子项改用条件固定包含块规则（见 4.14），三者不得混用。
 - `gap` 是统一间距回退值；`row-gap`/`column-gap` 是独立物理轴间距，优先于 `gap`。间距位于相邻子项外框之间，行首、行尾、容器端点与末尾不追加；相邻项间的距离是基础间距与主轴分布额外间距之和。
 - 根节点 `margin = m` 时，根边框原点为 `(m, m)`；未显式设置宽高时，自动尺寸为 `max(0, target_axis - 2 * m)` 后再应用该轴 `min/max`；显式尺寸直接应用 `min/max`，不再扣减 `margin`。
 - 根的 `clip_rect` 始终保持完整视口 `Rect::new(0.0, 0.0, target.width, target.height)`，不随根 `margin` 收缩。
@@ -200,31 +201,31 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - 可见性复算：节点仅在最终视觉 `border_box` 与有效 `clip_rect` 均有正面积且正面积相交时 `visible = true`；完全移出视口或隐藏祖先裁剪区的节点保留完整最终视觉几何与树关系，但不绘制、不命中；移回后按最终几何恢复可见。
 - 显示与命中统一：`display_list` 继续按最终 `stacking_order` 升序使用最终 `border_box` 与 `clip_rect` 输出可见节点；`hit_test` 继续按最终 `stacking_order` 降序同时检查最终 `clip_rect` 与 `border_box`；二者不重新解析样式、inset 或偏移，也不自行累计祖先偏移。
 - 与层叠独立：`position: relative` 不创建层叠上下文，不改变 `z_index`、`stacking_context` 或 `stacking_order`；相对偏移与正负/正常 `z-index` 规则独立组合，可同时影响最终几何与最终层叠顺序。
-- 未实现的完整定位能力：不含完整 CSS 包含块与包含块逃逸（完整 CSS `transform`/`filter`/`contain`/完整滚动包含块）、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（`rotate`/`scale`/`skew`/`transform-origin`/多函数/百分比/`calc()` 等）、逻辑属性与 RTL；`relative` 只是正常流外的视觉平移，不触发布局重排，也不自动建立层叠上下文；静态 `translate` 基础子集见 4.17，固定定位见 4.14，粘性定位与滚动组合见 4.15、4.16。
+- 未实现的完整定位能力：不含完整 CSS 包含块与包含块逃逸（完整 CSS `transform`/`filter`/`contain` 与完整滚动包含块规则）、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（`rotate`/`scale`/`skew`/`transform-origin`/多函数/百分比/`calc()`/三维变换等）、逻辑属性与 RTL；`relative` 只是正常流外的视觉平移，不触发布局重排，也不自动建立层叠上下文；静态 `translate` 与有效 `transform` 包含块/层叠上下文基础见 4.17，固定定位条件包含块见 4.14，粘性定位与滚动组合见 4.15、4.16。
 
 ### 4.13 绝对定位与最近定位祖先包含块
 
 - 生效范围：归一化 `Position::Absolute` 节点脱离父级 flex 正常流，按包含块分别求解横纵轴 `border_box`；`Position::Static` 忽略 inset，`Position::Relative` 继续使用 4.12 的本地视觉偏移。绝对节点自身 `relative_offset` 恒为 `Point::new(0.0, 0.0)`。
-- 包含块选择：从直接父节点向根回溯，选择最近的 `Position::Relative`、`Position::Absolute`、`Position::Fixed` 或 `Position::Sticky` 祖先，以其**正常流** `content_box` 作为绝对包含块；`Position::Static` 祖先被跳过。根节点、无定位祖先、隐藏或视口外祖先不改变选择，零尺寸定位祖先仍作为包含块；无定位祖先时回退目标视口。固定节点自身仍以目标视口为包含块（见 4.14），粘性祖先使用其未移位内容盒（见 4.15）。
+- 包含块选择：从直接父节点向根回溯，选择最近的 `Position != Position::Static` 或有效 `Style.transform.is_some()` 祖先，以其**正常流** `content_box` 作为绝对包含块；纯 `Position::Static` 且无有效 `transform` 的祖先被跳过。节点自身 `transform` 不作为自己的包含块，只对其后代生效；根节点有效 `transform`、无候选时回退目标视口，隐藏或视口外祖先不改变选择，零尺寸候选仍作为包含块。固定节点自身包含块按 4.14 条件选择，粘性祖先使用其未移位内容盒（见 4.15）。
 - 脱离正常流与树身份：绝对子节点不进入父级 flex 行分组、游标、gap 计数、`flex-grow`/`flex-shrink`、`align-self` 交叉轴拉伸或父级尺寸与固有尺寸贡献；其唯一 `children` 顺序、`source_path`、`source_children`、节点 ID 和源先序保持不变。绝对节点的正常流后代以该节点求解后的 `content_box` 排布，百分比尺寸、inset 与 gap 参照该内容盒；内嵌绝对节点继续按最近定位祖先选择规则解析。
 - 简化轴求解：每轴以包含块同物理轴尺寸解析百分比 inset。两侧指定且自身该轴尺寸自动时，边框尺寸为 `max(0, cb_size - start - end - 2 * margin)` 后再应用 `min/max`；两侧指定且尺寸明确时起始侧优先；仅终点侧指定时以终点边锚定；两侧均未指定时落在包含块起点加非负 `margin`。`Auto` 与缺省视为未指定；显式尺寸、`box-sizing: content-box`、`min/max` 与零尺寸包含块沿用既有边框尺寸约束路径。
 - 方向与原点：`left`/`top` 是起始侧锚定，`right`/`bottom` 是终点侧锚定；起始侧原点为 `cb_start + inset + margin`，终点侧原点为 `cb_end - inset - margin - border_size`，无侧锚定为 `cb_start + margin`。有限负坐标与包含块外位置允许保留；最终宽高保持非负且有限。
 - 与相对偏移和最终几何分离：绝对轴求解先产生未叠加相对偏移的正常流几何，再由统一视觉阶段累计路径上仅 `Relative` 节点的本地偏移一次，生成最终 `border_box` 与按 padding 内缩的 `content_box`；祖先相对偏移可带动正常流和绝对后代，但不得在求解和视觉阶段重复累计。后代百分比与 inset 始终依据未平移的正常流内容盒。
-- 最终查询与层叠：`clip_rect`、`visible`、`display_list` 与 `hit_test` 全部消费绝对轴求解及相对偏移累计后的最终几何；隐藏祖先仍按最终视觉 `border_box` 裁剪绝对后代，目标视口保持固定。`position: absolute` 不自动创建层叠上下文，不改变 `z_index`、`stacking_context` 或 `stacking_order`，仅显式整数 `z-index` 建立非根上下文。
+- 最终查询与层叠：`clip_rect`、`visible`、`display_list` 与 `hit_test` 全部消费绝对轴求解及相对偏移累计后的最终几何；隐藏祖先仍按最终视觉 `border_box` 裁剪绝对后代，目标视口保持固定。`position: absolute` 自身不自动创建层叠上下文，不改变 `z_index`，但显式整数 `z-index` 或有效 `transform`（含显式零平移）会建立非根上下文并参与原子排序。
 - 数值安全：非有限绝对 inset 归一化为数值零但保留“已指定”语义并参与起始/终点判断；百分比乘法、拉伸空间、坐标、padding 内缩和祖先累计使用 `f64` 中间值并钳制到 `MAX_LAYOUT_EXTENT`。所有最终矩形保持有限、宽高非负，`content_box` 不越出 `border_box`，重复布局结果确定一致。
-- 边界：当前绝对定位只是上述简化 axis 子集，不实现完整 CSS 包含块逃逸、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（包括由 `transform` 触发包含块）、完整 CSS 滚动包含块、`clip-path`、RTL/grid、文本/图片固有尺寸、增量布局或稳定跨修订节点身份；静态 `translate` 基础子集见 4.17，固定定位基础见 4.14，滚动与定位的组合见 4.16。
+- 边界：当前绝对定位只是上述简化 axis 子集，不实现完整 CSS 包含块逃逸、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（`rotate`/`scale`/`skew`/多函数/三维变换等）、完整 CSS 滚动包含块、`filter`/`contain` 等其余包含块条件、`clip-path`、RTL/grid、文本/图片固有尺寸、增量布局或稳定跨修订节点身份；静态 `translate` 与有效 `transform` 包含块基础见 4.17，固定定位见 4.14，滚动与定位的组合见 4.16。
 
-### 4.14 固定定位与视口包含块
+### 4.14 固定定位与条件包含块/视口隔离
 
-- 生效范围：归一化 `Position::Fixed` 节点脱离父级 flex 正常流，始终以目标视口 `Rect::new(0.0, 0.0, target.width, target.height)` 为包含块求解横纵轴 `border_box`；任意 `Static`/`Relative`/`Absolute`/`Fixed` 祖先的定位、相对偏移或包含块都不改变固定节点参照。根节点为固定定位时同样按视口求解。固定节点自身 `relative_offset` 恒为 `Point::new(0.0, 0.0)`。
+- 生效范围与包含块：归一化 `Position::Fixed` 节点脱离父级 flex 正常流；若存在最近的有效 `Style.transform.is_some()` 祖先，则以该祖先的**正常流** `content_box` 作为横纵轴包含块，否则以目标视口 `Rect::new(0.0, 0.0, target.width, target.height)` 为包含块。节点自身有效 `transform` 只对其后代生效，不作为自己的包含块；根节点有效 `transform` 可为后代固定节点提供候选。`Static`/`Relative`/`Absolute`/`Fixed` 定位本身不改变固定节点参照。固定节点自身 `relative_offset` 恒为 `Point::new(0.0, 0.0)`。
 - 脱离正常流与树身份：固定子节点不参与父级 flex 行分组、游标、gap 计数、`flex-grow`/`flex-shrink`、`align-self` 交叉轴拉伸、`order` 或父级/固有尺寸贡献；其直接父子关系、`children` 顺序、`source_path`、`source_children`、节点 ID 与源先序保持不变。固定节点的正常流后代以该节点求解后的 `content_box` 排布；固定节点自身是定位祖先，其绝对定位后代按最近定位祖先规则使用该内容盒作为包含块。
-- 简化轴求解：固定节点与 4.13 绝对定位复用同一确定性单轴 inset 求解，百分比 inset 全部相对目标视口同物理轴尺寸；支持两侧自动拉伸、两侧明确尺寸起始侧优先、单侧锚定、无侧默认、`Auto` 回退、`margin`、`min/max` 与 `box-sizing`。零尺寸或单轴为零的视口在包含块归一化时保留另一非零轴尺寸，但空面积视口裁剪仍归一化为 `(0,0,0,0)`，因此固定节点几何可保持有限、可见性为 `false`。
-- 相对偏移隔离：视觉阶段在固定节点处重置祖先相对偏移累计；固定节点及其固定子树不继承固定节点之上的祖先相对偏移，固定子树内部的普通 `Relative` 偏移仍按既有规则累计。嵌套固定定位重新锚定目标视口并忽略中间祖先偏移。
-- 裁剪与滚动隔离：固定节点同时重置两轴祖先滚动累计、相对偏移、粘性位移与继承 `translate`，并重置有效裁剪；固定节点保留自身 `translate`，祖先 `overflow_x`/`overflow_y` 的任一种裁剪均不裁剪固定节点及其固定子树。固定节点自身的非 `Visible` 轴仍以最终 `border_box` 裁剪对应轴上的正常流后代和绝对定位后代，但不裁剪后续固定定位后代；嵌套固定再次重置祖先累计。固定节点及其固定子树以目标视口为两轴裁剪基准，最终 `clip_rect`、`visible`、`display_list` 与 `hit_test` 继续统一由最终几何派生。
+- 简化轴求解：固定节点与 4.13 绝对定位复用同一确定性单轴 inset 求解，百分比 inset 相对所选包含块同物理轴尺寸；支持两侧自动拉伸、两侧明确尺寸起始侧优先、单侧锚定、无侧默认、`Auto` 回退、`margin`、`min/max` 与 `box-sizing`。零尺寸或单轴为零的包含块在归一化时保留另一非零轴尺寸，但空面积裁剪仍归一化为 `(0,0,0,0)`，因此固定节点几何可保持有限、可见性为 `false`。
+- 祖先视觉累计与裁剪：存在有效 `transform` 祖先时，固定节点参与祖先滚动、相对偏移、粘性位移与祖先/自身 `translate` 的视觉累计，并继承路径上的祖先裁剪区间；祖先 `transform` 的 `content_box` 是包含块但祖先自身视觉平移仍按视觉阶段累计，节点自身 `translate` 保留。不存在有效 `transform` 祖先时，固定节点处于视口隔离状态：视觉阶段在固定节点处重置祖先两轴滚动、相对偏移、粘性位移、继承 `translate` 与继承裁剪基准，祖先任何 `overflow_x`/`overflow_y` 裁剪均不裁剪该固定节点及其固定子树。嵌套固定按各自最近有效 `transform` 祖先重新判定，不继承外层模式。
+- 固定后代裁剪：固定节点自身的非 `Visible` 轴以最终 `border_box` 裁剪对应轴上的正常流后代和绝对定位后代，但不裁剪后续固定定位后代；固定节点有效 `transform` 祖先决定其自身是否跳过祖先裁剪，后续固定后代按其自身条件判定。`clip_rect`、`visible`、`display_list` 与 `hit_test` 继续统一由最终几何派生，`LayoutTree::is_fixed_viewport_isolated(id)` 精确暴露“固定节点且无有效 `transform` 祖先”的视口隔离状态。
 - 最终视觉几何：固定节点求解后的正常流 `border_box` 在视觉阶段生成最终 `border_box` 与按 padding 内缩的最终 `content_box`；`clip_rect` 与 `visible` 在最终几何上重算，节点移出/移回视口时保持同一棵树与源身份，越界部分不可绘制且不可命中。
-- 层叠独立：`position: fixed` 不自动创建层叠上下文，不改变 `z_index`、`stacking_context` 或 `stacking_order`；仅显式整数 `z-index` 建立非根上下文，负整数、正常流、正整数分组与同值源先序规则不变，固定节点与 `z-index` 独立组合。
+- 层叠独立：`position: fixed` 自身不自动创建层叠上下文，不改变 `z_index`；显式整数 `z-index` 或有效 `transform` 建立非根上下文。负整数、正常流、正整数分组与同值源先序规则不变；有效 `transform` 且 `ZIndex::Auto` 的固定节点保留正常流组身份并作为原子成员参与父级排序。
 - 数值安全：非有限 `Inset::Px`/`Inset::Percent` 归一化为数值零但保留“已指定”语义；固定定位百分比换算、拉伸、margin、坐标、padding 内缩、裁剪交集与视觉累计使用 `f64` 中间值并钳制到 `MAX_LAYOUT_EXTENT`。零视口、单轴零视口、极端 inset、极大祖先偏移、嵌套固定与连续两次布局均确定有限且不 panic；最终宽高非负，`content_box` 不越出 `border_box`。
-- 边界：当前固定定位只是上述目标视口基础子集，也不实现完整 CSS 固定包含块条件（`transform`/`filter`/`contain`/滚动容器）、完整 CSS 滚动包含块与滚动条、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform、grid、逻辑属性/RTL、文本/图片固有尺寸、增量布局或稳定跨修订节点身份；静态 `translate` 基础子集见 4.17，粘性定位基础见 4.15，逐轴滚动容器与固定隔离见 4.16。
+- 边界：当前固定定位只实现有效 `transform` 祖先与目标视口回退的条件包含块基础，不实现 `filter`/`contain`/完整滚动容器等其余完整 CSS 固定包含块条件、完整 CSS 滚动包含块与滚动条、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、完整 CSS transform、grid、逻辑属性/RTL、文本/图片固有尺寸、增量布局或稳定跨修订节点身份；静态 `translate` 与有效 `transform` 包含块基础见 4.17，粘性定位基础见 4.15，逐轴滚动容器与固定隔离见 4.16。
 
 ### 4.15 粘性定位与最终视觉累计
 
@@ -233,11 +234,11 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - 父内容盒与视口约束：非根粘性节点同时受直接父节点**正常流** `content_box` 与对应轴视口约束；每轴独立寻找最近同轴可滚动祖先并取其滚动后的基础几何，无同轴滚动祖先时该轴回退固定目标视口，横纵轴允许命中不同祖先。根或无父节点时将父约束视为该轴视口。正常流排布、百分比基数与绝对包含块均使用未移位内容盒，不受祖先滚动、相对偏移或自身粘性位移影响。
 - 逐轴区间求解：对轴视口起点 `vs`、视口尺寸 `vp`、父内容盒起点 `ps`、父尺寸 `pp`、节点未移位正常流起点 `ns`、节点尺寸 `nsize` 与活动 inset `i`，定义 `viewport_end = vs + vp`、`parent_end = ps + pp`、`contained_end = parent_end - nsize`。起始侧下界为 `max(ps, vs + i)`，上界为 `contained_end`；终点侧下界为 `ps`，上界为 `min(contained_end, viewport_end - i - nsize)`。区间非空时将 `ns` 夹紧到 `[lower, upper]` 并取与 `ns` 的差为本地位移；区间为空时位移为零。
 - 滚动后基础快照与确定性顺序：最终视觉阶段修改任何矩形之前，先基于未滚动正常流基础 `border_box` 逐轴叠加祖先滚动平移得到滚动后基础几何，再以滚动后节点基础几何、父正常流 `content_box` 与逐轴最近同轴可滚动祖先的滚动后视口（无同轴滚动祖先时回退目标视口）为所有粘性节点预计算本地二维位移；计算顺序不依赖视觉阶段写回值，嵌套粘性节点阈值、后代与祖先的位移累计均不会产生重复或顺序漂移。
-- 祖先传播与固定隔离：视觉阶段自根向下依次累计每个非固定节点的本地相对偏移与本地粘性位移；粘性节点位移随后代子节点累计传播到正常流、相对定位与绝对定位后代。遇到 `Fixed` 节点时清零祖先相对偏移与粘性位移累计，使其自身及固定子树不受外部粘性/相对祖先移动影响；固定子树内部新的粘性节点仍按子树未移位几何与目标视口独立求解。
+- 祖先传播与条件固定隔离：视觉阶段自根向下依次累计本地相对偏移与本地粘性位移；粘性节点位移随后代子节点累计传播到正常流、相对定位与绝对定位后代。仅当 `Fixed` 节点无有效 `transform` 祖先时，清零祖先相对偏移与粘性位移累计，使其自身及固定子树不受外部粘性/相对祖先移动影响；存在有效 `transform` 祖先时按 4.14 参与祖先视觉累计。固定子树内部新的粘性节点按所在子树几何与对应滚动/视口参照求解。
 - 绝对包含块与最终几何：粘性节点被纳入最近定位祖先集合，后代绝对节点以该粘性节点**未移位**正常流 `content_box` 为包含块求解；随后视觉阶段将粘性位移随祖先累计施加到最终 `border_box`。最终 `content_box` 始终由最终 `border_box` 按 padding 内缩得到，最终坐标允许为负但保持有限，宽高非负且 `content_box` 不越出 `border_box`。
-- 裁剪、可见性、层叠与查询：粘性节点不重置祖先两轴有效裁剪，其自身 `clip_rect` 继续由逐轴继承裁剪与目标视口路径合成；粘性节点自身的非 `Visible` 轴以**最终** `border_box` 裁剪该轴普通后代与绝对后代，而固定后代仍按 4.14 同时逃逸两轴并重新以视口为裁剪基准。`visible`、`display_list` 与 `hit_test` 全部消费最终粘性几何；`position: sticky` 不自动创建层叠上下文，`z-index` 仍仅由显式整数建立非根上下文，可与粘性位移独立组合。
+- 裁剪、可见性、层叠与查询：粘性节点不重置祖先两轴有效裁剪，其自身 `clip_rect` 继续由逐轴继承裁剪与目标视口路径合成；粘性节点自身的非 `Visible` 轴以**最终** `border_box` 裁剪该轴普通后代与绝对后代，固定后代按 4.14 的条件规则决定是否逃逸祖先裁剪及是否以视口为基准。`visible`、`display_list` 与 `hit_test` 全部消费最终粘性几何；`position: sticky` 自身不自动创建层叠上下文，`z-index` 与有效 `transform` 独立决定非根上下文。
 - 数值安全与确定性：非有限/极端 inset、零视口、单轴为零视口、超大正常流坐标或位移累计均使用 `f64` 中间值并钳制到 `MAX_LAYOUT_EXTENT`；任一轴区间无有效解时该轴位移归零，不产生 `NaN`/无穷或 panic。所有矩形保持有限、宽高非负；相同输入重复 `compute_layout` 产生逐项一致的几何、裁剪、可见性、层叠与命中结果。
-- 边界：当前粘性定位是静态整树重算中的上述滚动感知视觉位移基础，不含滚动条、惯性/吸附、滚动事件消息或完整 CSS sticky 滚动包含块规则；也不包含 `transform`/`filter`/`contain` 对包含块或粘性参照的影响、自动对齐/自动外边距、完整 shrink-to-fit、BFC、grid、增量布局或稳定跨修订节点身份。
+- 边界：当前粘性定位是静态整树重算中的上述滚动感知视觉位移基础，不含滚动条、惯性/吸附、滚动事件消息或完整 CSS sticky 滚动包含块规则；也不包含 `filter`/`contain` 等其余包含块条件对粘性参照的影响、自动对齐/自动外边距、完整 shrink-to-fit、BFC、grid、增量布局或稳定跨修订节点身份。
 
 ### 4.16 逐轴溢出策略与确定性逐轴滚动偏移
 
@@ -245,47 +246,48 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 - 逐轴滚动范围：每个 `Scroll`/`Auto` 轴从**未滚动正常流**基础 `border_box` 独立计算内容范围，得到该轴 `[0, max_scroll]`；`Visible`/`Clip`/`Hidden` 或另一轴不可滚动时该轴范围为零。脱离正常流的 `Absolute`/`Fixed` 子树不贡献滚动范围，相对与粘性视觉偏移也不扩大范围。零视口、无溢出内容、空范围与未知路径都保持确定零偏移。
 - 逐轴偏移归一化与钳制：`compute_layout_with_scroll_offsets` 通过有序 `BTreeMap<Vec<usize>, ScrollOffset>` 按稳定 `source_path` 接收候选偏移。每轴非有限值归零、负值归零，再经 `f64` 中间精度钳制到 `MAX_LAYOUT_EXTENT` 与该轴 `[0, max_scroll]`；仅 `Scroll`/`Auto` 轴可保留实际生效偏移，`Visible`/`Clip`/`Hidden` 轴归零，两轴均不可滚动或未知路径返回 `None`。
 - 兼容与结构不变量：`compute_layout` 等价于空映射零偏移，空偏移的显式入口与 `compute_layout` 逐项一致。滚动不修改正常流布局、父子关系、`children` 顺序、节点 ID、`source_path`、`source_children`、`stacking_order` 或绘制属性；重复计算逐项确定一致。
-- 逐轴嵌套累计与固定隔离：祖先滚动平移沿后代逐轴累计，容器自身不因自身偏移移动；相对、绝对与粘性后代仅继承祖先对应轴的有效滚动。`Fixed` 节点及其固定子树同时清空外层两轴滚动累计并重置两轴裁剪基准（含祖先 `Clip` 与裁剪边距隔离），嵌套固定重新锚定目标视口；固定子树内部自己的 `Clip`/`Scroll`/`Auto` 容器独立生效，不与外层滚动互相污染。
-- 逐轴滚动感知粘性：`Sticky` 节点逐轴独立寻找最近同轴可滚动祖先（仅 `Scroll`/`Auto` 可滚动，`Clip` 不建立滚动参考），并以该轴滚动后节点基础几何、父正常流 `content_box` 与该轴滚动后视口求解位移，两轴允许参照不同容器；固定子树内的粘性节点在该固定边界停止搜索外层同轴滚动祖先，并回退目标视口或自身内部同轴滚动容器。
-- 逐轴裁剪与可见性：`Clip`/`Hidden`/`Scroll`/`Auto` 仅在对应非 `Visible` 轴影响普通后代；`Clip` 轴先以归一化 `overflow_clip_margin` 向两端安全扩展当前节点最终 `border_box` 同轴区间，再与继承区间求交，其他模式不因裁剪边距扩展。容器自身不因自身溢出被裁剪；嵌套容器逐轴逐层求交并合成单一 `clip_rect`，固定后代同时跳过两轴祖先裁剪（包括 `Clip` 与边距扩展），结果随最终几何派生。任一轴交集为空会归一化整体裁剪区，完全越界后代保留树结构但 `visible = false`。
+- 逐轴嵌套累计与条件固定隔离：祖先滚动平移沿后代逐轴累计，容器自身不因自身偏移移动；相对、绝对与粘性后代继承祖先对应轴的有效滚动。仅无有效 `transform` 祖先的 `Fixed` 节点及其固定子树清空外层两轴滚动累计并重置两轴裁剪基准（含祖先 `Clip` 与裁剪边距隔离）；存在有效 `transform` 祖先时固定节点按 4.14 参与祖先累计与裁剪。固定子树内部自己的 `Clip`/`Scroll`/`Auto` 容器独立生效。
+- 逐轴滚动感知粘性：`Sticky` 节点逐轴独立寻找最近同轴可滚动祖先（仅 `Scroll`/`Auto` 可滚动，`Clip` 不建立滚动参考），并以该轴滚动后节点基础几何、父正常流 `content_box` 与该轴滚动后视口求解位移，两轴允许参照不同容器；滚动祖先搜索仅在无有效 `transform` 祖先的固定边界停止，因此存在有效 `transform` 祖先的固定子树可跨越该固定节点继续搜索外层同轴滚动容器，否则回退目标视口或内部同轴滚动容器。
+- 逐轴裁剪与可见性：`Clip`/`Hidden`/`Scroll`/`Auto` 仅在对应非 `Visible` 轴影响普通后代；`Clip` 轴先以归一化 `overflow_clip_margin` 向两端安全扩展当前节点最终 `border_box` 同轴区间，再与继承区间求交，其他模式不因裁剪边距扩展。容器自身不因自身溢出被裁剪；嵌套容器逐轴逐层求交并合成单一 `clip_rect`，仅视口隔离的固定后代跳过两轴祖先裁剪（包括 `Clip` 与边距扩展），结果随最终几何派生。任一轴交集为空会归一化整体裁剪区，完全越界后代保留树结构但 `visible = false`。
 - 显示与命中：`display_list` 与 `hit_test` 不重新推算滚动，只消费最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order`；绘制命令裁剪区与命中裁剪边界一致，越界区域既不可见也不可命中。
 - 数值安全与边界：逐轴滚动范围扫描、偏移归纳、嵌套累计与裁剪区间扩展均使用 `f64` 中间值并钳制到安全范围；非有限或负裁剪边距归为 `0.0`，正有限值钳制到 `MAX_LAYOUT_EXTENT`，`ClipInterval`/`ClipAxes` 逐轴求交且空交集归一化为 `(0.0, 0.0, 0.0, 0.0)`，最终矩形有限、宽高非负且 `content_box` 不越出 `border_box`。当前不包含滚动条、惯性/吸附、滚动事件协议、`clip-path`、圆角裁剪、完整 CSS `overflow-clip-margin` 语法、完整 CSS 滚动包含块或增量滚动优化。
 
-### 4.17 静态 translate 与最终视觉累计
+### 4.17 静态 translate 与有效 transform 包含块/层叠上下文基础
 
-- 公开 API 与独立级联：`rgui-lang` 根模块重导出 `Transform`，当前仅提供 `Transform::Translate { x: f32, y: f32 }`，派生 `Debug + Clone + Copy + PartialEq`；`Style.transform: Option<Transform>` 缺省为 `None`，`Style::apply_over` 按 `other.transform.or(self.transform)` 独立级联，不被其他样式字段重置。`LayoutNode.translate: Point` 保存归一化后的自身视觉贡献（缺省 `(0, 0)`，不含祖先累计），既有公开字段与布局入口签名保持不变。
+- 公开 API 与有效身份：`rgui-lang` 根模块重导出 `Transform`，当前仅提供 `Transform::Translate { x: f32, y: f32 }`，派生 `Debug + Clone + Copy + PartialEq`；`Style.transform: Option<Transform>` 缺省为 `None`，`Style::apply_over` 按 `other.transform.or(self.transform)` 独立级联。布局内部以原始 `Style.transform.is_some()` 保存有效 `transform` 身份：显式 `Translate { 0.0, 0.0 }` 与缺省不等价，非有限坐标归一化为零后仍保留身份；不得通过 `LayoutNode.translate == (0.0, 0.0)` 推断缺省。`LayoutNode.translate: Point` 仍只保存归一化后的自身视觉贡献（不含祖先累计），既有公开字段与布局入口签名保持不变。
 - 编译期受限语法：`style!` 在编译期解析精确小写 `transform: translate(...)` 的一参数或两参数形式，坐标支持可选正负号、ASCII 数字、至多一个小数点、可选小写 `px` 与 ASCII 空白，重复声明取最后一次并将 `-0.0` 归一化为 `0.0`；缺少第二参数时 `y = 0.0`。`rotate`/`scale`/`skew`/`transform-origin`、多函数列表、`none`、百分比、`calc()`、表达式、科学计数法、`NaN`、`infinite`、超过 `f32` 范围、错误大小写、非法空格、空参数、额外逗号与畸形括号均在编译期拒绝，不生成运行期 CSS 解析路径。
-- 唯一最终视觉阶段：`translate` 只进入最终视觉几何阶段，不改变正常流、尺寸、兄弟位置、父尺寸、flex 换行/分配/对齐、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、滚动范围/偏移、粘性求解输入、绝对包含块、`clip_rect` 或层叠元数据。视觉阶段按祖先滚动 → 相对偏移 → 粘性位移 → 祖先与自身 `translate` 的顺序累计，先写回最终 `border_box`，再按 padding 推导最终 `content_box`。
-- 传播与定位组合：非固定节点累计祖先 `translate` 与自身 `translate`，嵌套节点累计不重复；`Absolute` 非固定后代累计祖先 `translate`，但其正常流包含块、inset 求解、自动尺寸与滚动范围仍使用未平移几何；`Relative` 与 `Sticky` 在既有本地视觉贡献之后叠加 `translate`。祖先 `translate` 不改变粘性输入或层叠顺序。
-- 固定边界与嵌套固定：`Position::Fixed` 边界重置祖先滚动、相对偏移、粘性位移、继承 `translate` 与继承裁剪基准，仅保留自身 `translate` 并以未平移的目标视口为包含块；嵌套固定再次重置祖先累计。固定节点自身 `translate` 仍向固定子树内的非固定后代传播。
-- 裁剪、可见性与查询统一：最终 `border_box` 与 `content_box` 供 `clip_rect`、`visible`、`display_list` 与 `hit_test` 共同消费；节点自身 `translate` 更新其最终边框盒并据此裁剪非固定后代，固定子树逃逸祖先裁剪；被裁掉的后代保留完整最终几何与树关系但 `visible = false`，移回有效区域后恢复可见与命中。
-- 数值安全与确定性：`Style.transform` 的 `x`/`y` 经 `normalize_signed` 归一化：非有限值归零，有限值钳制到 `[-MAX_LAYOUT_EXTENT, MAX_LAYOUT_EXTENT]`，`-0.0` 归零；视觉累计使用 `f64` 中间值并钳制到安全范围，最终坐标有限、宽高非负且 `content_box` 不越出 `border_box`。零视口、极端嵌套与重复布局保持逐项确定一致。
-- 非目标边界：本轮只实现静态 2D 平移基础子集，不实现完整 CSS transform 模型、`rotate`/`scale`/`skew`、`transform-origin`、百分比/`calc()`/多函数/三维变换、动画、矩阵组合，也不让 `translate` 创建包含块、层叠上下文、滚动容器或触发布局重排；以 `transform` 触发固定包含块或层叠上下文的完整 CSS 规则仍属后续迭代。
+- 布局不变量与最终视觉阶段：有效 `transform` 只改变包含块选择、层叠上下文与最终视觉累计，不改变正常流、尺寸、兄弟位置、父尺寸、flex 换行/分配/对齐、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、滚动范围/偏移、粘性求解输入或滚动容器身份。视觉阶段按祖先滚动 → 相对偏移 → 粘性位移 → 祖先与自身 `translate` 的顺序累计，先写回最终 `border_box`，再按 padding 推导最终 `content_box`。
+- 祖先传播与定位组合：`NodeVisualMeta.nearest_transform_block` 沿布局树传播最近有效 `transform` 祖先的正常流 `content_box`；节点自身有效 `transform` 只更新传给后代的候选，不作为自己的包含块。绝对节点选择最近非 `Static` 定位或有效 `transform` 祖先的 `content_box`；固定节点选择最近有效 `transform` 祖先的 `content_box`，无候选时回退目标视口。非隔离固定节点与 `Absolute` 后代累计祖先 `translate`；`Relative` 与 `Sticky` 在既有本地视觉贡献之后叠加 `translate`；嵌套节点不重复累计。祖先 `translate` 不改变粘性求解输入。
+- 层叠上下文与原子排序：根节点始终建立上下文；非根节点在归一化 `z_index` 为 `ZIndex::Integer(_)` 或有效 `Style.transform.is_some()` 时建立上下文。有效 `transform` 且 `ZIndex::Auto` 的上下文保留正常流组身份，但作为原子成员参与父级排序，其内部负整数、正常流与正整数后代不得逃逸到外层上下文重新排序；显式整数子上下文仍按负整数、正常流/`Integer(0)`、正整数三组稳定排序，同值按原树先序。相对、绝对、固定与粘性定位本身不建立上下文。
+- 固定包含块与条件隔离：存在有效 `transform` 祖先的固定节点以该祖先 `content_box` 为包含块并参与祖先视觉与裁剪累计；不存在时回退目标视口并维持既有祖先滚动、相对偏移、粘性位移、继承 `translate` 与裁剪隔离，保留自身 `translate`。嵌套固定按各自最近有效 `transform` 祖先判定；`LayoutTree::is_fixed_viewport_isolated(id)` 仅对“固定节点且无有效 `transform` 祖先”返回 `true`，运行时滚轮祖先搜索消费该事实。
+- 裁剪、可见性与查询统一：最终 `border_box` 与 `content_box` 供 `clip_rect`、`visible`、`display_list` 与 `hit_test` 共同消费；节点自身 `translate` 更新最终边框盒并据此裁剪非隔离后代，视口隔离的固定子树逃逸祖先裁剪；被裁掉的后代保留完整最终几何与树关系但 `visible = false`，移回有效区域后恢复可见与命中。
+- 数值安全与确定性：`Style.transform` 的 `x`/`y` 经 `normalize_signed` 归一化：非有限值归零但保留有效 `transform` 身份，有限值钳制到 `[-MAX_LAYOUT_EXTENT, MAX_LAYOUT_EXTENT]`，`-0.0` 归零；视觉累计使用 `f64` 中间值并钳制到安全范围，最终坐标有限、宽高非负且 `content_box` 不越出 `border_box`。零视口、极端嵌套、显式零平移与重复布局保持逐项确定一致。
+- 非目标边界：本轮只实现受限静态 2D `translate(...)` 与有效 `transform` 包含块/层叠上下文基础，不实现完整 CSS transform 模型、`rotate`/`scale`/`skew`、`transform-origin`、百分比/`calc()`/多函数/三维变换、动画或矩阵组合；`transform` 不建立滚动容器也不触发布局重排；`filter`/`contain`/完整滚动容器等其余完整 CSS 固定包含块条件仍属后续迭代。
 
 ## 5. 裁剪与可见性
 
-- 有效裁剪继承：根节点以固定目标视口 `Rect::new(0.0, 0.0, target.width, target.height)` 作为初始两轴祖先裁剪，子节点默认继承父节点的逐轴有效裁剪；根节点自身不因自身溢出被裁剪，但其 `overflow_x`/`overflow_y` 的 `Clip`/`Hidden`/`Scroll`/`Auto` 会按对应轴影响非固定后代，且仅 `Clip` 轴按归一化 `overflow_clip_margin` 扩展当前节点最终 `border_box` 同轴区间后再求交。裁剪在轴求解并累计祖先滚动、相对偏移与粘性位移后的最终视觉几何上重算，视口不随根偏移或滚动移动。固定节点及其固定子树把两轴裁剪基准同时重置为目标视口，不继承祖先任一轴的裁剪（含 `Clip` 与裁剪边距）或滚动平移。
+- 有效裁剪继承：根节点以固定目标视口 `Rect::new(0.0, 0.0, target.width, target.height)` 作为初始两轴祖先裁剪，子节点默认继承父节点的逐轴有效裁剪；根节点自身不因自身溢出被裁剪，但其 `overflow_x`/`overflow_y` 的 `Clip`/`Hidden`/`Scroll`/`Auto` 会按对应轴影响非固定后代与参与累计的固定后代，且仅 `Clip` 轴按归一化 `overflow_clip_margin` 扩展当前节点最终 `border_box` 同轴区间后再求交。裁剪在轴求解并累计祖先滚动、相对偏移与粘性位移后的最终视觉几何上重算，视口不随根偏移或滚动移动。仅无有效 `transform` 祖先的固定节点及其固定子树把两轴裁剪基准重置为目标视口，并隔离祖先裁剪（含 `Clip` 与裁剪边距）与滚动平移；存在有效 `transform` 祖先的固定节点继承祖先裁剪。
 - `Overflow::Visible`：仅在对应轴不改变继承到的有效裁剪，并把该轴当前区间原样传给后代；某轴字段缺省与显式 `Visible` 在该轴布局、显示列表与命中上等价，另一轴仍独立生效。
-- `Overflow::Clip`/`Hidden`/`Scroll`/`Auto`：当前节点自身 `clip_rect` 在对应轴仍保留继承到的祖先裁剪，因此容器自身不因自身溢出被裁剪；该轴普通后代有效裁剪改为 `intersect(该轴继承区间, 当前节点最终视觉 border_box 同轴区间)`，其中 `Clip` 轴先把 `border_box` 区间按归一化 `overflow_clip_margin` 向两端安全扩展，仅 `Clip` 轴允许扩展，`Hidden`/`Scroll`/`Auto` 不扩展；仅 `Scroll`/`Auto` 建立可滚动身份，另一轴不因此被裁剪，后续固定定位后代及其固定子树同时跳过两轴交集并重新以目标视口为裁剪基准。
-- 嵌套裁剪祖先逐层交集：多个 `Clip`/`Hidden`/`Scroll`/`Auto` 祖先按从根到叶的顺序逐轴逐层求交，普通后代的 `ClipAxes` 分别累计两轴有效区间并合成单一 `clip_rect`；固定定位后代只从固定节点重新开始计算，祖先任一轴裁剪框与 `Clip` 边距扩展都不参与交集。
-- 粘性节点的裁剪：`Position::Sticky` 不重置祖先任一轴的有效裁剪（含 `Clip` 与边距扩展），其自身 `clip_rect` 继续由逐轴继承区间与目标视口路径合成；粘性位移在最终视觉阶段生效并按最终 `border_box` 重算两轴裁剪，粘性节点自身非 `Visible` 轴以最终 `border_box` 同轴区间裁剪普通后代与绝对后代（`Clip` 轴按边距扩展），固定后代仍按上述固定规则同时逃逸两轴并重新以视口为裁剪基准；粘性节点只把 `Scroll`/`Auto` 视为同轴滚动参考，`Clip` 不参与其滚动祖先选择。
+- `Overflow::Clip`/`Hidden`/`Scroll`/`Auto`：当前节点自身 `clip_rect` 在对应轴仍保留继承到的祖先裁剪，因此容器自身不因自身溢出被裁剪；该轴普通后代有效裁剪改为 `intersect(该轴继承区间, 当前节点最终视觉 border_box 同轴区间)`，其中 `Clip` 轴先把 `border_box` 区间按归一化 `overflow_clip_margin` 向两端安全扩展，仅 `Clip` 轴允许扩展，`Hidden`/`Scroll`/`Auto` 不扩展；仅 `Scroll`/`Auto` 建立可滚动身份，另一轴不因此被裁剪，视口隔离的固定定位后代及其固定子树跳过两轴交集并重新以目标视口为裁剪基准。
+- 嵌套裁剪祖先逐层交集：多个 `Clip`/`Hidden`/`Scroll`/`Auto` 祖先按从根到叶的顺序逐轴逐层求交，普通后代的 `ClipAxes` 分别累计两轴有效区间并合成单一 `clip_rect`；仅视口隔离的固定定位后代从固定节点重新开始计算，祖先任一轴裁剪框与 `Clip` 边距扩展都不参与交集，存在有效 `transform` 祖先的固定节点继续参与交集。
+- 粘性节点的裁剪：`Position::Sticky` 不重置祖先任一轴的有效裁剪（含 `Clip` 与边距扩展），其自身 `clip_rect` 继续由逐轴继承区间与目标视口路径合成；粘性位移在最终视觉阶段生效并按最终 `border_box` 重算两轴裁剪，粘性节点自身非 `Visible` 轴以最终 `border_box` 同轴区间裁剪普通后代与绝对后代（`Clip` 轴按边距扩展），固定后代按上述条件规则决定是否逃逸祖先裁剪；粘性节点只把 `Scroll`/`Auto` 视为同轴滚动参考，`Clip` 不参与其滚动祖先选择。
 - 盒模型近似：裁剪盒使用当前节点的 `border_box`，`padding` 与 `border_width` 不改变裁剪盒；`overflow_clip_margin` 仅在有效 `Clip` 轴扩展裁剪区间，不改变 `border_box`/`content_box`；本轮不实现基于圆角、`clip-path` 或 `content-box`/`padding-box` 关键字的精确裁剪。
 - 空裁剪归一化：任一轴交集无正长度、边界接触、零面积盒子、零面积视口或非法矩形统一归一化为 `Rect::new(0.0, 0.0, 0.0, 0.0)`；所有 `clip_rect` 保持有限且宽高非负。
 - 可见性判定：节点边框盒必须同时具有正宽高并与自身有效裁剪产生正面积交集，才会标记为 `visible = true`。
 - 完全被裁掉的后代：仍保留完整 `border_box`、`content_box`、父子关系、`source_path`、层叠顺序与布局几何，但 `visible = false`，不产生绘制命令，也不参与命中。
 - 部分越界的后代：保持完整原始 `border_box`，绘制使用有效裁剪、命中同时检查有效裁剪与边框盒，因此裁剪区外的部分既不可见也不可命中。
 - 唯一真值源：`LayoutTree` 是绘制、命中与后续查询的唯一裁剪几何真值源；`display_list` 与 `hit_test` 直接消费节点的 `clip_rect` 与 `visible`，不自行读取样式或重新推算祖先裁剪。
-- 本轮未实现：滚动条、惯性/吸附、滚动事件协议、`clip-path`、遮罩、圆角裁剪、剪切栈与完整 CSS `overflow-clip-margin` 语法；固定定位只提供上述两轴视口裁剪逃逸，不代表完整 CSS 包含块或完整滚动系统。
+- 本轮未实现：滚动条、惯性/吸附、滚动事件协议、`clip-path`、遮罩、圆角裁剪、剪切栈与完整 CSS `overflow-clip-margin` 语法；固定定位只提供有效 `transform` 祖先与视口回退的条件裁剪/累计基础，不代表完整 CSS 包含块或完整滚动系统。
 
 ## 6. 层叠顺序与命中测试
 
-- 层叠上下文资格：根节点始终建立根层叠上下文；非根节点当且仅当归一化 `z_index` 为 `ZIndex::Integer(_)`（含负数、`0`、正数）时建立独立层叠上下文；`ZIndex::Auto` 与缺省 `None` 不创建上下文。`Integer(0)` 仍为显式上下文，与 `Auto` 的正常流成员身份不同。
-- 归属规则：每个上下文的成员为最近祖先层叠上下文之下的内容。`Auto` 非上下文节点不阻断外层排序，其显式整数后代归属最近祖先层叠上下文；显式整数子上下文作为其父上下文的一个原子成员参与排序。
+- 层叠上下文资格：根节点始终建立根层叠上下文；非根节点当归一化 `z_index` 为 `ZIndex::Integer(_)`（含负数、`0`、正数）或原始 `Style.transform.is_some()` 时建立独立层叠上下文；仅 `ZIndex::Auto`/缺省且无有效 `transform` 时不创建上下文。`Integer(0)` 仍为显式上下文，有效 `transform`（含显式零平移）独立触发上下文。
+- 归属规则：每个上下文的成员为最近祖先层叠上下文之下的内容。无上下文的普通节点不阻断外层排序；子上下文作为其父上下文的一个原子成员参与排序。有效 `transform` 且 `ZIndex::Auto` 的上下文保留正常流组身份，但内部后代不得逃逸。
 - 三组稳定排序：每个层叠上下文固定先输出上下文节点自身，再输出负整数子上下文（`z-index` 升序）、正常流成员（`Auto` 非上下文节点与 `Integer(0)` 子上下文统一按原树先序）、正整数子上下文（`z-index` 升序）；同 `z-index` 子上下文按原树先序决胜。
-- 原子性与不逃逸：显式整数子上下文内部所有节点连续输出，其内部任意 `z-index` 不得越出该上下文与外部成员交错；`Integer(0)` 上下文在正常流位置同样作为原子层输出。
+- 原子性与不逃逸：显式整数或有效 `transform` 子上下文内部所有节点连续输出，其内部任意 `z-index` 不得越出该上下文与外部成员交错；`Integer(0)` 与 `Auto + transform` 上下文在正常流位置同样作为原子层输出。
 - 根上下文与根值：根节点的 `z-index` 仅保留为 `LayoutNode.z_index` 元数据，不参与父级排序，不改变其子节点顺序；根节点始终最先输出。
 - 缺省等价：没有任何显式整数 `z-index` 时，最终 `stacking_order` 与建树先序逐项一致（根为 `0`，其余按先序递增），保持既有兼容基线。
-- 最终顺序不变量：建树完成后一次性派生最终 `stacking_order`，其值为 `0..node_count` 的连续唯一递增序列；`z-index` 不改变正常流几何、父子关系、来源路径、节点 ID、flex 几何或 `order` 结果；相对、绝对、固定与粘性定位均不创建层叠上下文、不改变 `stacking_order`，但可与 `z-index` 独立组合，绘制与命中均使用最终几何和最终层叠顺序；裁剪上下文与层叠上下文相互独立。
+- 最终顺序不变量：建树完成后一次性派生最终 `stacking_order`，其值为 `0..node_count` 的连续唯一递增序列；`z-index` 不改变正常流几何、父子关系、来源路径、节点 ID、flex 几何或 `order` 结果；相对、绝对、固定与粘性定位本身均不创建层叠上下文，但可与显式 `z-index` 或节点自身有效 `transform` 独立组合，绘制与命中均使用最终几何和最终层叠顺序；裁剪上下文与层叠上下文相互独立。
 - 绘制与命中共享顺序：绘制列表按最终 `stacking_order` 升序生成，后绘制的节点覆盖先绘制的节点；命中测试按同一最终顺序降序扫描，因此重叠时高层节点胜出，子节点覆盖父节点时由子节点胜出。二者不重新读取样式或重算层叠。
 - 命中条件为：查询点有限、节点可见、`clip_rect.contains(point)` 为真、`border_box.contains(point)` 为真。
 - 左右边界按半开语义处理：恰好位于左边界或上边界可以命中，恰好位于右边界或下边界不命中。
@@ -315,6 +317,6 @@ let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
 
 ## 9. 尚未实现的完整布局能力
 
-当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/自动对齐与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、完整 CSS sticky 与完整滚动包含块语义、完整 CSS 固定包含块规则（`transform`/`filter`/`contain`/滚动容器）、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（`rotate`/`scale`/`skew`/`transform-origin`/百分比/`calc()`/多函数/三维变换）、滚动条、惯性/吸附、滚动事件协议、`clip-path`、遮罩与圆角裁剪、完整 CSS 绘制阶段层叠（定位元素、浮动、块级背景/边框、行内内容与替换元素阶段）、`opacity`/`transform`/`filter`/`isolation` 触发的层叠上下文、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份（当前滚动、定位与 `z-index` 仅在静态整树重算中生效）、平台输入路由与 IME，以及无障碍几何桥接。
+当前明确未实现：`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 外边距/自动对齐与约束、宽高比、完整 `flex` 的剩余能力（基线对齐、wrap-aware 固有尺寸、`direction`/书写模式等）、`grid`、完整 CSS sticky 与完整滚动包含块语义、完整 CSS 固定包含块规则（`filter`/`contain`/完整滚动容器）、完整 shrink-to-fit、块格式化上下文、完整 CSS transform（`rotate`/`scale`/`skew`/`transform-origin`/百分比/`calc()`/多函数/三维变换）、滚动条、惯性/吸附、滚动事件协议、`clip-path`、遮罩与圆角裁剪、完整 CSS 绘制阶段层叠（定位元素、浮动、块级背景/边框、行内内容与替换元素阶段）、其余完整 CSS 层叠上下文条件（`opacity`/`filter`/`isolation`）、RTL/逻辑属性、DPI 与像素网格对齐、文本测量、图片固有尺寸、增量布局与稳定节点身份（当前滚动、定位、`z-index` 与有效 `transform` 仅在静态整树重算中生效）、平台输入路由与 IME，以及无障碍几何桥接。
 
-这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 26 节。
+这些能力的目标、契约和迭代判据见 [框架开发蓝图](framework-blueprint.md) 第 6.4 节；本轮实际验证证据见 [验证记录](verification.md) 第 27 节。

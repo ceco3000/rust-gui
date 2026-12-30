@@ -116,10 +116,60 @@ fn translated_node_moves_out_of_effective_clip_then_back_and_visibility_recovers
 }
 
 #[test]
-fn translated_clip_ancestor_clips_flow_but_not_fixed_subtree_and_order_is_unchanged() {
+fn transform_clip_ancestor_clips_fixed_subtree_and_preserves_order() {
     let sheet = style! { "
         .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
         .clip { width: 80px; height: 60px; overflow: clip; flex-shrink: 0; flex-direction: column; align-items: flex-start; background-color: #202020; transform: translate(30px, 20px); }
+        .flow { width: 140px; height: 20px; flex-shrink: 0; background-color: #ff0000; }
+        .fixed_clipped { position: fixed; left: 240px; top: 150px; width: 50px; height: 30px; z-index: 2; background-color: #00ff00; transform: translate(-5px, -4px); }
+        .top { position: absolute; left: 55px; top: 35px; width: 70px; height: 40px; z-index: 1; background-color: #0000ff; transform: translate(6px, 4px); }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="clip" class="clip">
+                <Panel id="flow" class="flow" />
+                <Panel id="fixed_clipped" class="fixed_clipped" />
+            </Column>
+            <Panel id="top" class="top" />
+        </Row>
+    };
+    let tree = compute_layout(&view_node, &sheet, RenderTarget::new(320, 200));
+    let clip = node_by_id(&tree, "clip");
+    let flow = node_by_id(&tree, "flow");
+    let fixed = node_by_id(&tree, "fixed_clipped");
+    let top = node_by_id(&tree, "top");
+    assert_eq!(clip.border_box, Rect::new(30.0, 20.0, 80.0, 60.0));
+    assert_eq!(flow.border_box, Rect::new(30.0, 20.0, 140.0, 20.0));
+    assert_eq!(flow.clip_rect, clip.border_box);
+    assert_eq!(fixed.border_box, Rect::new(265.0, 166.0, 50.0, 30.0));
+    assert_eq!(fixed.clip_rect, clip.border_box);
+    assert!(!fixed.visible);
+    assert_ne!(tree.hit_test(Point::new(290.0, 181.0)), Some(fixed.id));
+    assert_eq!(top.border_box, Rect::new(61.0, 39.0, 70.0, 40.0));
+    assert!(fixed.stacking_order < top.stacking_order);
+    let list = tree.display_list();
+    let fill_order: Vec<Rect> = list
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::FillRect(fill) => Some(fill.rect),
+            DrawCommand::StrokeRect(_) => None,
+        })
+        .collect();
+    let top_index = fill_order
+        .iter()
+        .position(|rect| *rect == top.border_box)
+        .unwrap();
+    assert!(fill_order.iter().all(|rect| *rect != fixed.border_box));
+    assert!(top_index > 0);
+    assert_geometry_safe(&tree);
+}
+
+#[test]
+fn untransformed_clip_ancestor_does_not_clip_fixed_subtree() {
+    let sheet = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
+        .clip { position: relative; left: 30px; top: 20px; width: 80px; height: 60px; overflow: clip; flex-shrink: 0; flex-direction: column; align-items: flex-start; background-color: #202020; }
         .flow { width: 140px; height: 20px; flex-shrink: 0; background-color: #ff0000; }
         .fixed_escape { position: fixed; left: 240px; top: 150px; width: 50px; height: 30px; z-index: 2; background-color: #00ff00; transform: translate(-5px, -4px); }
         .top { position: absolute; left: 55px; top: 35px; width: 70px; height: 40px; z-index: 1; background-color: #0000ff; transform: translate(6px, 4px); }
@@ -138,6 +188,8 @@ fn translated_clip_ancestor_clips_flow_but_not_fixed_subtree_and_order_is_unchan
     let flow = node_by_id(&tree, "flow");
     let fixed = node_by_id(&tree, "fixed_escape");
     let top = node_by_id(&tree, "top");
+    assert_eq!(clip.border_box, Rect::new(30.0, 20.0, 80.0, 60.0));
+    assert_eq!(flow.border_box, Rect::new(30.0, 20.0, 140.0, 20.0));
     assert_eq!(flow.clip_rect, clip.border_box);
     assert_eq!(fixed.border_box, Rect::new(235.0, 146.0, 50.0, 30.0));
     assert_eq!(fixed.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));

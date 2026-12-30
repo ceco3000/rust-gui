@@ -196,12 +196,13 @@ fn cpu_and_gpu_render_same_translated_display_list_within_existing_tolerance() {
     );
     assert_rect(
         node_by_id(&tree, "fixed").border_box,
-        Rect::new(160.0, 105.0, 50.0, 30.0),
+        Rect::new(195.0, 123.0, 50.0, 30.0),
     );
     assert_eq!(
         node_by_id(&tree, "fixed").clip_rect,
-        Rect::new(0.0, 0.0, 240.0, 160.0)
+        Rect::new(35.0, 18.0, 120.0, 90.0)
     );
+    assert!(!node_by_id(&tree, "fixed").visible);
     let list = tree.display_list();
     let frame_bytes = TARGET.size.pixel_count() * 4;
     let cpu = CpuRenderer::new().render(&list).unwrap();
@@ -212,7 +213,7 @@ fn cpu_and_gpu_render_same_translated_display_list_within_existing_tolerance() {
     assert_eq!(cpu.pixel(child_x, child_y), Some([255, 0, 0, 255]));
     let fixed_x = (node_by_id(&tree, "fixed").border_box.x + 5.0) as u32;
     let fixed_y = (node_by_id(&tree, "fixed").border_box.y + 5.0) as u32;
-    assert_eq!(cpu.pixel(fixed_x, fixed_y), Some([0, 255, 0, 255]));
+    assert_ne!(cpu.pixel(fixed_x, fixed_y), Some([0, 255, 0, 255]));
 
     let mut gpu = match GpuRenderer::new() {
         Ok(renderer) => renderer,
@@ -227,7 +228,7 @@ fn cpu_and_gpu_render_same_translated_display_list_within_existing_tolerance() {
     assert_eq!(gpu_frame.rgba8.len(), frame_bytes);
     assert_eq!(gpu_frame.rgba8.len(), cpu.rgba8.len());
     assert_eq!(gpu_frame.pixel(child_x, child_y), Some([255, 0, 0, 255]));
-    assert_eq!(gpu_frame.pixel(fixed_x, fixed_y), Some([0, 255, 0, 255]));
+    assert_ne!(gpu_frame.pixel(fixed_x, fixed_y), Some([0, 255, 0, 255]));
     let max_diff = cpu
         .rgba8
         .iter()
