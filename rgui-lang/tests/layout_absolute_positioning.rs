@@ -114,6 +114,7 @@ fn absolute_position_api_defaults_and_five_field_cascade_are_public() {
             Position::Static => "static",
             Position::Relative => "relative",
             Position::Absolute => "absolute",
+            Position::Fixed => "fixed",
         },
         "absolute"
     );

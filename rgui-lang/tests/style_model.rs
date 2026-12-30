@@ -370,6 +370,7 @@ fn absolute_position_is_public_reexported_and_matches_all_variants() {
         Position::Static => "static",
         Position::Relative => "relative",
         Position::Absolute => "absolute",
+        Position::Fixed => "fixed",
     };
     assert_eq!(label, "absolute");
     assert_eq!(Style::default().position, None);
@@ -416,5 +417,67 @@ fn apply_over_absolute_and_none_preserve_independent_inset_fields() {
     assert_eq!(resolved.right, Some(Inset::Px(2.0)));
     assert_eq!(resolved.bottom, Some(Inset::Percent(5.0)));
     assert_eq!(resolved.left, Some(Inset::Px(4.0)));
+    assert_eq!(resolved.width, Some(Length::Px(40.0)));
+}
+
+#[test]
+fn fixed_position_is_public_reexported_and_cascades_independently() {
+    assert_position_traits::<Position>();
+    let fixed = Position::Fixed;
+    let copied = fixed;
+    assert_eq!(fixed, copied);
+    assert_ne!(fixed, Position::Static);
+    assert_ne!(fixed, Position::Relative);
+    assert_ne!(fixed, Position::Absolute);
+    let label = match copied {
+        Position::Static => "static",
+        Position::Relative => "relative",
+        Position::Absolute => "absolute",
+        Position::Fixed => "fixed",
+    };
+    assert_eq!(label, "fixed");
+
+    let defaults = Style::default();
+    assert_eq!(defaults.position, None);
+    assert_eq!(defaults.top, None);
+    assert_eq!(defaults.right, None);
+    assert_eq!(defaults.bottom, None);
+    assert_eq!(defaults.left, None);
+
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+    let sheet = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                position: Some(Position::Relative),
+                top: Some(Inset::Px(1.0)),
+                right: Some(Inset::Px(2.0)),
+                bottom: Some(Inset::Auto),
+                left: Some(Inset::Percent(25.0)),
+                width: Some(Length::Px(40.0)),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("override"),
+            style: Style {
+                position: Some(Position::Fixed),
+                top: Some(Inset::Auto),
+                left: Some(Inset::Px(-3.0)),
+                ..Style::default()
+            },
+        },
+    ]);
+    let resolved = sheet.resolve(&query);
+    assert_eq!(resolved.position, Some(Position::Fixed));
+    assert_eq!(resolved.top, Some(Inset::Auto));
+    assert_eq!(resolved.right, Some(Inset::Px(2.0)));
+    assert_eq!(resolved.bottom, Some(Inset::Auto));
+    assert_eq!(resolved.left, Some(Inset::Px(-3.0)));
     assert_eq!(resolved.width, Some(Length::Px(40.0)));
 }

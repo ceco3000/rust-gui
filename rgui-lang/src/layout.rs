@@ -295,7 +295,9 @@ fn descendant_absolute_containing_block(
 ) -> Rect {
     match position {
         Position::Static => inherited,
-        Position::Relative | Position::Absolute => normalize_containing_block(content_box),
+        Position::Relative | Position::Absolute | Position::Fixed => {
+            normalize_containing_block(content_box)
+        }
     }
 }
 
@@ -878,7 +880,7 @@ pub fn compute_layout<M>(
     let containing_width = Some(normalize_length(target_width));
     let containing_height = Some(normalize_length(target_height));
     let viewport = Rect::new(0.0, 0.0, target_width, target_height);
-    let root_box = if root_norm.position == Position::Absolute {
+    let root_box = if matches!(root_norm.position, Position::Absolute | Position::Fixed) {
         let horizontal = resolve_absolute_axis(
             0.0,
             target_width,
@@ -935,6 +937,7 @@ pub fn compute_layout<M>(
             ancestors: &[],
             ancestor_clip: viewport,
             absolute_containing_block: viewport,
+            viewport_rect: normalize_containing_block(viewport),
             containing_width: target_width,
             containing_height: target_height,
         },
@@ -964,8 +967,9 @@ fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], 
         return;
     }
 
-    let mut pending = vec![(root_index, 0.0_f32, 0.0_f32, normalize_clip_rect(viewport))];
-    while let Some((index, parent_x, parent_y, inherited_clip)) = pending.pop() {
+    let viewport_rect = normalize_clip_rect(viewport);
+    let mut pending = vec![(root_index, 0.0_f64, 0.0_f64, viewport_rect, viewport_rect)];
+    while let Some((index, parent_x, parent_y, inherited_clip, clip_base)) = pending.pop() {
         if index >= node_count {
             continue;
         }
@@ -974,23 +978,33 @@ fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], 
         };
         let node = &tree.nodes[index];
         let normal_border = node.border_box;
-        let accumulated_x =
-            clamped_coordinate(f64::from(parent_x) + f64::from(node.relative_offset.x));
-        let accumulated_y =
-            clamped_coordinate(f64::from(parent_y) + f64::from(node.relative_offset.y));
+        let is_fixed = node.position == Position::Fixed;
+        let (accumulated_x, accumulated_y) = if is_fixed {
+            (0.0_f64, 0.0_f64)
+        } else {
+            (
+                parent_x + f64::from(node.relative_offset.x),
+                parent_y + f64::from(node.relative_offset.y),
+            )
+        };
         let final_border = Rect::new(
-            clamped_coordinate(f64::from(normal_border.x) + f64::from(accumulated_x)),
-            clamped_coordinate(f64::from(normal_border.y) + f64::from(accumulated_y)),
+            clamped_coordinate(f64::from(normal_border.x) + accumulated_x),
+            clamped_coordinate(f64::from(normal_border.y) + accumulated_y),
             normalize_length(normal_border.width),
             normalize_length(normal_border.height),
         );
         let final_content = clamped_content_box(final_border, meta.padding);
-        let clip_rect = normalize_clip_rect(inherited_clip);
+        let clip_rect = if is_fixed {
+            normalize_clip_rect(clip_base)
+        } else {
+            intersect_or_empty(inherited_clip, clip_base)
+        };
         let visible = final_border.width > 0.0
             && final_border.height > 0.0
             && final_border.intersects(clip_rect)
             && final_content.width >= 0.0
             && final_content.height >= 0.0;
+        let next_clip_base = if is_fixed { viewport_rect } else { clip_base };
 
         let node = &mut tree.nodes[index];
         node.border_box = final_border;
@@ -1002,7 +1016,13 @@ fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], 
             Overflow::Visible => clip_rect,
         };
         for child in node.children.iter().rev() {
-            pending.push((child.index(), accumulated_x, accumulated_y, child_clip));
+            pending.push((
+                child.index(),
+                accumulated_x,
+                accumulated_y,
+                child_clip,
+                next_clip_base,
+            ));
         }
     }
 }
@@ -1143,6 +1163,7 @@ struct TraversalContext<'a, 'b> {
     ancestors: &'a [AncestorQuery<'b>],
     ancestor_clip: Rect,
     absolute_containing_block: Rect,
+    viewport_rect: Rect,
     containing_width: f32,
     containing_height: f32,
 }
@@ -1225,6 +1246,7 @@ impl LayoutBuilder<'_> {
             ancestors,
             ancestor_clip,
             absolute_containing_block,
+            viewport_rect,
             containing_width,
             containing_height,
         } = traversal;
@@ -1312,11 +1334,12 @@ impl LayoutBuilder<'_> {
         }
         let mut normal_indices = Vec::with_capacity(child_count);
         let mut absolute_indices = Vec::new();
+        let mut fixed_indices = Vec::new();
         for (index, (_, _, child_norm)) in resolved_children.iter().enumerate() {
-            if child_norm.position == Position::Absolute {
-                absolute_indices.push(index);
-            } else {
-                normal_indices.push(index);
+            match child_norm.position {
+                Position::Absolute => absolute_indices.push(index),
+                Position::Fixed => fixed_indices.push(index),
+                Position::Static | Position::Relative => normal_indices.push(index),
             }
         }
 
@@ -1554,6 +1577,58 @@ impl LayoutBuilder<'_> {
             ));
         }
 
+        let viewport_block = normalize_containing_block(viewport_rect);
+        for &source_index in &fixed_indices {
+            let (child, child_style, child_norm) = &resolved_children[source_index];
+            let horizontal = resolve_absolute_axis(
+                viewport_block.x,
+                viewport_block.width,
+                child_norm.left,
+                child_norm.right,
+                child_norm.width,
+                intrinsic_size(
+                    child,
+                    child_style,
+                    self.sheet,
+                    &child_ancestors,
+                    Axis::Width,
+                ),
+                child_norm.margin,
+                child_norm.padding,
+                child_norm.box_sizing,
+                child_norm.min(Axis::Width),
+                child_norm.max(Axis::Width),
+            );
+            let vertical = resolve_absolute_axis(
+                viewport_block.y,
+                viewport_block.height,
+                child_norm.top,
+                child_norm.bottom,
+                child_norm.height,
+                intrinsic_size(
+                    child,
+                    child_style,
+                    self.sheet,
+                    &child_ancestors,
+                    Axis::Height,
+                ),
+                child_norm.margin,
+                child_norm.padding,
+                child_norm.box_sizing,
+                child_norm.min(Axis::Height),
+                child_norm.max(Axis::Height),
+            );
+            child_layouts.push((
+                source_index,
+                Rect::new(
+                    horizontal.origin,
+                    vertical.origin,
+                    horizontal.size,
+                    vertical.size,
+                ),
+            ));
+        }
+
         child_layouts.sort_by_key(|(source_index, _)| *source_index);
         let mut child_ids = Vec::with_capacity(child_count);
         for (index, ((child, child_style, _), (_, child_rect))) in
@@ -1571,6 +1646,7 @@ impl LayoutBuilder<'_> {
                     ancestors: &child_ancestors,
                     ancestor_clip: child_ancestor_clip,
                     absolute_containing_block: next_absolute_containing_block,
+                    viewport_rect,
                     containing_width: content.width,
                     containing_height: content.height,
                 },
@@ -1625,7 +1701,7 @@ fn intrinsic_size<M>(
     for child in &node.children {
         let child_style = resolve_style(child, sheet, &child_ancestors);
         let child_norm = NormalizedStyle::from_style(&child_style);
-        if child_norm.position == Position::Absolute {
+        if matches!(child_norm.position, Position::Absolute | Position::Fixed) {
             continue;
         }
         flow_children.push((child, child_style, child_norm));

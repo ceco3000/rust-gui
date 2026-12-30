@@ -1,6 +1,6 @@
 use rgui_component_button::ButtonEvent;
 use rgui_component_counter_card::CounterCardEvent;
-use rgui_graphics_core::{Color, RenderBackend, RenderError};
+use rgui_graphics_core::{Color, DisplayList, RenderBackend, RenderError};
 use rgui_graphics_cpu::CpuRenderer;
 use rgui_graphics_gpu::GpuRenderer;
 use rgui_vertical_slice::VerticalSlice;
@@ -309,5 +309,167 @@ fn absolute_positioning_renders_consistently_on_cpu_and_gpu() {
     assert!(
         max_diff <= 3,
         "absolute positioning max channel diff: {max_diff}"
+    );
+}
+
+fn assert_fixed_scene_cpu_and_gpu(list: &DisplayList, samples: &[(u32, u32, [u8; 4])]) {
+    let cpu = CpuRenderer::new().render(list).unwrap();
+    assert_eq!(cpu.target, list.target);
+    for &(x, y, expected) in samples {
+        assert_eq!(
+            cpu.pixel(x, y),
+            Some(expected),
+            "CPU pixel mismatch at ({x}, {y})"
+        );
+    }
+
+    let mut gpu = match GpuRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(RenderError::GpuUnavailable(reason)) => {
+            eprintln!("SKIP GPU fixed scene: explicit GpuUnavailable: {reason}");
+            return;
+        }
+        Err(other) => panic!("unexpected GPU error: {other}"),
+    };
+    let gpu_frame = gpu.render(list).unwrap();
+    assert_eq!(cpu.target, gpu_frame.target);
+    for &(x, y, expected) in samples {
+        assert_eq!(
+            cpu.pixel(x, y),
+            gpu_frame.pixel(x, y),
+            "CPU/GPU sample mismatch at ({x}, {y}); CPU expected {expected:?}"
+        );
+    }
+    let max_diff = cpu
+        .rgba8
+        .iter()
+        .zip(&gpu_frame.rgba8)
+        .map(|(left, right)| left.abs_diff(*right))
+        .max()
+        .unwrap_or(0);
+    eprintln!("fixed scene max channel difference: {max_diff}");
+    assert!(max_diff <= 3, "fixed scene max channel diff: {max_diff}");
+}
+
+#[test]
+fn fixed_viewport_stretch_single_anchor_and_offset_isolation_render_consistently() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .shifted { width: 0px; height: 0px; flex-shrink: 0; position: relative; left: 15px; top: 10px; }
+        .stretch { position: fixed; left: 10px; top: 10px; right: 20px; bottom: 30px; background-color: #00ff00; }
+        .right_anchor { position: fixed; right: 10px; top: 15px; width: 20px; height: 15px; background-color: #ff0000; }
+        .bottom_anchor { position: fixed; left: 15px; bottom: 10px; width: 20px; height: 20px; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row class="shifted">
+                <Panel class="stretch" />
+                <Panel class="right_anchor" />
+                <Panel class="bottom_anchor" />
+            </Row>
+        </Row>
+    };
+    let target = RenderTarget::new(120, 100);
+    let tree = compute_layout(&view_node, &styles, target);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_fixed_scene_cpu_and_gpu(
+        &list,
+        &[
+            (10, 10, [0, 255, 0, 255]),
+            (89, 20, [0, 255, 0, 255]),
+            (95, 20, [255, 0, 0, 255]),
+            (99, 69, [0, 255, 0, 255]),
+            (100, 70, [0, 0, 0, 255]),
+            (20, 80, [0, 0, 255, 255]),
+            (30, 85, [0, 0, 255, 255]),
+            (10, 80, [0, 0, 0, 255]),
+        ],
+    );
+}
+
+#[test]
+fn fixed_absolute_descendants_and_nested_fixed_escape_clipping_render_consistently() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .hidden_clip { width: 60px; height: 50px; overflow: hidden; flex-shrink: 0; align-items: flex-start; background-color: #202020; }
+        .fixed_parent { position: fixed; left: 35px; top: 15px; width: 60px; height: 55px; overflow: hidden; align-items: flex-start; background-color: #ff0000; }
+        .absolute_child { position: absolute; left: 10px; top: 10px; width: 20px; height: 20px; background-color: #ffff00; }
+        .absolute_escape { position: absolute; left: 50px; top: 10px; width: 20px; height: 20px; background-color: #00ffff; }
+        .nested_fixed { position: fixed; left: 80px; top: 65px; width: 30px; height: 25px; background-color: #00ff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row class="hidden_clip">
+                <Row class="fixed_parent">
+                    <Panel class="absolute_child" />
+                    <Panel class="absolute_escape" />
+                    <Panel class="nested_fixed" />
+                </Row>
+            </Row>
+        </Row>
+    };
+    let target = RenderTarget::new(120, 100);
+    let tree = compute_layout(&view_node, &styles, target);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_fixed_scene_cpu_and_gpu(
+        &list,
+        &[
+            (40, 20, [255, 0, 0, 255]),
+            (50, 30, [255, 255, 0, 255]),
+            (70, 50, [255, 0, 0, 255]),
+            (40, 65, [255, 0, 0, 255]),
+            (90, 30, [0, 255, 255, 255]),
+            (100, 30, [0, 0, 0, 255]),
+            (85, 68, [0, 255, 0, 255]),
+            (90, 75, [0, 255, 0, 255]),
+            (105, 85, [0, 255, 0, 255]),
+            (115, 95, [0, 0, 0, 255]),
+        ],
+    );
+}
+
+#[test]
+fn fixed_z_index_layers_render_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 100px; height: 80px; align-items: flex-start; background-color: #000000; }
+        .negative { position: fixed; left: 10px; top: 10px; width: 50px; height: 50px; z-index: -1; background-color: #0000ff; }
+        .automatic { position: fixed; left: 20px; top: 20px; width: 50px; height: 50px; background-color: #00ff00; }
+        .positive_a { position: fixed; left: 30px; top: 30px; width: 40px; height: 40px; z-index: 2; background-color: #ff0000; }
+        .positive_b { position: fixed; left: 50px; top: 40px; width: 20px; height: 20px; z-index: 2; background-color: #ffff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Panel class="negative" />
+            <Panel class="automatic" />
+            <Panel class="positive_a" />
+            <Panel class="positive_b" />
+        </Row>
+    };
+    let target = RenderTarget::new(100, 80);
+    let tree = compute_layout(&view_node, &styles, target);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_fixed_scene_cpu_and_gpu(
+        &list,
+        &[
+            (5, 5, [0, 0, 0, 255]),
+            (15, 15, [0, 0, 255, 255]),
+            (25, 25, [0, 255, 0, 255]),
+            (40, 35, [255, 0, 0, 255]),
+            (62, 50, [255, 255, 0, 255]),
+            (67, 67, [255, 0, 0, 255]),
+            (75, 75, [0, 0, 0, 255]),
+        ],
     );
 }

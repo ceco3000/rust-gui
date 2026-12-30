@@ -698,6 +698,70 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 21. 2026-12-30：固定定位与视口包含块基础迭代
+
+### 21.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-fixed-positioning-foundation` 实现完成、交付审批前真实执行（执行时间 `2026-12-30 16:31:00–16:31:15 +0800`）：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-fixed-positioning-foundation --strict --no-interactive
+git diff --check
+cargo test -p rgui-lang --test layout_fixed_positioning
+cargo test -p rgui-vertical-slice --test vertical_slice fixed_ -- --nocapture
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示，不影响退出码。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `60` 个 test-result 分组，`315 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed / 0 ignored`（依赖策略 `6`、渲染一致性 `1`、运行期依赖 `2`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，仅确认命令成功与双后端入口可运行；该命令未逐像素输出，不单独作为 GPU 像素一致性证据。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 仍为 `11` 个 package、`11` 个 workspace member；未新增 crate 或第三方依赖。
+- `openspec validate layout-fixed-positioning-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-fixed-positioning-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+- `cargo test -p rgui-lang --test layout_fixed_positioning`：退出码 `0`，`15 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-vertical-slice --test vertical_slice fixed_ -- --nocapture`：退出码 `0`，`3 passed / 0 failed / 6 filtered out`；三项固定定位场景均真实输出 `fixed scene max channel difference: 0`，未出现 `GpuUnavailable`，断言整帧最大通道差 `0 <= 3`。
+
+### 21.2 CPU/GPU 渲染与兼容基线
+
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs` 新增 `3` 项固定定位场景：
+  - `fixed_viewport_stretch_single_anchor_and_offset_isolation_render_consistently`：在 `120 x 100` 视口验证固定自动拉伸、右侧/底部单侧锚定与祖先相对偏移隔离的 CPU/GPU 一致性。
+  - `fixed_absolute_descendants_and_nested_fixed_escape_clipping_render_consistently`：验证固定节点自身 `overflow: hidden` 裁剪绝对后代、隐藏祖先不裁剪固定节点、嵌套固定重新以视口锚定。
+  - `fixed_z_index_layers_render_consistently_on_cpu_and_gpu`：验证固定定位不创建层叠上下文以及负值/正常/同值 `z-index` 的绘制顺序。
+- 上述 `3` 项带 `--nocapture` 的测试均输出 `fixed scene max channel difference: 0` 且未出现 `GpuUnavailable`；GPU 像素验证依据是这三项真实测试，而不是自 `cargo run -p rgui-vertical-slice -- --backend both` 泛化得出。
+- 既有 `320 x 200` 垂直切片、相对定位、绝对定位、溢出裁剪、层叠上下文与其余回归测试随 `cargo test --workspace --all-features` 全部通过；本轮未运行 `layout_viewports` 示例，未更新既有 PNG 产物基线。
+
+### 21.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_fixed_positioning.rs`：新增 `15` 项通过，覆盖固定节点在任意祖先定位下始终以视口为包含块、根固定与零视口/单轴零视口百分比、脱离 flex 正常流与列向 flex `grow`/`gap`、仅含固定子项的自动尺寸父容器、百分比 `min/max` 按视口轴解析、固定子树祖先相对偏移隔离与嵌套固定重锚定、隐藏祖先跳过固定子树且固定节点自身裁剪仅约束普通/绝对后代、固定节点内容盒作为绝对后代包含块、固定节点不创建层叠上下文且保留 `z-index` 顺序、非有限 inset 保留已指定零语义、极端几何与重复布局确定有限。
+- `rgui-lang/tests/style_model.rs`：`13` 项通过，新增 `fixed_position_is_public_reexported_and_cascades_independently`，并更新穷举匹配覆盖 `Position::Fixed` 公开重导出、trait、默认五字段与独立级联。
+- `rgui-lang/tests/style_macro.rs`：`17` 项通过，新增 `style_macro_expands_fixed_and_last_position_wins`，覆盖 `position: fixed` 编译期展开、重复声明最后生效与有符号 inset。
+- trybuild 编译夹具：`4` 个通过夹具与 `85` 个失败夹具全部通过；新增 `style_position_fixed.rs` 通过夹具，以及 `style_invalid_position_fixed_case`（`FIXED`）、`style_invalid_position_fixed_extra_token`（`fixed extra`）、`style_invalid_position_fixedx`（`fixedx`）失败夹具，并移除旧的 `style_invalid_position_fixed` 失败夹具。
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs`：`9` 项通过，其中新增上述 `3` 项固定定位 CPU/GPU 场景。
+- 既有回归套件全部通过：`layout_absolute_positioning` `18`、`layout_relative_positioning` `16`、`layout_stacking_contexts` `16`、`layout_box_model` `16`、`layout_flex_wrap` `17`、`layout_spacing` `14`、`layout_tree` `12`、`hit_testing` `12`、`layout_overflow_clipping` `11`、`layout_pipeline` `21`。
+
+### 21.4 OpenSpec、任务与一致性说明
+
+- 活动变更规格合计 `36 Requirements / 126 Scenarios`：`layout-fixed-positioning` `11/32`、`layout-absolute-positioning` `8/30`、`layout-relative-positioning` `5/13`、`layout-overflow-clipping` `4/14`、`layout-stacking-contexts` `4/12`、`layout-tree-foundation` `4/25`；`openspec validate layout-fixed-positioning-foundation --strict --no-interactive` 退出码 `0`。
+- 已批准 `proposal.md`、`design.md` 与 `specs/*/spec.md` 保持批准内容未修改；当前仍为活动变更，尚未归档、尚未同步主规格。
+- 任务清单 `openspec/changes/layout-fixed-positioning-foundation/tasks.md` 全部 `30/30` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-30-layout-fixed-positioning-foundation.md` 全部 `48` 个步骤已勾选，执行状态更新为“已完成（待交付审批与归档）”。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-30-layout-fixed-positioning-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-30-layout-fixed-positioning-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 第 1–20 节是历史迭代记录，其中第 20 节“固定/粘性定位仍未实现”等描述属于该历史时点；固定定位当前能力、验证结果与边界以本节、两份审查报告与 `.codex/delivery-state.json` 为准。
+
+### 21.5 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，不影响格式、Clippy、编译或测试退出码，按用户指令忽略。
+- 本轮 `ui = false`、`design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据来自真实 CPU/GPU 离屏渲染测试与断言，无 Chrome CDP 截图需求。
+- 本轮仅完成 `position: fixed` 与视口包含块基础子集：公开 `Position::Fixed`、`style!` 编译期 `position: fixed` 展开、固定节点始终以目标视口为包含块、脱离 flex 正常流与固有尺寸、复用确定性单轴 inset 求解（自动拉伸、起止锚定、`margin`、`box-sizing`、`min/max`、零视口与数值钳制）、固定子树祖先相对偏移隔离与隐藏裁剪逃逸、固定节点自身 `overflow: hidden` 仅裁剪普通/绝对后代、固定节点内容盒作为绝对后代包含块、嵌套固定重新锚定、层叠规则独立组合及显示列表/命中测试共享最终几何。
+- 仍明确未实现：`sticky` 定位、完整 CSS 固定包含块条件（`transform`/`filter`/`contain`/滚动容器）、滚动偏移与滚动条、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、分轴 `overflow`、`overflow: auto|scroll|clip`、`clip-path`/遮罩、`transform`/`translate`、完整 CSS 绘制阶段层叠与由 `opacity`/`transform`/`filter`/`isolation` 触发的层叠上下文、grid、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、宽高比、完整 flex 剩余能力、RTL/逻辑属性、DPI 与像素网格对齐、文本测量与图片固有尺寸、增量布局、稳定跨修订节点身份、输入路由/焦点/IME 与无障碍几何桥接，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮尚未提交、尚未推送；当前变更仍为工作区未提交改动，交付审批与归档状态以 `.codex/delivery-state.json` 为准。
+
 ## 20. 2026-12-30：绝对定位与最近定位祖先包含块基础迭代
 
 ### 20.1 完整质量门禁命令与结果

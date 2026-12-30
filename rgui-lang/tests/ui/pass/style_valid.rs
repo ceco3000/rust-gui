@@ -61,6 +61,14 @@ fn main() {
             position: relative;
             position: absolute;
         }
+        .position-fixed {
+            position: relative;
+            top: +8px;
+            right: auto;
+            bottom: -25%;
+            left: 10px;
+            position: fixed;
+        }
         .position-override {
             position: relative;
             top: 007px;
