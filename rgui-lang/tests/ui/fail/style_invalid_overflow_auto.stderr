@@ -1,5 +1,0 @@
-error: 不支持的 overflow 值 'auto'
- --> tests/ui/fail/style_invalid_overflow_auto.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".x { overflow: auto; }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, AlignItems, BoxSizing, Inset, LayoutNode, LayoutTree, Length,
-    Position, Selector, SelectorPart, Style, StyleQuery, StyleRule, StyleSheet, Tag, ViewNode,
-    ZIndex,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, AlignItems, BoxSizing, Inset,
+    LayoutNode, LayoutTree, Length, Position, ScrollOffset, Selector, SelectorPart, Style,
+    StyleQuery, StyleRule, StyleSheet, Tag, ViewNode, ZIndex,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -1185,4 +1187,50 @@ fn complex_absolute_scene_repeats_identically_with_stacking_clipping_and_nonfini
     assert_eq!(first.display_list(), second.display_list());
     assert_eq!(ordered_ids(&first), ordered_ids(&second));
     assert_geometry_safe(&first);
+}
+
+#[test]
+fn ancestor_scroll_translates_absolute_visual_geometry_without_changing_containing_block() {
+    let sheet = style! { "
+        .root { width: 100px; height: 100px; align-items: flex-start; }
+        .scroll { position: relative; width: 60px; height: 50px; padding: 5px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .tall { width: 40px; height: 200px; flex-shrink: 0; }
+        .absolute { position: absolute; left: 10px; top: 20px; width: 15px; height: 10px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="scroll" class="scroll">
+                <Panel id="tall" class="tall" />
+                <Panel id="absolute" class="absolute" />
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(100, 100));
+    let scroll_path = node_by_id(&base, "scroll").source_path.clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 40.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(100, 100),
+        &offsets,
+    );
+    let base_scroll = node_by_id(&base, "scroll");
+    let base_absolute = node_by_id(&base, "absolute");
+    let scroll = node_by_id(&tree, "scroll");
+    let absolute = node_by_id(&tree, "absolute");
+
+    assert_rect(scroll.border_box, base_scroll.border_box);
+    assert_rect(scroll.content_box, base_scroll.content_box);
+    assert_rect(base_absolute.border_box, Rect::new(15.0, 25.0, 15.0, 10.0));
+    assert_rect(absolute.border_box, Rect::new(15.0, -15.0, 15.0, 10.0));
+    assert_rect(
+        absolute.border_box,
+        Rect::new(
+            base_absolute.border_box.x,
+            base_absolute.border_box.y - 40.0,
+            base_absolute.border_box.width,
+            base_absolute.border_box.height,
+        ),
+    );
+    assert_geometry_safe(&tree);
 }

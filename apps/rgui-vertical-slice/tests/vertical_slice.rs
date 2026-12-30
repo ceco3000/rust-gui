@@ -313,6 +313,10 @@ fn absolute_positioning_renders_consistently_on_cpu_and_gpu() {
 }
 
 fn assert_fixed_scene_cpu_and_gpu(list: &DisplayList, samples: &[(u32, u32, [u8; 4])]) {
+    assert_scene_cpu_and_gpu("fixed scene", list, samples);
+}
+
+fn assert_scene_cpu_and_gpu(scene: &str, list: &DisplayList, samples: &[(u32, u32, [u8; 4])]) {
     let cpu = CpuRenderer::new().render(list).unwrap();
     assert_eq!(cpu.target, list.target);
     for &(x, y, expected) in samples {
@@ -326,7 +330,7 @@ fn assert_fixed_scene_cpu_and_gpu(list: &DisplayList, samples: &[(u32, u32, [u8;
     let mut gpu = match GpuRenderer::new() {
         Ok(renderer) => renderer,
         Err(RenderError::GpuUnavailable(reason)) => {
-            eprintln!("SKIP GPU fixed scene: explicit GpuUnavailable: {reason}");
+            eprintln!("SKIP GPU {scene}: explicit GpuUnavailable: {reason}");
             return;
         }
         Err(other) => panic!("unexpected GPU error: {other}"),
@@ -347,8 +351,8 @@ fn assert_fixed_scene_cpu_and_gpu(list: &DisplayList, samples: &[(u32, u32, [u8;
         .map(|(left, right)| left.abs_diff(*right))
         .max()
         .unwrap_or(0);
-    eprintln!("fixed scene max channel difference: {max_diff}");
-    assert!(max_diff <= 3, "fixed scene max channel diff: {max_diff}");
+    eprintln!("{scene} max channel difference: {max_diff}");
+    assert!(max_diff <= 3, "{scene} max channel diff: {max_diff}");
 }
 
 #[test]
@@ -470,6 +474,209 @@ fn fixed_z_index_layers_render_consistently_on_cpu_and_gpu() {
             (62, 50, [255, 255, 0, 255]),
             (67, 67, [255, 0, 0, 255]),
             (75, 75, [0, 0, 0, 255]),
+        ],
+    );
+}
+
+#[test]
+fn scrolled_overflow_scene_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{
+        compute_layout, compute_layout_with_scroll_offsets, style, view, ScrollOffset, ViewNode,
+    };
+    use std::collections::BTreeMap;
+
+    let styles = style! { "
+        .root { width: 100px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .scroll { width: 60px; height: 50px; overflow: scroll; flex-direction: column; align-items: flex-start; background-color: #ff0000; }
+        .tall { width: 40px; height: 120px; flex-shrink: 0; background-color: #00ff00; }
+        .fixed { position: fixed; left: 70px; top: 10px; width: 20px; height: 20px; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="scroll" class="scroll"><Panel class="tall" /></Column>
+            <Panel class="fixed" />
+        </Column>
+    };
+    let target = RenderTarget::new(100, 100);
+    let base = compute_layout(&view_node, &styles, target);
+    let scroll_path = base
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("scroll"))
+        .unwrap()
+        .source_path
+        .clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(&view_node, &styles, target, &offsets);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_scene_cpu_and_gpu(
+        "scrolled overflow scene",
+        &list,
+        &[
+            (10, 10, [0, 255, 0, 255]),
+            (45, 10, [255, 0, 0, 255]),
+            (10, 55, [0, 0, 0, 255]),
+            (80, 20, [0, 0, 255, 255]),
+        ],
+    );
+}
+
+#[test]
+fn nested_scroll_scene_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{
+        compute_layout, compute_layout_with_scroll_offsets, style, view, ScrollOffset, ViewNode,
+    };
+    use std::collections::BTreeMap;
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; flex-direction: column; align-items: flex-start; background-color: #000000; }
+        .outer { width: 80px; height: 70px; overflow: scroll; flex-direction: column; align-items: flex-start; background-color: #ff0000; flex-shrink: 0; }
+        .inner { width: 50px; height: 40px; overflow: auto; flex-direction: column; align-items: flex-start; background-color: #0000ff; flex-shrink: 0; }
+        .tall { width: 40px; height: 100px; flex-shrink: 0; background-color: #00ff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="outer" class="outer">
+                <Column id="inner" class="inner"><Panel class="tall" /></Column>
+            </Column>
+        </Column>
+    };
+    let target = RenderTarget::new(120, 100);
+    let base = compute_layout(&view_node, &styles, target);
+    let outer_path = base
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("outer"))
+        .unwrap()
+        .source_path
+        .clone();
+    let inner_path = base
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("inner"))
+        .unwrap()
+        .source_path
+        .clone();
+    let offsets = BTreeMap::from([
+        (outer_path, ScrollOffset { x: 0.0, y: 5.0 }),
+        (inner_path, ScrollOffset { x: 0.0, y: 20.0 }),
+    ]);
+    let tree = compute_layout_with_scroll_offsets(&view_node, &styles, target, &offsets);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_scene_cpu_and_gpu(
+        "nested scroll scene",
+        &list,
+        &[
+            (10, 10, [0, 255, 0, 255]),
+            (45, 10, [0, 0, 255, 255]),
+            (60, 10, [255, 0, 0, 255]),
+            (10, 40, [255, 0, 0, 255]),
+            (10, 75, [0, 0, 0, 255]),
+        ],
+    );
+}
+
+#[test]
+fn sticky_scroll_scene_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{
+        compute_layout, compute_layout_with_scroll_offsets, style, view, ScrollOffset, ViewNode,
+    };
+    use std::collections::BTreeMap;
+
+    let styles = style! { "
+        .root { width: 100px; height: 80px; flex-direction: column; align-items: flex-start; background-color: #000000; }
+        .scroll { width: 50px; height: 50px; overflow: scroll; flex-direction: column; align-items: flex-start; background-color: #ff0000; }
+        .spacer { width: 40px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .sticky { position: sticky; top: 0px; z-index: 1; width: 40px; height: 10px; flex-shrink: 0; background-color: #ffff00; }
+        .tail { width: 40px; height: 100px; flex-shrink: 0; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="scroll" class="scroll">
+                <Panel class="spacer" />
+                <Panel class="sticky" />
+                <Panel class="tail" />
+            </Column>
+        </Column>
+    };
+    let target = RenderTarget::new(100, 80);
+    let base = compute_layout(&view_node, &styles, target);
+    let scroll_path = base
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("scroll"))
+        .unwrap()
+        .source_path
+        .clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(&view_node, &styles, target, &offsets);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_scene_cpu_and_gpu(
+        "sticky scroll scene",
+        &list,
+        &[
+            (10, 5, [255, 255, 0, 255]),
+            (10, 15, [0, 0, 255, 255]),
+            (45, 15, [255, 0, 0, 255]),
+            (10, 55, [0, 0, 0, 255]),
+        ],
+    );
+}
+
+#[test]
+fn fixed_escape_and_z_index_scroll_scene_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{
+        compute_layout, compute_layout_with_scroll_offsets, style, view, ScrollOffset, ViewNode,
+    };
+    use std::collections::BTreeMap;
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; flex-direction: column; align-items: flex-start; background-color: #000000; }
+        .scroll { width: 60px; height: 50px; overflow: scroll; flex-direction: column; align-items: flex-start; background-color: #ff0000; }
+        .tall { width: 40px; height: 120px; flex-shrink: 0; background-color: #00ff00; }
+        .fixed_low { position: fixed; left: 70px; top: 15px; z-index: 1; width: 35px; height: 35px; background-color: #0000ff; }
+        .fixed_high { position: fixed; left: 85px; top: 25px; z-index: 2; width: 25px; height: 25px; background-color: #ffff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Column class="root">
+            <Column id="scroll" class="scroll">
+                <Panel class="tall" />
+                <Panel class="fixed_low" />
+                <Panel class="fixed_high" />
+            </Column>
+        </Column>
+    };
+    let target = RenderTarget::new(120, 100);
+    let base = compute_layout(&view_node, &styles, target);
+    let scroll_path = base
+        .nodes()
+        .iter()
+        .find(|node| node.source_id.as_deref() == Some("scroll"))
+        .unwrap()
+        .source_path
+        .clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(&view_node, &styles, target, &offsets);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert_scene_cpu_and_gpu(
+        "fixed escape z-index scroll scene",
+        &list,
+        &[
+            (10, 10, [0, 255, 0, 255]),
+            (50, 10, [255, 0, 0, 255]),
+            (10, 55, [0, 0, 0, 255]),
+            (75, 20, [0, 0, 255, 255]),
+            (95, 30, [255, 255, 0, 255]),
+            (75, 45, [0, 0, 255, 255]),
+            (110, 70, [0, 0, 0, 255]),
         ],
     );
 }

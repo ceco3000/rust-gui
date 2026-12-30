@@ -76,6 +76,14 @@ pub enum BoxSizing {
 pub enum Overflow {
     Visible,
     Hidden,
+    Scroll,
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScrollOffset {
+    pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 use rgui_lang::{
-    BoxSizing, Inset, Length, Overflow, Position, Selector, SelectorPart, Style, StyleQuery,
-    StyleRule, StyleSheet, Tag, ZIndex,
+    BoxSizing, Inset, Length, Overflow, Position, ScrollOffset, Selector, SelectorPart, Style,
+    StyleQuery, StyleRule, StyleSheet, Tag, ZIndex,
 };
 
 fn class_selector(name: &str) -> Selector {
@@ -97,14 +97,60 @@ fn gap_fields_cascade_independently() {
 }
 
 fn assert_overflow_traits<T: std::fmt::Debug + Clone + Copy + PartialEq + Eq>() {}
+fn assert_scroll_offset_traits<T: std::fmt::Debug + Clone + Copy + PartialEq + Default>() {}
 
 #[test]
 fn overflow_is_public_reexported_and_defaults_to_none() {
     assert_overflow_traits::<Overflow>();
     assert_eq!(Overflow::Visible, Overflow::Visible);
     assert_eq!(Overflow::Hidden, Overflow::Hidden);
+    assert_eq!(Overflow::Scroll, Overflow::Scroll);
+    assert_eq!(Overflow::Auto, Overflow::Auto);
     assert_ne!(Overflow::Visible, Overflow::Hidden);
+    assert_ne!(Overflow::Scroll, Overflow::Auto);
     assert_eq!(Style::default().overflow, None);
+}
+
+#[test]
+fn overflow_and_scroll_offset_are_public_typed_values() {
+    assert_overflow_traits::<Overflow>();
+    assert_scroll_offset_traits::<ScrollOffset>();
+    assert_eq!(ScrollOffset::default(), ScrollOffset { x: 0.0, y: 0.0 });
+    let offset = ScrollOffset { x: 12.5, y: 40.0 };
+    assert_eq!(offset, ScrollOffset { x: 12.5, y: 40.0 });
+    assert_eq!(Style::default().overflow, None);
+    for variant in [
+        Overflow::Visible,
+        Overflow::Hidden,
+        Overflow::Scroll,
+        Overflow::Auto,
+    ] {
+        let base = StyleSheet::new(vec![StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Class("base".into())]],
+            },
+            style: Style {
+                overflow: Some(Overflow::Hidden),
+                ..Style::default()
+            },
+        }]);
+        let over = StyleSheet::new(vec![StyleRule {
+            selector: Selector {
+                segments: vec![vec![SelectorPart::Class("base".into())]],
+            },
+            style: Style {
+                overflow: Some(variant),
+                ..Style::default()
+            },
+        }]);
+        let merged = StyleSheet::merge([base, over]).resolve(&StyleQuery {
+            tag: Tag::Panel,
+            id: None,
+            classes: &["base"],
+            ancestors: &[],
+        });
+        assert_eq!(merged.overflow, Some(variant));
+    }
 }
 
 #[test]

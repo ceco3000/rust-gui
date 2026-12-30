@@ -19,4 +19,5 @@ pub enum InputEvent {
     PointerRelease { position: Point },
     KeyDown { key: Key, modifiers: Modifiers },
     KeyUp { key: Key, modifiers: Modifiers },
+    Wheel { position: Point, delta: Point },
 }

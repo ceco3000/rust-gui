@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, LayoutNode, LayoutTree, Length, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Tag, ViewNode,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutTree,
+    Length, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
 };
 
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
@@ -557,4 +559,62 @@ fn relative_offsets_combine_with_z_index_for_hit_testing() {
     assert_eq!(tree.hit_test(Point::new(120.0, 30.0)), Some(tree.root()));
     assert_eq!(tree.hit_test(Point::new(150.0, 100.0)), Some(tree.root()));
     assert_eq!(tree.hit_test(Point::new(205.0, 30.0)), None);
+}
+
+#[test]
+fn scrolling_hit_testing_uses_final_clipped_geometry_and_fixed_escapes() {
+    let sheet = style! { "
+        .root { width: 140px; height: 80px; align-items: flex-start; }
+        .scroll { width: 40px; height: 40px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .clip_scroll { width: 40px; height: 40px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .spacer { width: 20px; height: 30px; flex-shrink: 0; }
+        .target { width: 20px; height: 20px; flex-shrink: 0; background-color: #ff0000; }
+        .tail { width: 20px; height: 100px; flex-shrink: 0; }
+        .oversized { width: 20px; height: 200px; flex-shrink: 0; background-color: #00ff00; }
+        .fixed { position: fixed; left: 80px; top: 10px; width: 20px; height: 20px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="scroll" class="scroll">
+                <Panel class="spacer" />
+                <Panel id="target" class="target" />
+                <Panel class="tail" />
+                <Panel id="fixed" class="fixed" />
+            </Column>
+            <Column id="clip_scroll" class="clip_scroll">
+                <Panel id="oversized" class="oversized" />
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(140, 80));
+    let mut offsets = BTreeMap::new();
+    offsets.insert(
+        node_by_id(&base, "scroll").source_path.clone(),
+        ScrollOffset { x: 0.0, y: 30.0 },
+    );
+    offsets.insert(
+        node_by_id(&base, "clip_scroll").source_path.clone(),
+        ScrollOffset { x: 0.0, y: 75.0 },
+    );
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(140, 80),
+        &offsets,
+    );
+    let target = node_by_id(&tree, "target");
+    let oversized = node_by_id(&tree, "oversized");
+    let fixed = node_by_id(&tree, "fixed");
+
+    assert_eq!(target.border_box, Rect::new(0.0, 0.0, 20.0, 20.0));
+    assert_eq!(tree.hit_test(Point::new(5.0, 5.0)), Some(target.id));
+    assert_ne!(tree.hit_test(Point::new(5.0, 35.0)), Some(target.id));
+    assert_eq!(oversized.border_box, Rect::new(40.0, -75.0, 20.0, 200.0));
+    assert_eq!(tree.hit_test(Point::new(45.0, 5.0)), Some(oversized.id));
+    assert_ne!(tree.hit_test(Point::new(45.0, 55.0)), Some(oversized.id));
+    assert_eq!(fixed.border_box, Rect::new(80.0, 10.0, 20.0, 20.0));
+    assert_eq!(fixed.clip_rect, Rect::new(0.0, 0.0, 140.0, 80.0));
+    assert_eq!(tree.hit_test(Point::new(85.0, 15.0)), Some(fixed.id));
+    assert_eq!(tree.hit_test(Point::new(f32::NAN, 10.0)), None);
+    assert_eq!(tree.hit_test(Point::new(f32::INFINITY, 10.0)), None);
 }

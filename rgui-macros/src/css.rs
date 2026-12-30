@@ -68,6 +68,8 @@ enum BoxSizingSpec {
 enum OverflowSpec {
     Visible,
     Hidden,
+    Scroll,
+    Auto,
 }
 
 #[derive(Clone, Copy)]
@@ -474,6 +476,8 @@ impl<'a> CssParser<'a> {
         match value {
             "visible" => Ok(OverflowSpec::Visible),
             "hidden" => Ok(OverflowSpec::Hidden),
+            "scroll" => Ok(OverflowSpec::Scroll),
+            "auto" => Ok(OverflowSpec::Auto),
             _ => Err(self.error(format!("不支持的 overflow 值 '{value}'"))),
         }
     }
@@ -701,6 +705,8 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let overflow = expand_optional(style.overflow.map(|overflow| match overflow {
         OverflowSpec::Visible => quote! { rgui_lang::Overflow::Visible },
         OverflowSpec::Hidden => quote! { rgui_lang::Overflow::Hidden },
+        OverflowSpec::Scroll => quote! { rgui_lang::Overflow::Scroll },
+        OverflowSpec::Auto => quote! { rgui_lang::Overflow::Auto },
     }));
     let flex_grow = expand_optional(style.flex_grow.map(expand_float));
     let flex_shrink = expand_optional(style.flex_shrink.map(expand_float));

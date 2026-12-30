@@ -39,6 +39,13 @@ pub fn release(x: f32, y: f32) -> InputEvent {
     }
 }
 
+pub fn wheel(x: f32, y: f32, dx: f32, dy: f32) -> InputEvent {
+    InputEvent::Wheel {
+        position: Point::new(x, y),
+        delta: Point::new(dx, dy),
+    }
+}
+
 pub fn tab(shift: bool) -> InputEvent {
     InputEvent::KeyDown {
         key: Key::Tab,

@@ -1,5 +1,10 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::RenderTarget;
-use rgui_lang::{compute_layout, LayoutNode, LayoutNodeId, LayoutTree, StyleSheet, Tag, ViewNode};
+use rgui_lang::{
+    compute_layout_with_scroll_offsets, LayoutNode, LayoutNodeId, LayoutTree, Overflow, Position,
+    ScrollOffset, StyleSheet, Tag, ViewNode,
+};
 
 use crate::{InputEvent, Key};
 
@@ -28,7 +33,9 @@ impl FocusSnapshot {
 
 pub struct InteractionRuntime<M> {
     view: ViewNode<M>,
+    sheet: StyleSheet,
     layout: LayoutTree,
+    scroll_offsets: BTreeMap<Vec<usize>, ScrollOffset>,
     revision: u64,
     pressed: Option<PressedNode>,
     focus: Option<FocusSnapshot>,
@@ -37,10 +44,13 @@ pub struct InteractionRuntime<M> {
 impl<M> InteractionRuntime<M> {
     #[must_use]
     pub fn new(view: ViewNode<M>, sheet: &StyleSheet, target: RenderTarget) -> Self {
-        let layout = compute_layout(&view, sheet, target);
+        let scroll_offsets = BTreeMap::new();
+        let layout = compute_layout_with_scroll_offsets(&view, sheet, target, &scroll_offsets);
         Self {
             view,
+            sheet: sheet.clone(),
             layout,
+            scroll_offsets,
             revision: 1,
             pressed: None,
             focus: None,
@@ -48,7 +58,25 @@ impl<M> InteractionRuntime<M> {
     }
 
     pub fn sync(&mut self, view: ViewNode<M>, sheet: &StyleSheet, target: RenderTarget) {
-        let layout = compute_layout(&view, sheet, target);
+        let empty_offsets = BTreeMap::new();
+        let base_layout = compute_layout_with_scroll_offsets(&view, sheet, target, &empty_offsets);
+        let mut retained_offsets = BTreeMap::new();
+        for (path, offset) in &self.scroll_offsets {
+            let still_scrollable = base_layout.nodes().iter().any(|node| {
+                node.source_path == *path
+                    && matches!(node.overflow, Overflow::Scroll | Overflow::Auto)
+            });
+            if still_scrollable {
+                retained_offsets.insert(path.clone(), *offset);
+            }
+        }
+        let layout = compute_layout_with_scroll_offsets(&view, sheet, target, &retained_offsets);
+        let mut scroll_offsets = BTreeMap::new();
+        for path in retained_offsets.keys() {
+            if let Some(offset) = layout.applied_scroll_offset(path) {
+                scroll_offsets.insert(path.clone(), offset);
+            }
+        }
         let focus = self.focus.as_ref().and_then(|previous| {
             layout
                 .nodes()
@@ -65,7 +93,9 @@ impl<M> InteractionRuntime<M> {
         self.pressed = None;
         self.focus = focus;
         self.view = view;
+        self.sheet = sheet.clone();
         self.layout = layout;
+        self.scroll_offsets = scroll_offsets;
     }
 
     #[must_use]
@@ -76,6 +106,21 @@ impl<M> InteractionRuntime<M> {
     #[must_use]
     pub fn focused_node(&self) -> Option<LayoutNodeId> {
         self.focus.as_ref().map(|focus| focus.node)
+    }
+
+    fn scroll_container_at(&self, start: LayoutNodeId) -> Option<LayoutNodeId> {
+        let mut current = Some(start);
+        while let Some(id) = current {
+            let node = self.layout.node(id)?;
+            if matches!(node.overflow, Overflow::Scroll | Overflow::Auto) {
+                return Some(id);
+            }
+            if node.position == Position::Fixed {
+                return None;
+            }
+            current = node.parent;
+        }
+        None
     }
 }
 
@@ -130,6 +175,40 @@ impl<M: Clone> InteractionRuntime<M> {
                 key: _,
                 modifiers: _,
             } => Vec::new(),
+            InputEvent::Wheel { position, delta } => {
+                if !position.is_finite() || !delta.is_finite() {
+                    return Vec::new();
+                }
+                let Some(target) = self.layout.hit_test(position) else {
+                    return Vec::new();
+                };
+                let Some(container) = self.scroll_container_at(target) else {
+                    return Vec::new();
+                };
+                let Some(node) = self.layout.node(container) else {
+                    return Vec::new();
+                };
+                let path = node.source_path.clone();
+                let current = self.scroll_offsets.get(&path).copied().unwrap_or_default();
+                let requested = ScrollOffset {
+                    x: add_scroll_component(current.x, delta.x),
+                    y: add_scroll_component(current.y, delta.y),
+                };
+                let mut next_offsets = self.scroll_offsets.clone();
+                next_offsets.insert(path.clone(), requested);
+                let layout = compute_layout_with_scroll_offsets(
+                    &self.view,
+                    &self.sheet,
+                    self.layout.target(),
+                    &next_offsets,
+                );
+                if let Some(offset) = layout.applied_scroll_offset(&path) {
+                    next_offsets.insert(path, offset);
+                }
+                self.layout = layout;
+                self.scroll_offsets = next_offsets;
+                Vec::new()
+            }
         }
     }
 
@@ -167,6 +246,11 @@ impl<M: Clone> InteractionRuntime<M> {
         };
         self.focus = self.layout.node(next).map(FocusSnapshot::from_node);
     }
+}
+
+fn add_scroll_component(current: f32, delta: f32) -> f32 {
+    let sum = f64::from(current) + f64::from(delta);
+    sum.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
 }
 
 fn nearest_visible_button(layout: &LayoutTree, start: LayoutNodeId) -> Option<FocusSnapshot> {

@@ -1,5 +1,0 @@
-error: 不支持的 overflow 值 'scroll'
- --> tests/ui/fail/style_invalid_overflow_scroll.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".x { overflow: scroll; }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^

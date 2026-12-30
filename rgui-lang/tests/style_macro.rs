@@ -473,6 +473,18 @@ fn style_macro_parses_overflow_keywords_and_last_declaration_wins() {
 }
 
 #[test]
+fn style_macro_expands_scroll_and_auto_overflows() {
+    let sheet = style! { "
+        .scroll { overflow: scroll; }
+        .auto { overflow: auto; }
+        .override { overflow: visible; overflow: hidden; overflow: scroll; overflow: auto; }
+    " };
+    assert_eq!(sheet.rules()[0].style.overflow, Some(Overflow::Scroll));
+    assert_eq!(sheet.rules()[1].style.overflow, Some(Overflow::Auto));
+    assert_eq!(sheet.rules()[2].style.overflow, Some(Overflow::Auto));
+}
+
+#[test]
 fn style_macro_parses_z_index_keywords_and_integers() {
     let sheet = style! { "
         .auto { z-index: auto; }

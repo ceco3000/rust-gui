@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{Clip, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, AlignItems, LayoutNode, LayoutTree, Length, Overflow, Selector,
-    SelectorPart, Style, StyleRule, StyleSheet, ViewNode,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, AlignItems, LayoutNode,
+    LayoutTree, Length, Overflow, ScrollOffset, Selector, SelectorPart, Style, StyleRule,
+    StyleSheet, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -542,5 +545,87 @@ fn nested_hidden_ancestors_intersect_to_empty_after_relative_offsets() {
             }));
     }
     assert_eq!(tree.hit_test(Point::new(210.0, 10.0)), Some(tree.root()));
+    assert_clips_safe(&tree);
+}
+
+#[test]
+fn scroll_and_auto_shift_and_clip_descendants_while_visible_does_not_clip() {
+    let sheet = style! { "
+        .root { width: 140px; height: 80px; align-items: flex-start; }
+        .scroll { width: 40px; height: 40px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .auto { width: 40px; height: 40px; overflow: auto; align-items: flex-start; flex-direction: column; }
+        .visible { width: 40px; height: 40px; overflow: visible; align-items: flex-start; flex-direction: column; }
+        .top { width: 20px; height: 10px; flex-shrink: 0; background-color: #ff0000; }
+        .tall { width: 20px; height: 200px; flex-shrink: 0; background-color: #00ff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="scroll" class="scroll"><Panel id="scroll_top" class="top" /><Panel id="scroll_tall" class="tall" /></Column>
+            <Column id="auto" class="auto"><Panel id="auto_top" class="top" /><Panel id="auto_tall" class="tall" /></Column>
+            <Column id="visible" class="visible"><Panel id="visible_top" class="top" /><Panel id="visible_tall" class="tall" /></Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(140, 80));
+    let mut offsets = BTreeMap::new();
+    for id in ["scroll", "auto", "visible"] {
+        offsets.insert(
+            node_by_id(&base, id).source_path.clone(),
+            ScrollOffset { x: 0.0, y: 75.0 },
+        );
+    }
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(140, 80),
+        &offsets,
+    );
+    let viewport_clip = Rect::new(0.0, 0.0, 140.0, 80.0);
+    for (container_id, top_id, tall_id, x) in [
+        ("scroll", "scroll_top", "scroll_tall", 0.0),
+        ("auto", "auto_top", "auto_tall", 40.0),
+    ] {
+        let container = node_by_id(&tree, container_id);
+        let top = node_by_id(&tree, top_id);
+        let tall = node_by_id(&tree, tall_id);
+        assert_eq!(container.border_box, Rect::new(x, 0.0, 40.0, 40.0));
+        assert_eq!(container.clip_rect, viewport_clip);
+        assert!(container.visible);
+        assert_eq!(top.border_box, Rect::new(x, -75.0, 20.0, 10.0));
+        assert_eq!(top.clip_rect, Rect::new(x, 0.0, 40.0, 40.0));
+        assert!(!top.visible);
+        assert_eq!(tall.border_box, Rect::new(x, -65.0, 20.0, 200.0));
+        assert_eq!(tall.clip_rect, Rect::new(x, 0.0, 40.0, 40.0));
+        assert!(tall.visible);
+    }
+
+    let visible = node_by_id(&tree, "visible");
+    let visible_top = node_by_id(&tree, "visible_top");
+    let visible_tall = node_by_id(&tree, "visible_tall");
+    assert_eq!(visible.border_box, Rect::new(80.0, 0.0, 40.0, 40.0));
+    assert_eq!(visible.clip_rect, viewport_clip);
+    assert_eq!(visible_top.border_box, Rect::new(80.0, 0.0, 20.0, 10.0));
+    assert_eq!(visible_tall.border_box, Rect::new(80.0, 10.0, 20.0, 200.0));
+    assert_eq!(visible_tall.clip_rect, viewport_clip);
+    assert!(visible_top.visible && visible_tall.visible);
+
+    let list = tree.display_list();
+    assert!(!list.commands.iter().any(|command| match command {
+        DrawCommand::FillRect(fill) => fill.rect == node_by_id(&tree, "scroll_top").border_box,
+        DrawCommand::StrokeRect(stroke) =>
+            stroke.rect == node_by_id(&tree, "scroll_top").border_box,
+    }));
+    let scroll_tall = node_by_id(&tree, "scroll_tall");
+    let command = list
+        .commands
+        .iter()
+        .find(|command| match command {
+            DrawCommand::FillRect(fill) => fill.rect == scroll_tall.border_box,
+            DrawCommand::StrokeRect(stroke) => stroke.rect == scroll_tall.border_box,
+        })
+        .unwrap();
+    assert_eq!(
+        command_clip(command),
+        Some(Clip::new(scroll_tall.clip_rect))
+    );
     assert_clips_safe(&tree);
 }

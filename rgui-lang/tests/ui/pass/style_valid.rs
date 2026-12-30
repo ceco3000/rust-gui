@@ -34,7 +34,10 @@ fn main() {
         .content-box { box-sizing: content-box; }
         .overflow-visible { overflow: visible; }
         .overflow-hidden { overflow: hidden; }
+        .overflow-scroll { overflow: scroll; }
+        .overflow-auto { overflow: auto; }
         .overflow-last-wins { overflow: visible; overflow: hidden; overflow: visible; }
+        .overflow-scroll-last-wins { overflow: visible; overflow: scroll; overflow: auto; overflow: hidden; }
         .z-index-values {
             z-index: auto;
             z-index: -2147483648;

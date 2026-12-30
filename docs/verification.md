@@ -698,6 +698,67 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
+
+### 23.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-scroll-container-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-scroll-verify-20261230-220136/`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-lang --test layout_scroll_container
+cargo test -p rgui-runtime --test wheel_scroll
+cargo test -p rgui-lang --test style_model
+cargo test -p rgui-lang --test style_macro
+cargo test -p rgui-lang --test compile_fail -- --nocapture
+cargo test -p rgui-vertical-slice --test vertical_slice -- --nocapture
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-scroll-container-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `64` 个 test-result 分组，`374 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed`。
+- `cargo test -p rgui-lang --test layout_scroll_container`：退出码 `0`，`12 passed / 0 failed`。
+- `cargo test -p rgui-runtime --test wheel_scroll`：退出码 `0`，`12 passed / 0 failed`。
+- `cargo test -p rgui-lang --test style_model`：退出码 `0`，`16 passed / 0 failed`。
+- `cargo test -p rgui-lang --test style_macro`：退出码 `0`，`19 passed / 0 failed`。
+- `cargo test -p rgui-lang --test compile_fail -- --nocapture`：退出码 `0`，驱动测试 `1 passed / 0 failed`；trybuild `5 pass / 93 fail`（共 `98` 个夹具）。
+- `cargo test -p rgui-vertical-slice --test vertical_slice -- --nocapture`：退出码 `0`，`13 passed / 0 failed`；真实输出包含 `11` 条场景最大通道差均为 `0`，未出现 `GpuUnavailable`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，仅作为双后端入口可运行证据，不单独替代逐场景像素断言。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 仍为 `11` 个 package、`11` 个 workspace member；`Cargo.toml` 与 `Cargo.lock` 未修改。
+- `openspec validate layout-scroll-container-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-scroll-container-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+
+### 23.2 CPU/GPU 渲染与兼容基线
+
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs` 的 `13` 项测试通过，覆盖滚动溢出、嵌套滚动、粘性滚动、固定逃逸与既有定位/层叠基线；带 `--nocapture` 的 `10.stderr` 记录 `11` 条场景最大通道差均为 `0`，无 `GpuUnavailable`。
+- `cargo test -p rgui-lang --test layout_scroll_container` 覆盖四值 `Overflow`、`ScrollOffset` 归一化、正常流滚动范围、显式入口等价、嵌套累计、固定子树隔离、裁剪/可见性/命中一致与极端数值有限性。
+- `cargo test -p rgui-runtime --test wheel_scroll` 覆盖最近可滚动容器查找、双轴独立累加与钳制、固定边界隔离、非有限输入安全拒绝、pressed/focus 保持、`sync` 保留/重钳制/清理与确定性重放。
+- `cargo test -p rgui-workspace-checks` 的 `9` 项架构检查通过：无新增依赖、无反向边或循环依赖、无运行期解释器/脚本引擎/JIT/GC/外部 VM，工作区 `unsafe_code = "deny"` 保持不变。
+
+### 23.3 规格、任务与文档同步说明
+
+- 活动变更 `openspec/changes/layout-scroll-container-foundation/` 的 `8` 份规格合计 `85 Requirements / 276 Scenarios`：`layout-scroll-container` `12/27`、`headless-interaction-runtime` `11/33`、`layout-tree-foundation` `9/53`、`layout-overflow-clipping` `8/27`、`layout-relative-positioning` `11/29`、`layout-absolute-positioning` `12/46`、`layout-fixed-positioning` `12/34`、`layout-sticky-positioning` `10/27`。
+- 已批准 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 保持批准内容未修改；当前仍为活动变更，尚未执行 `openspec-sync-specs`、尚未归档、尚未创建分支、尚未提交或推送。
+- 任务清单 `openspec/changes/layout-scroll-container-foundation/tasks.md` 全部 `30/30` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-30-layout-scroll-container-foundation.md` 全部 `40/40` 项已勾选，执行状态为“实现已完成、审查与验证完成，等待最终交付审批。”。计划正文中“11 个规格文件”为笔误，实际为 `8` 份，不修改已批准计划正文。
+- 公开文档 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/interaction-runtime.md`、`docs/framework-blueprint.md`（版本 `1.10`）已同步四值 `Overflow`、`ScrollOffset`、`compute_layout_with_scroll_offsets`、滚动范围/归一化、嵌套累计、固定隔离、滚动感知粘性、裁剪/显示/命中一致、`Wheel` 与 `sync` 规则。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-30-layout-scroll-container-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-30-layout-scroll-container-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 第 1–22 节是历史迭代记录；本轮交付判断以第 23 节、两份审查报告与 `.codex/delivery-state.json` 为准。
+
+### 23.4 剩余边界与环境提示
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响格式、Clippy、编译或测试退出码，按用户指令忽略。
+- 本轮完成的是滚动容器与确定性滚动偏移基础：`Overflow::{Visible, Hidden, Scroll, Auto}`、`ScrollOffset` 与显式滚动布局入口、基于未滚动正常流 `border_box` 的范围/归一化、嵌套累计、固定子树隔离、滚动感知粘性、最终裁剪/显示/命中一致、`InputEvent::Wheel` 与运行时 `sync` 滚动键维护，以及 CPU/GPU 一致基线。
+- 当前仍未实现：滚动条、惯性/平滑/吸附、滚动事件协议、分轴 `overflow-x`/`overflow-y`、`overflow: clip`、完整 CSS 滚动包含块、完整 CSS sticky、完整 CSS 固定包含块条件（`transform`/`filter`/`contain` 等）、`transform`/`translate`、grid、增量布局、稳定跨修订节点身份、平台输入路由与 IME、无障碍几何桥接等，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮尚未提交、尚未推送；当前变更仍为工作区未提交改动，交付审批与归档状态以 `.codex/delivery-state.json` 为准。
+
 ## 22. 2026-12-30：粘性定位与静态视觉基础迭代
 
 ### 22.1 完整质量门禁命令与结果

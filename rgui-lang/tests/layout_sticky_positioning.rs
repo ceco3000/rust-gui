@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, Inset, LayoutNode, LayoutTree, Length, Position, Selector,
-    SelectorPart, Style, StyleRule, StyleSheet, ViewNode,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, Inset, LayoutNode, LayoutTree,
+    Length, Position, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -749,5 +751,83 @@ fn hit_test_rejects_non_finite_points_and_uses_final_sticky_geometry() {
         command,
         DrawCommand::FillRect(fill) if fill.rect == sticky.border_box
     )));
+    assert_geometry_safe(&tree);
+}
+
+#[test]
+fn sticky_scroll_container_uses_scrolled_base_geometry_and_clips_to_container() {
+    let sheet = style! { "
+        .root { width: 100px; height: 80px; align-items: flex-start; }
+        .scroll { width: 50px; height: 50px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .spacer { width: 40px; height: 20px; flex-shrink: 0; }
+        .sticky { position: sticky; top: 0px; width: 40px; height: 10px; flex-shrink: 0; }
+        .tail { width: 40px; height: 100px; flex-shrink: 0; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="scroll" class="scroll">
+                <Panel id="spacer" class="spacer" />
+                <Panel id="sticky" class="sticky" />
+                <Panel id="tail" class="tail" />
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(100, 80));
+    let scroll_path = node_by_id(&base, "scroll").source_path.clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(100, 80),
+        &offsets,
+    );
+    let scroll = node_by_id(&tree, "scroll");
+    let sticky = node_by_id(&tree, "sticky");
+
+    assert_rect(scroll.border_box, Rect::new(0.0, 0.0, 50.0, 50.0));
+    assert_rect(sticky.border_box, Rect::new(0.0, 0.0, 40.0, 10.0));
+    assert_rect(sticky.clip_rect, Rect::new(0.0, 0.0, 50.0, 50.0));
+    assert_geometry_safe(&tree);
+}
+
+#[test]
+fn sticky_inside_fixed_subtree_ignores_external_scroll_viewport() {
+    let sheet = style! { "
+        .root { width: 100px; height: 100px; align-items: flex-start; }
+        .outer_scroll { width: 80px; height: 50px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .fixed_box { position: fixed; left: 0px; top: 0px; width: 80px; height: 100px; align-items: flex-start; flex-direction: column; }
+        .spacer { width: 40px; height: 80px; flex-shrink: 0; }
+        .sticky { position: sticky; bottom: 0px; width: 40px; height: 10px; flex-shrink: 0; }
+        .tail { width: 40px; height: 100px; flex-shrink: 0; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="outer_scroll" class="outer_scroll">
+                <Column id="fixed_box" class="fixed_box">
+                    <Panel class="spacer" />
+                    <Panel id="sticky" class="sticky" />
+                    <Panel class="tail" />
+                </Column>
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(100, 100));
+    let outer_path = node_by_id(&base, "outer_scroll").source_path.clone();
+    let offsets = BTreeMap::from([(outer_path, ScrollOffset { x: 0.0, y: 30.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(100, 100),
+        &offsets,
+    );
+
+    assert_rect(
+        node_by_id(&tree, "fixed_box").border_box,
+        Rect::new(0.0, 0.0, 80.0, 100.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "sticky").border_box,
+        Rect::new(0.0, 80.0, 40.0, 10.0),
+    );
     assert_geometry_safe(&tree);
 }

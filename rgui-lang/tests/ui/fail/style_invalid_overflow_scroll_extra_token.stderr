@@ -1,0 +1,5 @@
+error: 不支持的 overflow 值 'scroll extra'
+ --> tests/ui/fail/style_invalid_overflow_scroll_extra_token.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".x { overflow: scroll extra; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

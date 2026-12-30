@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{Clip, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, AlignItems, Inset, LayoutNode, LayoutTree, Length, Overflow,
-    Position, Selector, SelectorPart, Style, StyleRule, StyleSheet, ViewNode, ZIndex,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, AlignItems, Inset, LayoutNode,
+    LayoutTree, Length, Overflow, Position, ScrollOffset, Selector, SelectorPart, Style, StyleRule,
+    StyleSheet, ViewNode, ZIndex,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -766,6 +769,76 @@ fn fixed_content_box_is_absolute_containing_block_for_descendants() {
     assert_rect(
         node_by_id(&tree, "absolute_child").border_box,
         Rect::new(70.0, 55.0, 10.0, 10.0),
+    );
+    assert_geometry_safe(&tree);
+}
+
+#[test]
+fn fixed_descendants_escape_outer_scroll_and_internal_scroll_stays_local() {
+    let sheet = style! { "
+        .root { width: 100px; height: 100px; align-items: flex-start; }
+        .outer_scroll { width: 60px; height: 50px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .tall { width: 40px; height: 200px; flex-shrink: 0; }
+        .fixed_box { position: fixed; left: 70px; top: 10px; width: 50px; height: 40px; overflow: auto; align-items: flex-start; flex-direction: column; }
+        .fixed_child { width: 30px; height: 100px; flex-shrink: 0; }
+        .nested_fixed { position: fixed; left: 85px; top: 30px; width: 10px; height: 10px; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="outer_scroll" class="outer_scroll">
+                <Panel id="tall" class="tall" />
+                <Column id="fixed_box" class="fixed_box">
+                    <Panel id="fixed_child" class="fixed_child" />
+                    <Panel id="nested_fixed" class="nested_fixed" />
+                </Column>
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(100, 100));
+    let outer_path = node_by_id(&base, "outer_scroll").source_path.clone();
+    let fixed_path = node_by_id(&base, "fixed_box").source_path.clone();
+    let offsets = BTreeMap::from([
+        (outer_path, ScrollOffset { x: 0.0, y: 40.0 }),
+        (fixed_path, ScrollOffset { x: 0.0, y: 25.0 }),
+    ]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(100, 100),
+        &offsets,
+    );
+
+    assert_rect(
+        node_by_id(&tree, "outer_scroll").border_box,
+        Rect::new(0.0, 0.0, 60.0, 50.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "tall").border_box,
+        Rect::new(0.0, -40.0, 40.0, 200.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "fixed_box").border_box,
+        Rect::new(70.0, 10.0, 50.0, 40.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "fixed_box").clip_rect,
+        Rect::new(0.0, 0.0, 100.0, 100.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "fixed_child").border_box,
+        Rect::new(70.0, -15.0, 30.0, 100.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "fixed_child").clip_rect,
+        Rect::new(70.0, 10.0, 30.0, 40.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "nested_fixed").border_box,
+        Rect::new(85.0, 30.0, 10.0, 10.0),
+    );
+    assert_rect(
+        node_by_id(&tree, "nested_fixed").clip_rect,
+        Rect::new(0.0, 0.0, 100.0, 100.0),
     );
     assert_geometry_safe(&tree);
 }

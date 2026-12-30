@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
-    compute_layout, style, view, AlignItems, Inset, LayoutNode, LayoutTree, Length, Position,
-    Selector, SelectorPart, Style, StyleRule, StyleSheet, ViewNode,
+    compute_layout, compute_layout_with_scroll_offsets, style, view, AlignItems, Inset, LayoutNode,
+    LayoutTree, Length, Position, ScrollOffset, Selector, SelectorPart, Style, StyleRule,
+    StyleSheet, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -903,4 +906,45 @@ fn display_list_and_hit_test_share_final_geometry_and_z_index_order() {
         })
         .unwrap();
     assert_eq!(command.clip, Some(Clip::new(high.clip_rect)));
+}
+
+#[test]
+fn relative_offset_adds_to_ancestor_scroll_without_changing_layout_references() {
+    let sheet = style! { "
+        .root { width: 100px; height: 80px; align-items: flex-start; }
+        .scroll { width: 60px; height: 50px; overflow: scroll; align-items: flex-start; flex-direction: column; }
+        .relative { position: relative; left: 7px; top: 5px; width: 20px; height: 20px; padding: 3px; flex-shrink: 0; }
+        .tail { width: 40px; height: 100px; flex-shrink: 0; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Column id="scroll" class="scroll">
+                <Panel id="relative" class="relative" />
+                <Panel id="tail" class="tail" />
+            </Column>
+        </Row>
+    };
+    let base = compute_layout(&view_node, &sheet, RenderTarget::new(100, 80));
+    let scroll_path = node_by_id(&base, "scroll").source_path.clone();
+    let offsets = BTreeMap::from([(scroll_path, ScrollOffset { x: 0.0, y: 20.0 })]);
+    let tree = compute_layout_with_scroll_offsets(
+        &view_node,
+        &sheet,
+        RenderTarget::new(100, 80),
+        &offsets,
+    );
+    let base_relative = node_by_id(&base, "relative");
+    let relative = node_by_id(&tree, "relative");
+
+    assert_point(relative.relative_offset, Point::new(7.0, 5.0));
+    assert_point(relative.relative_offset, base_relative.relative_offset);
+    assert_rect(relative.border_box, Rect::new(7.0, -15.0, 20.0, 20.0));
+    assert_rect(relative.content_box, Rect::new(10.0, -12.0, 14.0, 14.0));
+    assert_rect(
+        node_by_id(&tree, "tail").border_box,
+        Rect::new(0.0, 0.0, 40.0, 100.0),
+    );
+    assert_eq!(relative.border_box.width, base_relative.border_box.width);
+    assert_eq!(relative.border_box.height, base_relative.border_box.height);
+    assert_geometry_safe(&tree);
 }
