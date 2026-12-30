@@ -357,3 +357,64 @@ fn apply_over_explicit_auto_overrides_inset_while_none_keeps_each_edge() {
     assert_eq!(resolved.bottom, Some(Inset::Auto));
     assert_eq!(resolved.left, Some(Inset::Auto));
 }
+
+#[test]
+fn absolute_position_is_public_reexported_and_matches_all_variants() {
+    assert_position_traits::<Position>();
+    let value = Position::Absolute;
+    let copied = value;
+    assert_eq!(value, copied);
+    assert_ne!(value, Position::Static);
+    assert_ne!(value, Position::Relative);
+    let label = match copied {
+        Position::Static => "static",
+        Position::Relative => "relative",
+        Position::Absolute => "absolute",
+    };
+    assert_eq!(label, "absolute");
+    assert_eq!(Style::default().position, None);
+    assert_eq!(Style::default().top, None);
+    assert_eq!(Style::default().right, None);
+    assert_eq!(Style::default().bottom, None);
+    assert_eq!(Style::default().left, None);
+}
+
+#[test]
+fn apply_over_absolute_and_none_preserve_independent_inset_fields() {
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+    let sheet = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                position: Some(Position::Relative),
+                top: Some(Inset::Px(1.0)),
+                right: Some(Inset::Px(2.0)),
+                bottom: Some(Inset::Px(3.0)),
+                left: Some(Inset::Px(4.0)),
+                width: Some(Length::Px(40.0)),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("override"),
+            style: Style {
+                position: Some(Position::Absolute),
+                top: Some(Inset::Auto),
+                bottom: Some(Inset::Percent(5.0)),
+                ..Style::default()
+            },
+        },
+    ]);
+    let resolved = sheet.resolve(&query);
+    assert_eq!(resolved.position, Some(Position::Absolute));
+    assert_eq!(resolved.top, Some(Inset::Auto));
+    assert_eq!(resolved.right, Some(Inset::Px(2.0)));
+    assert_eq!(resolved.bottom, Some(Inset::Percent(5.0)));
+    assert_eq!(resolved.left, Some(Inset::Px(4.0)));
+    assert_eq!(resolved.width, Some(Length::Px(40.0)));
+}

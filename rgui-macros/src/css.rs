@@ -125,6 +125,7 @@ enum ZIndexSpec {
 enum PositionSpec {
     Static,
     Relative,
+    Absolute,
 }
 
 #[derive(Clone, Copy)]
@@ -536,6 +537,7 @@ impl<'a> CssParser<'a> {
         match value {
             "static" => Ok(PositionSpec::Static),
             "relative" => Ok(PositionSpec::Relative),
+            "absolute" => Ok(PositionSpec::Absolute),
             _ => Err(self.error(format!("不支持的 position 值 '{value}'"))),
         }
     }
@@ -756,6 +758,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let position = expand_optional(style.position.map(|position| match position {
         PositionSpec::Static => quote! { rgui_lang::Position::Static },
         PositionSpec::Relative => quote! { rgui_lang::Position::Relative },
+        PositionSpec::Absolute => quote! { rgui_lang::Position::Absolute },
     }));
     let top = expand_optional(style.top.map(expand_inset));
     let right = expand_optional(style.right.map(expand_inset));

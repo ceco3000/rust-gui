@@ -698,6 +698,76 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 20. 2026-12-30：绝对定位与最近定位祖先包含块基础迭代
+
+### 20.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-absolute-positioning-foundation` 实现完成、交付审批前真实执行：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice --example layout_viewports
+cargo test -p rgui-vertical-slice --test vertical_slice absolute_positioning_renders_consistently_on_cpu_and_gpu -- --nocapture
+cargo metadata --no-deps --format-version 1
+openspec validate layout-absolute-positioning-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅有既有第三方依赖 `block v0.1.6`（经 `metal v0.31.0 -> wgpu-hal v24.0.4 -> wgpu v24.0.5` 引入）的 future-incompatibility 提示，按用户指令忽略且不修改依赖链。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `295 passed / 0 failed / 0 ignored`，包含新增绝对定位、样式宏、样式模型、依赖策略、双后端渲染和既有回归测试。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`9 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU 与 GPU 双后端完成，仅有上述第三方依赖提示。
+- `cargo run -p rgui-vertical-slice --example layout_viewports`：退出码 `0`，重新生成 7 组布局视口 CPU/GPU 渲染产物，仅有上述第三方依赖提示。
+- `cargo test -p rgui-vertical-slice --test vertical_slice absolute_positioning_renders_consistently_on_cpu_and_gpu -- --nocapture`：退出码 `0`，`1 passed / 0 failed / 5 filtered out`；输出 `absolute positioning max channel difference: 0`，未出现 `GpuUnavailable`，实际比较了绝对定位场景的 CPU/GPU 像素与关键采样点。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 仍为 `11` 个 package、`11` 个 workspace member；`Cargo.toml` 与 `Cargo.lock` 无变化，未新增 crate 或第三方依赖。
+- `openspec validate layout-absolute-positioning-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-absolute-positioning-foundation' is valid`（交付审批前执行）。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+
+### 20.2 CPU/GPU 渲染与兼容基线
+
+- `cargo run -p rgui-vertical-slice --example layout_viewports` 重新生成 `artifacts/renders/` 下 7 组、共 14 个 CPU/GPU PNG；重新计算得到的尺寸、字节数与 SHA-256 与本文件第 19 节基线逐项一致：
+  - `vertical-slice-cpu/gpu.png`：`320 x 200`、`4902` bytes、SHA-256 `d0cbc1627b0ba31d107686b6780bbaf0bf5a4a5c55bfeb52f18ead6d9760643f`
+  - `layout-desktop-cpu/gpu.png`：`320 x 200`、`7873` bytes、SHA-256 `752a4a9d1245870c69e35fe9f5626cba2818d01606adcf3ca16e023ffb1d3b87`
+  - `layout-mobile-cpu/gpu.png`：`720 x 1280`、`78621` bytes、SHA-256 `f04da2327a4fdad5efff1ec081087e79e925c2fddcd54c9991bf6edba40df39c`
+  - `layout-wrap-desktop-cpu/gpu.png`：`320 x 200`、`6795` bytes、SHA-256 `1e84f2f5519b829ae2b6f5173ab6409d4e501d63e2235f381ebdfd9554e8b733`
+  - `layout-wrap-mobile-cpu/gpu.png`：`720 x 1280`、`37456` bytes、SHA-256 `9d3733aa00d745561a7dafe1c7e42a5fbbf0550fe2435f8d7277c2832d467bc3`
+  - `box-model-desktop-cpu/gpu.png`：`320 x 200`、`6112` bytes、SHA-256 `3bd3f9bcb2fa4c497726341eb004812b073ce227e8c38206c18ff135da8a842d`
+  - `box-model-mobile-cpu/gpu.png`：`720 x 1280`、`47699` bytes、SHA-256 `b77ed0031f400d9b96d825e70dc1dea57fb1fd45318f9a32d2ea7afa2538553c`
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs` 新增 `absolute_positioning_renders_consistently_on_cpu_and_gpu`，在 `120 x 100` 内存视口中组合相对祖先偏移、绝对定位裁剪、自动拉伸、嵌套绝对节点、左右锚定与越界可见性；断言 CPU 关键采样点颜色、CPU/GPU 采样点一致以及整帧最大通道差 `0 <= 3`。该测试真实通过且未触发 `GpuUnavailable`。
+- 原有 `320 x 200` 垂直切片、相对定位、隐藏裁剪、层叠与视口示例 PNG 均保持既有字节数和哈希，未改变缺省或既有相对定位基线。
+
+### 20.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_absolute_positioning.rs`：共 `18` 项通过，覆盖公开 API 与五字段级联、最近相对/绝对祖先包含块、静态祖先与静态根回退、隐藏/视口外/零内容盒祖先、flex 脱离与固有尺寸排除、父子和源顺序身份、绝对轴拉伸（含计算出的 `Rect::new(25.0, 30.0, 160.0, 70.0)`）、`min/max`/`box-sizing`/零包含块、起始/终点/无侧/`Auto`/正负百分比锚定、绝对根、嵌套绝对与相对祖先累计一次、后代内容盒百分比/gap/相对 inset、最终几何驱动裁剪/可见性/显示/命中、末尾 flex 子项切换为绝对后的正常流与身份保持、`z-index` 分组与源先序、非有限 inset 与极端数值安全、复杂场景重复布局确定性。
+- `rgui-lang/src/layout.rs` 新增 `3` 项单元测试：`descendant_containing_block_tracks_positioned_content_boxes`、`non_finite_insets_normalize_to_specified_zero` 与 `resolve_absolute_axis_handles_stretch_origin_and_box_constraints`。
+- `rgui-lang/tests/style_model.rs`：共 `12` 项通过，新增 `absolute_position_is_public_reexported_and_matches_all_variants` 与 `apply_over_absolute_and_none_preserve_independent_inset_fields`。
+- `rgui-lang/tests/style_macro.rs`：共 `16` 项通过，新增 `style_macro_expands_absolute_and_last_position_wins`；`style_valid.rs` 新增 `position: absolute` 与重复声明最后生效的通过样例。
+- 编译失败夹具：`rgui-lang/tests/compile_fail.rs` 的 `1` 项驱动测试通过，trybuild 共 `3` 个合法通过样例与 `83` 个编译失败样例全部通过；删除旧 `style_invalid_position_absolute.{rs,stderr}`，新增 `style_invalid_position_absolute_case` 与 `style_invalid_position_absolute_extra_token` 两组失败夹具，继续验证 `fixed`、`sticky`、空值、错误大小写及额外 token 的诊断。
+- `apps/rgui-vertical-slice/tests/vertical_slice.rs`：共 `6` 项通过，新增上述 CPU/GPU 绝对定位一致性测试。
+- 既有回归：`layout_tree` `12`、`hit_testing` `12`、`layout_stacking_contexts` `16`、`layout_relative_positioning` `16`、`layout_overflow_clipping` `11`、`layout_box_model` `16`、`layout_spacing` `14`、`layout_flex_wrap` `17`、`layout_pipeline` `21` 与 `rgui-workspace-checks` `9` 全部通过。
+
+### 20.4 OpenSpec、任务与一致性说明
+
+- OpenSpec 变更 `layout-absolute-positioning-foundation` 在交付审批前通过严格校验，并在 `delivery_approved` 通过后归档至 `openspec/changes/archive/2026-12-30-layout-absolute-positioning-foundation/`；主规格已同步：`openspec/specs/layout-absolute-positioning/spec.md` 新增 `12` 条需求，`openspec/specs/layout-relative-positioning/spec.md` 修改 `5` 条需求，`openspec/specs/layout-tree-foundation/spec.md` 修改 `3` 条需求。三份变更规格合计 `20 Requirements / 58 Scenarios`（`layout-absolute-positioning` `12/30`、`layout-relative-positioning` `5/11`、`layout-tree-foundation` `3/17`），一致性复核报告逐条记录对应实现与测试证据。
+- 归档后校验真实结果：`openspec validate --archived --strict --no-interactive` 退出码 `0`（`Totals: 11 passed, 0 failed (11 items)`）；`openspec validate layout-absolute-positioning --type spec --strict --no-interactive` 与 `openspec validate layout-relative-positioning --type spec --strict --no-interactive` 均退出码 `0` 并报告规格有效；`openspec validate layout-tree-foundation --type spec --strict --no-interactive` 退出码 `1`，仅报告主规格 `requirements[2]`、`requirements[3]` 需求文本超过 `500` 字符的警告。该警告由已批准增量同步进入主规格，未修改已批准规格正文，作为剩余非阻塞 lint 风险登记；`git diff --check` 退出码 `0`。
+- 已批准规格文本（归档后位于 `openspec/changes/archive/2026-12-30-layout-absolute-positioning-foundation/specs/`）保持批准内容未修改，主规格由 OpenSpec 归档流程同步。
+- 规格笔误已记录：`openspec/changes/archive/2026-12-30-layout-absolute-positioning-foundation/specs/layout-absolute-positioning/spec.md` 的“两侧锚定与自动尺寸拉伸”场景在正文写位置为 `(30, 30)`，按同场景包含块 `(10, 20, 200, 100)` 与 `left: 10px; right: 20px; top: 5px; bottom: 15px; margin: 5px`，正确边框盒起点应为 `(25, 30)`、尺寸 `160 x 70`。实现、单元测试与 `absolute_stretch_solves_origin_25_30_and_size_160_70` 均按正确公式验证；因规格已获批准，本轮按要求不修改规格原文，仅在三份证据文档中明确登记。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-30-layout-absolute-positioning-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-30-layout-absolute-positioning-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- 归档后的任务清单 `openspec/changes/archive/2026-12-30-layout-absolute-positioning-foundation/tasks.md` 共 `29/29` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-30-layout-absolute-positioning-foundation.md` 执行状态更新为“已完成实现、验证与归档。”且全部 `73` 个步骤已勾选。
+- 归档后已重新记录一致性审计与归档证据，并将当前交付再次提交 `delivery_approved` 审批；最终阶段、下一门禁与审批状态以 `.codex/delivery-state.json` 的正式记录为准。第 1–19 节是历史迭代记录，本轮结论以第 20 节、两份审查报告与状态文件为准。
+
+### 20.5 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，不影响格式、Clippy、编译或测试退出码，按用户指令忽略。
+- 本轮 `ui = false`、`design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据来自真实 CPU/GPU 离屏渲染与测试断言，无 Chrome CDP 截图需求。
+- 本轮仅完成静态 `position: static|relative|absolute` 中的绝对定位基础子集，不代表完整 CSS 定位或完整 GUI 布局系统；固定/粘性定位、完整 CSS 包含块（`transform`/`filter`/`contain` 与滚动容器等）、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、分轴 `overflow`、`clip-path`、`transform`/`translate`、滚动、逻辑属性/RTL、grid、文本/图片固有尺寸、增量布局、稳定跨修订节点身份、输入路由/焦点系统与无障碍几何桥接仍明确未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮归档与主规格同步已完成，尚未提交、尚未推送；`layout-tree-foundation` 主规格的两条长需求警告与已批准绝对定位规格中的上述数值笔误保留为非阻塞风险，未改动批准文本。上述事实以本报告与审查执行时的 Git 工作区和交付状态为准。
+
 ## 19. 2026-12-29：相对定位与 inset 偏移基础迭代
 
 ### 19.1 完整质量门禁命令与结果

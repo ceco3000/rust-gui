@@ -572,3 +572,23 @@ fn style_macro_parses_position_and_signed_insets_into_typed_literals() {
     assert_eq!(overridden.bottom, Some(Inset::Percent(5.5)));
     assert_eq!(overridden.left, Some(Inset::Px(6.0)));
 }
+
+#[test]
+fn style_macro_expands_absolute_and_last_position_wins() {
+    let sheet = style! { "
+        .item {
+            position: relative;
+            top: -1.5;
+            right: +12px;
+            bottom: auto;
+            left: -25%;
+            position: absolute;
+        }
+    " };
+    let style = &sheet.rules()[0].style;
+    assert_eq!(style.position, Some(Position::Absolute));
+    assert_eq!(style.top, Some(Inset::Px(-1.5)));
+    assert_eq!(style.right, Some(Inset::Px(12.0)));
+    assert_eq!(style.bottom, Some(Inset::Auto));
+    assert_eq!(style.left, Some(Inset::Percent(-25.0)));
+}

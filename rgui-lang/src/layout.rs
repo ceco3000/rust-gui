@@ -43,6 +43,10 @@ fn normalize_inset(value: Option<Inset>) -> Option<Inset> {
     })
 }
 
+fn inset_is_specified(inset: Option<Inset>) -> bool {
+    matches!(inset, Some(Inset::Px(_) | Inset::Percent(_)))
+}
+
 fn resolve_inset_distance(inset: Option<Inset>, containing_extent: f32) -> Option<f64> {
     match inset? {
         Inset::Auto => None,
@@ -139,6 +143,69 @@ fn resolve_axis_border_size(
     )
 }
 
+#[derive(Debug, Clone, Copy)]
+struct AbsoluteAxisSolution {
+    origin: f32,
+    size: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_absolute_axis(
+    containing_start: f32,
+    containing_size: f32,
+    start: Option<Inset>,
+    end: Option<Inset>,
+    explicit: Option<Length>,
+    intrinsic_border_size: f32,
+    margin: f32,
+    padding: f32,
+    box_sizing: BoxSizing,
+    min: Option<Length>,
+    max: Option<Length>,
+) -> AbsoluteAxisSolution {
+    let cb_start = f64::from(clamped_coordinate(f64::from(containing_start)));
+    let cb_size = normalize_length(containing_size);
+    let containing = Some(cb_size);
+    let start_specified = inset_is_specified(start);
+    let end_specified = inset_is_specified(end);
+    let margin = f64::from(normalize_length(margin));
+
+    let size = if explicit.is_some() {
+        resolve_axis_border_size(explicit, 0.0, containing, padding, box_sizing, min, max)
+    } else if start_specified && end_specified {
+        let start_distance = resolve_inset_distance(start, cb_size).unwrap_or(0.0);
+        let end_distance = resolve_inset_distance(end, cb_size).unwrap_or(0.0);
+        let stretch = (f64::from(cb_size) - start_distance - end_distance - 2.0 * margin).max(0.0);
+        apply_border_constraints(
+            clamped_extent(stretch),
+            resolve_min_length(min, containing),
+            resolve_max_length(max, containing),
+        )
+    } else {
+        apply_border_constraints(
+            normalize_length(intrinsic_border_size),
+            resolve_min_length(min, containing),
+            resolve_max_length(max, containing),
+        )
+    };
+
+    let origin = if start_specified {
+        cb_start + resolve_inset_distance(start, cb_size).unwrap_or(0.0) + margin
+    } else if end_specified {
+        cb_start + f64::from(cb_size)
+            - resolve_inset_distance(end, cb_size).unwrap_or(0.0)
+            - margin
+            - f64::from(size)
+    } else {
+        cb_start + margin
+    };
+
+    AbsoluteAxisSolution {
+        origin: clamped_coordinate(origin),
+        size,
+    }
+}
+
 fn normalize_basis(value: Option<FlexBasis>) -> FlexBasis {
     match value {
         Some(FlexBasis::Px(length)) => FlexBasis::Px(normalize_length(length)),
@@ -210,6 +277,26 @@ fn intersect_or_empty(first: Rect, second: Rect) -> Rect {
     normalize_clip_rect(first)
         .intersection(normalize_clip_rect(second))
         .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0))
+}
+
+fn normalize_containing_block(rect: Rect) -> Rect {
+    Rect::new(
+        clamped_coordinate(f64::from(rect.x)),
+        clamped_coordinate(f64::from(rect.y)),
+        normalize_length(rect.width),
+        normalize_length(rect.height),
+    )
+}
+
+fn descendant_absolute_containing_block(
+    position: Position,
+    content_box: Rect,
+    inherited: Rect,
+) -> Rect {
+    match position {
+        Position::Static => inherited,
+        Position::Relative | Position::Absolute => normalize_containing_block(content_box),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -790,12 +877,49 @@ pub fn compute_layout<M>(
     let margin = root_norm.margin;
     let containing_width = Some(normalize_length(target_width));
     let containing_height = Some(normalize_length(target_height));
-    let available_width = clamped_extent(f64::from(target_width) - 2.0 * f64::from(margin));
-    let available_height = clamped_extent(f64::from(target_height) - 2.0 * f64::from(margin));
-    let width = root_norm.resolve_border_size(Axis::Width, available_width, containing_width);
-    let height = root_norm.resolve_border_size(Axis::Height, available_height, containing_height);
-    let origin = clamped_coordinate(f64::from(margin));
     let viewport = Rect::new(0.0, 0.0, target_width, target_height);
+    let root_box = if root_norm.position == Position::Absolute {
+        let horizontal = resolve_absolute_axis(
+            0.0,
+            target_width,
+            root_norm.left,
+            root_norm.right,
+            root_norm.width,
+            intrinsic_size(root, &root_style, sheet, &[], Axis::Width),
+            margin,
+            root_norm.padding,
+            root_norm.box_sizing,
+            root_norm.min(Axis::Width),
+            root_norm.max(Axis::Width),
+        );
+        let vertical = resolve_absolute_axis(
+            0.0,
+            target_height,
+            root_norm.top,
+            root_norm.bottom,
+            root_norm.height,
+            intrinsic_size(root, &root_style, sheet, &[], Axis::Height),
+            margin,
+            root_norm.padding,
+            root_norm.box_sizing,
+            root_norm.min(Axis::Height),
+            root_norm.max(Axis::Height),
+        );
+        Rect::new(
+            horizontal.origin,
+            vertical.origin,
+            horizontal.size,
+            vertical.size,
+        )
+    } else {
+        let available_width = clamped_extent(f64::from(target_width) - 2.0 * f64::from(margin));
+        let available_height = clamped_extent(f64::from(target_height) - 2.0 * f64::from(margin));
+        let width = root_norm.resolve_border_size(Axis::Width, available_width, containing_width);
+        let height =
+            root_norm.resolve_border_size(Axis::Height, available_height, containing_height);
+        let origin = clamped_coordinate(f64::from(margin));
+        Rect::new(origin, origin, width, height)
+    };
     let mut builder = LayoutBuilder {
         sheet,
         nodes: Vec::new(),
@@ -803,13 +927,14 @@ pub fn compute_layout<M>(
     };
     let root_id = builder.build_node(
         root,
-        Rect::new(origin, origin, width, height),
+        root_box,
         &root_style,
         TraversalContext {
             parent: None,
             source_path: Vec::new(),
             ancestors: &[],
             ancestor_clip: viewport,
+            absolute_containing_block: viewport,
             containing_width: target_width,
             containing_height: target_height,
         },
@@ -1017,6 +1142,7 @@ struct TraversalContext<'a, 'b> {
     source_path: Vec<usize>,
     ancestors: &'a [AncestorQuery<'b>],
     ancestor_clip: Rect,
+    absolute_containing_block: Rect,
     containing_width: f32,
     containing_height: f32,
 }
@@ -1098,6 +1224,7 @@ impl LayoutBuilder<'_> {
             source_path,
             ancestors,
             ancestor_clip,
+            absolute_containing_block,
             containing_width,
             containing_height,
         } = traversal;
@@ -1121,6 +1248,8 @@ impl LayoutBuilder<'_> {
         }
 
         let content = self.nodes[id.index()].content_box;
+        let next_absolute_containing_block =
+            descendant_absolute_containing_block(norm.position, content, absolute_containing_block);
         let child_ancestor_clip = match norm.overflow {
             Overflow::Hidden => intersect_or_empty(clip_rect, border_box),
             Overflow::Visible => clip_rect,
@@ -1176,13 +1305,28 @@ impl LayoutBuilder<'_> {
 
         let child_count = node.children.len();
         let mut resolved_children = Vec::with_capacity(child_count);
-        let mut flex_items = Vec::with_capacity(child_count);
-        let mut outer_main = Vec::with_capacity(child_count);
-        let mut hypothetical_cross = Vec::with_capacity(child_count);
-        let mut outer_cross = Vec::with_capacity(child_count);
         for child in &node.children {
             let child_style = resolve_style(child, self.sheet, &child_ancestors);
             let child_norm = NormalizedStyle::from_style(&child_style);
+            resolved_children.push((child, child_style, child_norm));
+        }
+        let mut normal_indices = Vec::with_capacity(child_count);
+        let mut absolute_indices = Vec::new();
+        for (index, (_, _, child_norm)) in resolved_children.iter().enumerate() {
+            if child_norm.position == Position::Absolute {
+                absolute_indices.push(index);
+            } else {
+                normal_indices.push(index);
+            }
+        }
+
+        let mut flex_items = Vec::with_capacity(normal_indices.len());
+        let mut outer_main = Vec::with_capacity(normal_indices.len());
+        let mut hypothetical_cross = Vec::with_capacity(normal_indices.len());
+        let mut outer_cross = Vec::with_capacity(normal_indices.len());
+        for &source_index in &normal_indices {
+            let (child, child_style, child_norm) = &resolved_children[source_index];
+            let child_norm = *child_norm;
             let main_border = match child_norm.flex_basis {
                 FlexBasis::Px(value) => child_norm.constrain(
                     main_axis,
@@ -1195,13 +1339,7 @@ impl LayoutBuilder<'_> {
                     }
                     None => child_norm.resolve_border_size(
                         main_axis,
-                        intrinsic_size(
-                            child,
-                            &child_style,
-                            self.sheet,
-                            &child_ancestors,
-                            main_axis,
-                        ),
+                        intrinsic_size(child, child_style, self.sheet, &child_ancestors, main_axis),
                         containing_size(main_axis),
                     ),
                 },
@@ -1225,13 +1363,7 @@ impl LayoutBuilder<'_> {
                 }
                 None => child_norm.resolve_border_size(
                     cross_axis,
-                    intrinsic_size(
-                        child,
-                        &child_style,
-                        self.sheet,
-                        &child_ancestors,
-                        cross_axis,
-                    ),
+                    intrinsic_size(child, child_style, self.sheet, &child_ancestors, cross_axis),
                     containing_size(cross_axis),
                 ),
             };
@@ -1239,11 +1371,11 @@ impl LayoutBuilder<'_> {
             outer_cross.push(f64::from(clamped_extent(
                 f64::from(cross_border) + 2.0 * margin,
             )));
-            resolved_children.push((child, child_style, child_norm));
         }
 
-        let mut positioning_order: Vec<usize> = (0..child_count).collect();
-        positioning_order.sort_by_key(|&index| (resolved_children[index].2.order, index));
+        let mut positioning_order: Vec<usize> = (0..normal_indices.len()).collect();
+        positioning_order
+            .sort_by_key(|&index| (resolved_children[normal_indices[index]].2.order, index));
         let lines = build_flex_lines(
             &positioning_order,
             &outer_main,
@@ -1299,7 +1431,7 @@ impl LayoutBuilder<'_> {
         for (line_index, line) in lines.iter().enumerate() {
             let line_items: Vec<FlexItem> = line
                 .iter()
-                .map(|&source_index| flex_items[source_index])
+                .map(|&normal_position| flex_items[normal_position])
                 .collect();
             let solution = resolve_flex_main(&line_items, content_main_size, main_gap);
             let (start_offset, extra_between) =
@@ -1312,7 +1444,8 @@ impl LayoutBuilder<'_> {
                 }
             };
             let mut cursor_main = content_main_start + start_offset;
-            for (line_position, &source_index) in line.iter().enumerate() {
+            for (line_position, &normal_position) in line.iter().enumerate() {
+                let source_index = normal_indices[normal_position];
                 let main_border = solution.sizes[line_position];
                 let child_norm = resolved_children[source_index].2;
                 let effective_align = match child_norm.align_self {
@@ -1332,7 +1465,7 @@ impl LayoutBuilder<'_> {
                         clamped_extent((final_cross - 2.0 * margin).max(0.0)),
                         containing_size(cross_axis),
                     ),
-                    None => hypothetical_cross[source_index],
+                    None => hypothetical_cross[normal_position],
                 };
                 let outer_cross_actual =
                     f64::from(clamped_extent(f64::from(cross_border) + 2.0 * margin));
@@ -1369,6 +1502,58 @@ impl LayoutBuilder<'_> {
             }
         }
 
+        let containing_block = normalize_containing_block(next_absolute_containing_block);
+        for &source_index in &absolute_indices {
+            let (child, child_style, child_norm) = &resolved_children[source_index];
+            let horizontal = resolve_absolute_axis(
+                containing_block.x,
+                containing_block.width,
+                child_norm.left,
+                child_norm.right,
+                child_norm.width,
+                intrinsic_size(
+                    child,
+                    child_style,
+                    self.sheet,
+                    &child_ancestors,
+                    Axis::Width,
+                ),
+                child_norm.margin,
+                child_norm.padding,
+                child_norm.box_sizing,
+                child_norm.min(Axis::Width),
+                child_norm.max(Axis::Width),
+            );
+            let vertical = resolve_absolute_axis(
+                containing_block.y,
+                containing_block.height,
+                child_norm.top,
+                child_norm.bottom,
+                child_norm.height,
+                intrinsic_size(
+                    child,
+                    child_style,
+                    self.sheet,
+                    &child_ancestors,
+                    Axis::Height,
+                ),
+                child_norm.margin,
+                child_norm.padding,
+                child_norm.box_sizing,
+                child_norm.min(Axis::Height),
+                child_norm.max(Axis::Height),
+            );
+            child_layouts.push((
+                source_index,
+                Rect::new(
+                    horizontal.origin,
+                    vertical.origin,
+                    horizontal.size,
+                    vertical.size,
+                ),
+            ));
+        }
+
         child_layouts.sort_by_key(|(source_index, _)| *source_index);
         let mut child_ids = Vec::with_capacity(child_count);
         for (index, ((child, child_style, _), (_, child_rect))) in
@@ -1385,6 +1570,7 @@ impl LayoutBuilder<'_> {
                     source_path: child_path,
                     ancestors: &child_ancestors,
                     ancestor_clip: child_ancestor_clip,
+                    absolute_containing_block: next_absolute_containing_block,
                     containing_width: content.width,
                     containing_height: content.height,
                 },
@@ -1417,9 +1603,6 @@ fn intrinsic_size<M>(
         return norm.resolve_border_size(axis, 0.0, None);
     }
     let padding_total = clamped_add(norm.padding, norm.padding);
-    if node.children.is_empty() {
-        return norm.constrain(axis, padding_total, None);
-    }
 
     let classes: Vec<&str> = node.classes.iter().map(String::as_str).collect();
     let mut child_ancestors = ancestors.to_vec();
@@ -1438,16 +1621,26 @@ fn intrinsic_size<M>(
         FlexDirection::Column => Axis::Height,
     };
     let is_main = axis == main_axis;
+    let mut flow_children = Vec::new();
+    for child in &node.children {
+        let child_style = resolve_style(child, sheet, &child_ancestors);
+        let child_norm = NormalizedStyle::from_style(&child_style);
+        if child_norm.position == Position::Absolute {
+            continue;
+        }
+        flow_children.push((child, child_style, child_norm));
+    }
+    if flow_children.is_empty() {
+        return norm.constrain(axis, padding_total, None);
+    }
     let gaps_total = if is_main {
-        clamped_mul(gap, node.children.len().saturating_sub(1))
+        clamped_mul(gap, flow_children.len().saturating_sub(1))
     } else {
         0.0
     };
 
     let mut content_size = 0.0_f32;
-    for child in &node.children {
-        let child_style = resolve_style(child, sheet, &child_ancestors);
-        let child_norm = NormalizedStyle::from_style(&child_style);
+    for (child, child_style, child_norm) in flow_children {
         let border = if is_main {
             match child_norm.flex_basis {
                 FlexBasis::Px(value) => child_norm.constrain(axis, normalize_length(value), None),
@@ -1558,5 +1751,132 @@ mod tests {
         assert_eq!(tree.hit_test(Point::new(25.0, 25.0)), Some(LayoutNodeId(1)));
         tree.nodes[1].visible = false;
         assert_eq!(tree.hit_test(Point::new(5.0, 5.0)), Some(LayoutNodeId(0)));
+    }
+
+    #[test]
+    fn descendant_containing_block_tracks_positioned_content_boxes() {
+        let inherited = Rect::new(0.0, 0.0, 320.0, 200.0);
+        let content = Rect::new(40.0, 30.0, 200.0, 100.0);
+
+        assert_eq!(
+            descendant_absolute_containing_block(Position::Static, content, inherited),
+            inherited
+        );
+        assert_eq!(
+            descendant_absolute_containing_block(Position::Relative, content, inherited),
+            content
+        );
+        assert_eq!(
+            descendant_absolute_containing_block(Position::Absolute, content, inherited),
+            content
+        );
+    }
+
+    #[test]
+    fn non_finite_insets_normalize_to_specified_zero() {
+        let inset = normalize_inset(Some(Inset::Px(f32::NAN)));
+        assert!(inset_is_specified(inset));
+        assert_eq!(resolve_inset_distance(inset, 200.0), Some(0.0));
+
+        let percent = normalize_inset(Some(Inset::Percent(f32::INFINITY)));
+        assert!(inset_is_specified(percent));
+        assert_eq!(resolve_inset_distance(percent, 200.0), Some(0.0));
+    }
+
+    #[test]
+    fn resolve_absolute_axis_handles_stretch_origin_and_box_constraints() {
+        let stretch = resolve_absolute_axis(
+            10.0,
+            200.0,
+            Some(Inset::Px(10.0)),
+            Some(Inset::Px(20.0)),
+            None,
+            0.0,
+            5.0,
+            9.0,
+            BoxSizing::ContentBox,
+            None,
+            None,
+        );
+        assert_eq!(stretch.origin, 25.0);
+        assert_eq!(stretch.size, 160.0);
+
+        let constrained = resolve_absolute_axis(
+            10.0,
+            200.0,
+            Some(Inset::Px(10.0)),
+            Some(Inset::Px(20.0)),
+            None,
+            0.0,
+            5.0,
+            0.0,
+            BoxSizing::BorderBox,
+            Some(Length::Px(170.0)),
+            None,
+        );
+        assert_eq!(constrained.size, 170.0);
+
+        let explicit_start = resolve_absolute_axis(
+            10.0,
+            200.0,
+            Some(Inset::Px(12.0)),
+            Some(Inset::Px(30.0)),
+            Some(Length::Px(50.0)),
+            0.0,
+            0.0,
+            0.0,
+            BoxSizing::BorderBox,
+            None,
+            None,
+        );
+        assert_eq!(explicit_start.origin, 22.0);
+        assert_eq!(explicit_start.size, 50.0);
+
+        let explicit_content = resolve_absolute_axis(
+            10.0,
+            200.0,
+            Some(Inset::Px(12.0)),
+            Some(Inset::Px(30.0)),
+            Some(Length::Px(50.0)),
+            0.0,
+            0.0,
+            5.0,
+            BoxSizing::ContentBox,
+            None,
+            None,
+        );
+        assert_eq!(explicit_content.size, 60.0);
+
+        let end_only = resolve_absolute_axis(
+            10.0,
+            200.0,
+            None,
+            Some(Inset::Px(20.0)),
+            Some(Length::Px(60.0)),
+            0.0,
+            4.0,
+            0.0,
+            BoxSizing::BorderBox,
+            None,
+            None,
+        );
+        assert_eq!(end_only.origin, 126.0);
+        assert_eq!(end_only.size, 60.0);
+
+        let no_sides = resolve_absolute_axis(
+            10.0,
+            200.0,
+            None,
+            None,
+            Some(Length::Px(30.0)),
+            0.0,
+            4.0,
+            0.0,
+            BoxSizing::BorderBox,
+            None,
+            None,
+        );
+        assert_eq!(no_sides.origin, 14.0);
+        assert_eq!(no_sides.size, 30.0);
     }
 }

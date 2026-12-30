@@ -237,3 +237,77 @@ fn relative_positioning_renders_consistently_on_cpu_and_gpu() {
         "relative positioning max channel diff: {max_diff}"
     );
 }
+
+#[test]
+fn absolute_positioning_renders_consistently_on_cpu_and_gpu() {
+    use rgui_graphics_core::RenderTarget;
+    use rgui_lang::{compute_layout, style, view, ViewNode};
+
+    let styles = style! { "
+        .root { width: 120px; height: 100px; align-items: flex-start; background-color: #000000; }
+        .rel { width: 0px; height: 0px; flex-shrink: 0; position: relative; left: 10px; top: 5px; }
+        .clip { position: absolute; left: 0px; top: 0px; width: 40px; height: 30px; overflow: hidden; background-color: #ff0000; }
+        .clip_child { position: absolute; left: 50px; top: 0px; width: 20px; height: 30px; background-color: #0000ff; }
+        .stretch { position: absolute; left: 40px; top: 20px; right: 20px; bottom: 10px; background-color: #00ff00; }
+        .badge { position: absolute; left: 30px; top: 30px; width: 20px; height: 10px; background-color: #ffff00; }
+        .sliver { position: absolute; right: 10px; top: 20px; width: 20px; height: 30px; background-color: #0000ff; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Row id="rel" class="rel">
+                <Row id="clip" class="clip"><Panel id="clip_child" class="clip_child" /></Row>
+            </Row>
+            <Row id="stretch" class="stretch"><Panel id="badge" class="badge" /></Row>
+            <Panel id="sliver" class="sliver" />
+        </Row>
+    };
+    let target = RenderTarget::new(120, 100);
+    let tree = compute_layout(&view_node, &styles, target);
+    let list = tree.display_list();
+    assert_eq!(list.target, target);
+    assert!(!list.commands.is_empty());
+
+    let cpu = CpuRenderer::new().render(&list).unwrap();
+    assert_eq!(cpu.target, target);
+    assert_eq!(cpu.pixel(1, 25), Some([0, 0, 0, 255]));
+    assert_eq!(cpu.pixel(20, 10), Some([255, 0, 0, 255]));
+    assert_eq!(cpu.pixel(50, 30), Some([0, 255, 0, 255]));
+    assert_eq!(cpu.pixel(75, 55), Some([255, 255, 0, 255]));
+    assert_eq!(cpu.pixel(95, 25), Some([0, 0, 255, 255]));
+    assert_eq!(cpu.pixel(115, 25), Some([0, 0, 0, 255]));
+    assert_eq!(cpu.pixel(65, 10), Some([0, 0, 0, 255]));
+
+    let mut gpu = match GpuRenderer::new() {
+        Ok(renderer) => renderer,
+        Err(RenderError::GpuUnavailable(reason)) => {
+            eprintln!("SKIP GPU absolute positioning: explicit GpuUnavailable: {reason}");
+            return;
+        }
+        Err(other) => panic!("unexpected GPU error: {other}"),
+    };
+    let gpu_frame = gpu.render(&list).unwrap();
+    assert_eq!(cpu.target, gpu_frame.target);
+    for (x, y) in [
+        (1, 25),
+        (20, 10),
+        (50, 30),
+        (75, 55),
+        (95, 25),
+        (115, 25),
+        (65, 10),
+    ] {
+        assert_eq!(cpu.pixel(x, y), gpu_frame.pixel(x, y));
+    }
+    let max_diff = cpu
+        .rgba8
+        .iter()
+        .zip(&gpu_frame.rgba8)
+        .map(|(left, right)| left.abs_diff(*right))
+        .max()
+        .unwrap_or(0);
+    eprintln!("absolute positioning max channel difference: {max_diff}");
+    assert!(
+        max_diff <= 3,
+        "absolute positioning max channel diff: {max_diff}"
+    );
+}

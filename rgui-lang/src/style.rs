@@ -88,6 +88,7 @@ pub enum ZIndex {
 pub enum Position {
     Static,
     Relative,
+    Absolute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

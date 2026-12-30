@@ -50,6 +50,17 @@ fn main() {
             bottom: -1.5;
             left: -25%;
         }
+        .position-absolute {
+            position: absolute;
+            top: auto;
+            right: +10px;
+            bottom: -1.5;
+            left: -25%;
+        }
+        .position-absolute-last-wins {
+            position: relative;
+            position: absolute;
+        }
         .position-override {
             position: relative;
             top: 007px;
