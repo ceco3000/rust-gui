@@ -371,6 +371,7 @@ fn absolute_position_is_public_reexported_and_matches_all_variants() {
         Position::Relative => "relative",
         Position::Absolute => "absolute",
         Position::Fixed => "fixed",
+        Position::Sticky => "sticky",
     };
     assert_eq!(label, "absolute");
     assert_eq!(Style::default().position, None);
@@ -434,6 +435,7 @@ fn fixed_position_is_public_reexported_and_cascades_independently() {
         Position::Relative => "relative",
         Position::Absolute => "absolute",
         Position::Fixed => "fixed",
+        Position::Sticky => "sticky",
     };
     assert_eq!(label, "fixed");
 
@@ -480,4 +482,75 @@ fn fixed_position_is_public_reexported_and_cascades_independently() {
     assert_eq!(resolved.bottom, Some(Inset::Auto));
     assert_eq!(resolved.left, Some(Inset::Px(-3.0)));
     assert_eq!(resolved.width, Some(Length::Px(40.0)));
+}
+
+#[test]
+fn position_sticky_is_public_copyable_and_matchable() {
+    let variants = [
+        Position::Static,
+        Position::Relative,
+        Position::Absolute,
+        Position::Fixed,
+        Position::Sticky,
+    ];
+    for (index, value) in variants.iter().copied().enumerate() {
+        let copied = value;
+        assert_eq!(value, copied);
+        assert_eq!(variants[index], value);
+        let matched = match value {
+            Position::Static => "static",
+            Position::Relative => "relative",
+            Position::Absolute => "absolute",
+            Position::Fixed => "fixed",
+            Position::Sticky => "sticky",
+        };
+        assert!(!matched.is_empty());
+    }
+    assert_eq!(Inset::Auto, Inset::Auto);
+    assert_eq!(Inset::Px(-4.5), Inset::Px(-4.5));
+    assert_eq!(Inset::Percent(25.0), Inset::Percent(25.0));
+    assert_eq!(Style::default().position, None);
+    assert_eq!(Style::default().top, None);
+    assert_eq!(Style::default().right, None);
+    assert_eq!(Style::default().bottom, None);
+    assert_eq!(Style::default().left, None);
+    assert_eq!(Length::Px(-1.0), Length::Px(-1.0));
+}
+
+#[test]
+fn sticky_overrides_position_without_disturbing_other_insets() {
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "override"],
+        ancestors: &[],
+    };
+    let base = StyleRule {
+        selector: class_selector("base"),
+        style: Style {
+            position: Some(Position::Relative),
+            top: Some(Inset::Px(1.0)),
+            right: Some(Inset::Percent(25.0)),
+            bottom: Some(Inset::Px(3.0)),
+            left: Some(Inset::Auto),
+            ..Style::default()
+        },
+    };
+    let over = StyleRule {
+        selector: class_selector("override"),
+        style: Style {
+            position: Some(Position::Sticky),
+            top: None,
+            right: Some(Inset::Px(7.0)),
+            bottom: None,
+            left: Some(Inset::Px(9.0)),
+            ..Style::default()
+        },
+    };
+    let merged = StyleSheet::new(vec![base, over]).resolve(&query);
+    assert_eq!(merged.position, Some(Position::Sticky));
+    assert_eq!(merged.top, Some(Inset::Px(1.0)));
+    assert_eq!(merged.right, Some(Inset::Px(7.0)));
+    assert_eq!(merged.bottom, Some(Inset::Px(3.0)));
+    assert_eq!(merged.left, Some(Inset::Px(9.0)));
 }

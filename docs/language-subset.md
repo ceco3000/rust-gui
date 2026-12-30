@@ -82,11 +82,11 @@
 | `align-self` | `auto`、`stretch`、`flex-start`、`flex-end`、`center` | 子项交叉轴对齐；`auto` 回退父级 `align-items` |
 | `order` | 可选 `+`/`-` 加 ASCII 十进制整数，解析为 `i32` | 视觉定位顺序；不重排布局树 |
 | `z-index` | `auto`，或可选 `+`/`-` 加 ASCII 十进制 `i32` 整数 | 静态层叠顺序与层叠上下文；当前不包含定位、滚动或完整 CSS 层叠阶段 |
-| `position` | `static`、`relative`、`absolute`、`fixed` | 静态、相对、绝对与固定定位基础；缺省 `static`；`relative` 启用本地视觉偏移，`absolute` 启用到最近定位祖先包含块的轴求解，`fixed` 始终以目标视口为包含块并脱离父级正常流 |
-| `top` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 上侧 inset：`relative` 正值向下、负值反向；`absolute`/`fixed` 作为上边界锚定；裸数字按 `px` |
-| `right` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 右侧 inset：`relative` 正值向左、负值反向；`absolute`/`fixed` 作为右边界锚定；裸数字按 `px` |
-| `bottom` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 下侧 inset：`relative` 正值向上、负值反向；`absolute`/`fixed` 作为下边界锚定；裸数字按 `px` |
-| `left` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 左侧 inset：`relative` 正值向右、负值反向；`absolute`/`fixed` 作为左边界锚定；裸数字按 `px` |
+| `position` | `static`、`relative`、`absolute`、`fixed`、`sticky` | 静态、相对、绝对、固定与粘性定位基础；缺省 `static`；`relative` 启用本地视觉偏移，`absolute` 启用到最近定位祖先包含块的轴求解，`fixed` 始终以目标视口为包含块并脱离父级正常流，`sticky` 继续参与正常流，仅在最终视觉阶段按目标视口与父正常流 `content_box` 逐轴求解位移 |
+| `top` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 上侧 inset：`relative` 正值向下、负值反向；`absolute`/`fixed` 作为上边界锚定；`sticky` 作为纵向起始侧视觉边界；裸数字按 `px` |
+| `right` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 右侧 inset：`relative` 正值向左、负值反向；`absolute`/`fixed` 作为右边界锚定；`sticky` 作为横向终点侧视觉边界；裸数字按 `px` |
+| `bottom` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 下侧 inset：`relative` 正值向上、负值反向；`absolute`/`fixed` 作为下边界锚定；`sticky` 作为纵向终点侧视觉边界；裸数字按 `px` |
+| `left` | `auto`，或可选 `+`/`-` 的有符号 `px`/百分比/裸数字 | 左侧 inset：`relative` 正值向右、负值反向；`absolute`/`fixed` 作为左边界锚定；`sticky` 作为横向起始侧视觉边界；裸数字按 `px` |
 | `border-width` | 非负数字或带 `px` 的非负数字 | 边框宽度；仅绘制，编译期拒绝百分比 |
 | `border-radius` | 非负数字或带 `px` 的非负数字 | 圆角半径；编译期拒绝百分比 |
 | `background-color` | `transparent`、`#rrggbb`、`#rrggbbaa` | 背景色 |
@@ -101,7 +101,7 @@
 - `flex-wrap`、`align-content` 与 `align-self` 只接受表中列出的静态关键字，未知关键字在编译期报错。
 - `order` 只接受可选 `+` 或 `-` 前缀加至少一位 ASCII 十进制数字，整数值必须落在 `i32` 范围；小数、单位、空值、额外 token、非法符号组合与超出 `i32` 的正负整数均在编译期报错，展开为 `Option<i32>` 字面量，不生成运行期解析路径。
 - `z-index` 只接受精确小写的 `auto` 或可选 `+`/`-` 前缀加至少一位 ASCII 十进制数字，整数值必须完整落在 `i32` 范围并展开为 `Option<ZIndex>` 字面量。`+0` 与 `-0` 归一化为 `ZIndex::Integer(0)`，允许前导零（如 `007`）与 `i32::MIN`/`i32::MAX`；空值、小数、指数、单位、百分数、十六进制、下划线、符号与数字间空白、错误大小写、`none`/`initial`/`inherit`/`unset` 关键字以及正负溢出整数均在编译期报错，诊断包含 `z-index` 语境，不生成运行期解析路径。
-- `position` 只接受精确小写的 `static`、`relative`、`absolute` 与 `fixed`，展开为 `Option<Position>` 字面量；`sticky`、空值、错误大小写（如 `ABSOLUTE`、`FIXED`）、额外 token 与任何未知关键字均在编译期报错，诊断包含 `position` 语境。
+- `position` 只接受精确小写的 `static`、`relative`、`absolute`、`fixed` 与 `sticky`，展开为 `Option<Position>` 字面量；空值、错误大小写（如 `STICKY`、`FIXED`）、额外 token 与任何未知关键字均在编译期报错，诊断包含 `position` 语境。
 - `top`/`right`/`bottom`/`left` 只接受精确小写的 `auto`，或可选单个 `+`/`-` 前缀加至少一位 ASCII 数字、至多一个小数点、可选 `px`/`%` 后缀的有符号数值；裸数字按 `px` 解释，`+0`/`-0` 归一化为数值零，允许前导零与 `.5` 形式，展开为 `Option<Inset>` 字面量。该独立 inset 解析不复用、也不放宽既有非负 `Length` 契约：空值、`AUTO` 等错误大小写、`calc()`、`em`/`rem`/`vw` 等单位、指数、十六进制、下划线、多小数点、符号或单位前空白、`NaN`/`infinite`、溢出 `f32` 的数值与额外 token 均在编译期报错，诊断包含对应属性语境。
 - 同一规则内重复声明同一属性时，以最后一条声明为准，展开为单个字段值。
 - `transparent` 展开为 `Color::rgba(0, 0, 0, 0)`；十六进制颜色必须为 6 位或 8 位十六进制数字。
@@ -110,10 +110,10 @@
 ### 3.3 生成语义与级联
 
 - 生成 `rgui_lang::StyleSheet::new(vec![StyleRule { selector, style }])`，规则保持书写顺序。
-- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段执行 `other.or(self)` 合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；显式 `Length::Px(0)`、`Length::Percent(0)`、`BoxSizing::ContentBox`、`BoxSizing::BorderBox`、`Overflow::Visible`、`Overflow::Hidden`、`FlexBasis::Auto`、显式 `order: Some(0)`、`align_self: Some(AlignSelf::Auto)`、`ZIndex::Auto`、`ZIndex::Integer(_)`、`Position::Static`、`Position::Relative`、`Position::Absolute`、`Position::Fixed` 与 `Inset::Auto`/`Inset::Px(_)`/`Inset::Percent(_)` 都可以覆盖先前的具体值，未声明字段保留前值。`gap` 与 `row_gap` / `column_gap` 分属不同字段，声明其中一个不会清除另一个；`position` 与四边 inset 也分属独立字段。
+- `StyleSheet::resolve` 按声明顺序遍历规则，经 `Style::apply_over` 逐字段执行 `other.or(self)` 合并：后匹配规则的已声明字段覆盖先前字段，未声明字段保持 `None`；显式 `Length::Px(0)`、`Length::Percent(0)`、`BoxSizing::ContentBox`、`BoxSizing::BorderBox`、`Overflow::Visible`、`Overflow::Hidden`、`FlexBasis::Auto`、显式 `order: Some(0)`、`align_self: Some(AlignSelf::Auto)`、`ZIndex::Auto`、`ZIndex::Integer(_)`、`Position::Static`、`Position::Relative`、`Position::Absolute`、`Position::Fixed`、`Position::Sticky` 与 `Inset::Auto`/`Inset::Px(_)`/`Inset::Percent(_)` 都可以覆盖先前的具体值，未声明字段保留前值。`gap` 与 `row_gap` / `column_gap` 分属不同字段，声明其中一个不会清除另一个；`position` 与四边 inset 也分属独立字段。
 - `StyleSheet::merge` 按传入顺序拼接规则，用于复合组件组合多个组件的样式表。
 
-直接构造 `Style` 的旧调用方需要把长度字段从 `Option<f32>` 迁移为 `Option<Length>`，例如把 `width: Some(120.0)` 改为 `width: Some(Length::Px(120.0))`，或使用 `Length::Percent(...)`；`Length`、`BoxSizing`、`Overflow`、`ZIndex`、`Position::{Static, Relative, Absolute, Fixed}` 与 `Inset` 由 `rgui_lang` 重导出。`Style.overflow` 缺省为 `None`，布局将其解释为 `Overflow::Visible`；`Style.z_index` 缺省为 `None`，布局将其解释为 `ZIndex::Auto`；`Style.position` 与 `top`/`right`/`bottom`/`left` 缺省为 `None`，布局分别解释为 `Position::Static` 与 `Inset::Auto`。`ZIndex` 保持 `Debug + Clone + Copy + PartialEq + Eq`，`Position` 保持 `Debug + Clone + Copy + PartialEq + Eq`，`Inset` 保持 `Debug + Clone + Copy + PartialEq`，均可从根模块构造与匹配。`style!` 中既有的裸数字与 `px` 写法保持兼容，不需要改写。
+直接构造 `Style` 的旧调用方需要把长度字段从 `Option<f32>` 迁移为 `Option<Length>`，例如把 `width: Some(120.0)` 改为 `width: Some(Length::Px(120.0))`，或使用 `Length::Percent(...)`；`Length`、`BoxSizing`、`Overflow`、`ZIndex`、`Position::{Static, Relative, Absolute, Fixed, Sticky}` 与 `Inset` 由 `rgui_lang` 重导出。`Style.overflow` 缺省为 `None`，布局将其解释为 `Overflow::Visible`；`Style.z_index` 缺省为 `None`，布局将其解释为 `ZIndex::Auto`；`Style.position` 与 `top`/`right`/`bottom`/`left` 缺省为 `None`，布局分别解释为 `Position::Static` 与 `Inset::Auto`。`ZIndex` 保持 `Debug + Clone + Copy + PartialEq + Eq`，`Position` 保持 `Debug + Clone + Copy + PartialEq + Eq`，`Inset` 保持 `Debug + Clone + Copy + PartialEq`，均可从根模块构造与匹配。`style!` 中既有的裸数字与 `px` 写法保持兼容，不需要改写。
 
 新增属性的缺省语义如下：
 
@@ -137,13 +137,13 @@
 | `order` | `0` |
 | `z-index` | `auto`（`Style.z_index` 缺省 `None`） |
 | `position` | `static`（`Style.position` 缺省 `None`） |
-| `top` / `right` / `bottom` / `left` | `auto`（`Style` 对应字段缺省 `None`；`position: relative` 解析视觉偏移，`position: absolute` 与 `position: fixed` 参与轴求解） |
+| `top` / `right` / `bottom` / `left` | `auto`（`Style` 对应字段缺省 `None`；`position: relative` 解析视觉偏移，`position: absolute` 与 `position: fixed` 参与轴求解，`position: sticky` 参与最终视觉位移求解） |
 
-- `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列 flex 布局、相对定位视觉平移、绝对/固定定位轴求解与矩形绘制命令。
-- 当前实现多行盒模型与约束基础子集：`margin`、`padding`、`gap`/`row-gap`/`column-gap`、`Length::Px` 与 `Length::Percent` 宽高及 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self`、稳定视觉排序 `order`、单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪、静态 `z-index` 与层叠上下文基础（根始终建立层叠上下文，非根仅显式整数创建上下文，按负整数、正常流、正整数三组稳定排序，显式上下文原子化且内部 `z-index` 不逃逸），以及定位基础：`position: static|relative|absolute|fixed`；`relative` 按方向与同轴优先级解析本地视觉偏移，正常流不重排；`absolute` 使用最近 `relative`/`absolute` 祖先正常流内容盒或目标视口，脱离 flex 正常流并保留源树关系，按起始/终点锚定、自动尺寸拉伸、`margin`、`box-sizing` 与 `min/max` 求解轴几何；`fixed` 始终以目标视口为包含块并脱离父级正常流，固定子树隔离祖先相对偏移与隐藏裁剪，嵌套固定重新锚定视口，固定节点求解后的内容盒继续作为后代绝对定位的最近定位祖先；`fixed` 不自动创建层叠上下文，且最终几何统一驱动裁剪、可见性、显示与命中。
+- `rgui-lang::compute_layout` 与 `build_display_list` 根据 `Tag`、类、ID 与祖先链解析样式，生成行/列 flex 布局、相对定位视觉平移、绝对/固定定位轴求解、粘性位移累计与矩形绘制命令。
+- 当前实现多行盒模型与约束基础子集：`margin`、`padding`、`gap`/`row-gap`/`column-gap`、`Length::Px` 与 `Length::Percent` 宽高及 `min/max` 约束、`box-sizing`（`border-box`/`content-box`）、像素 `flex-basis`、`flex-grow`/`flex-shrink` 每行独立分配、六种 `justify-content`、四种 `align-items`、`flex-wrap`（`nowrap`/`wrap`/`wrap-reverse`）、七种 `align-content`、五种 `align-self`、稳定视觉排序 `order`、单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪、静态 `z-index` 与层叠上下文基础（根始终建立层叠上下文，非根仅显式整数创建上下文，按负整数、正常流、正整数三组稳定排序，显式上下文原子化且内部 `z-index` 不逃逸），以及定位基础：`position: static|relative|absolute|fixed|sticky`；`relative` 按方向与同轴优先级解析本地视觉偏移，正常流不重排；`absolute` 使用最近 `relative`/`absolute`/`fixed`/`sticky` 祖先正常流内容盒或目标视口，脱离 flex 正常流并保留源树关系，按起始/终点锚定、自动尺寸拉伸、`margin`、`box-sizing` 与 `min/max` 求解轴几何；`fixed` 始终以目标视口为包含块并脱离父级正常流，固定子树隔离祖先相对偏移与隐藏裁剪，嵌套固定重新锚定视口，固定节点求解后的内容盒继续作为后代绝对定位的最近定位祖先；`sticky` 参与正常流与 flex 分配，在未移位正常流快照上按目标视口与父正常流 `content_box` 逐轴求解位移，视觉阶段累计到自身及后代并在固定节点处隔离祖先累计，作为绝对包含块时保持未移位内容盒；`sticky` 不重置祖先隐藏裁剪、不自动创建层叠上下文，最终几何统一驱动裁剪、可见性、显示与命中。
 - 百分比宽高、`min/max` 与间距相对于包含块解析：根节点使用目标视口，子项使用直接父容器同物理轴的 `content_box`；`row-gap`/`column-gap` 优先于 `gap`，未声明时回退 `gap`。`box-sizing: content-box` 的显式尺寸先加 `2 * padding` 得到边框盒候选，再应用边框盒 `min/max`；`border-width` 仍仅用于绘制，`flex-basis: Px` 仍按边框盒基值处理。
 - 无确定包含块时，`intrinsic_size` 中的百分比宽高、百分比 `min-*` 与百分比间距贡献 `0`，百分比 `max-*` 不施加约束；主轴累加子项外框贡献并计入 `(n - 1) * 主轴间距`，交叉轴取最大子项贡献且不计间距。`flex-wrap`、`align-content`、`align-self` 与 `order` 不改变固有尺寸推断。
-- 本轮仍不代表完整 CSS flex、overflow、定位或层叠系统：百分比仅支持宽高、四向 `min/max`、间距与 inset 偏移，`padding`、`margin`、`border-width`、`border-radius` 与 `flex-basis` 仍只接受像素；`overflow` 仅支持单值 `visible`/`hidden` 的 `border_box` 后代裁剪，不支持 `overflow-x`/`overflow-y`、`auto`/`scroll`/`clip`、滚动偏移与滚动条、`clip-path` 或遮罩；不支持 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`direction`/书写模式或网格布局；定位支持 `static`、`relative`、`absolute` 与 `fixed` 基础，但仍不支持 `sticky`、完整 CSS 固定包含块条件（`transform`/`filter`/`contain`/滚动容器）、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、`transform`/`translate` 或逻辑属性/RTL；`z-index` 当前只在非增量静态树中生效，不支持完整 CSS 层叠阶段，以及 `opacity`/`transform`/`isolation` 等触发层叠上下文的能力。
+- 本轮仍不代表完整 CSS flex、overflow、定位或层叠系统：百分比仅支持宽高、四向 `min/max`、间距与 inset 偏移，`padding`、`margin`、`border-width`、`border-radius` 与 `flex-basis` 仍只接受像素；`overflow` 仅支持单值 `visible`/`hidden` 的 `border_box` 后代裁剪，不支持 `overflow-x`/`overflow-y`、`auto`/`scroll`/`clip`、滚动偏移与滚动条、`clip-path` 或遮罩；不支持 `em`/`rem`/`calc()`、`auto` 外边距/约束、宽高比、基线对齐、wrap-aware 固有尺寸、`direction`/书写模式或网格布局；定位支持 `static`、`relative`、`absolute`、`fixed` 与 `sticky` 的静态基础，但仍不支持滚动与滚动容器、完整 CSS sticky、完整 CSS 固定包含块条件（`transform`/`filter`/`contain`）、自动对齐/自动外边距、完整 shrink-to-fit、块格式化上下文、`transform`/`translate` 或逻辑属性/RTL；`z-index` 当前只在非增量静态树中生效，不支持完整 CSS 层叠阶段，以及 `opacity`/`transform`/`isolation` 等触发层叠上下文的能力。
 
 ## 4. `script!` 静态行为宏
 
@@ -186,7 +186,7 @@
 
 - `rgui-lang/tests/compile_fail.rs` 使用 `trybuild` 同时运行合法编译通过与非法编译失败用例。
 - 合法通过样例：`view_valid.rs`、`style_valid.rs`、`script_valid.rs`。
-- 非法失败样例覆盖：未知标签、未知属性、非法嵌套、闭合标签不匹配、非法颜色、未知样式属性、不支持的选择器、新增布局属性的负数/百分比/非法单位/未知关键字/缺少值/额外 token、`overflow` 的空值/`auto`/`scroll`/`clip`/大写/额外 token/`overflow-x`/`overflow-y`、`z-index` 的空值/小数/指数/单位/百分比/十六进制/下划线/错误大小写/全局关键字/正负溢出/非法属性名、`position` 的空值/`sticky`/错误大小写（`style_invalid_position_fixed_case`、`style_invalid_position_absolute_case`）/额外 token（`style_invalid_position_fixed_extra_token`、`style_invalid_position_absolute_extra_token`）/未知值（`style_invalid_position_fixedx`），以及 `top`/`right`/`bottom`/`left` inset 的空值/错误大小写 `AUTO`/`calc()`/`em`/`rem`/`vw`/指数/十六进制/下划线/多小数点/符号或单位前空白/`NaN`/`infinite`/溢出 `f32`/额外 token，还包括 `script!` 中 `eval`/循环/未声明标识符/类型不匹配。
+- 非法失败样例覆盖：未知标签、未知属性、非法嵌套、闭合标签不匹配、非法颜色、未知样式属性、不支持的选择器、新增布局属性的负数/百分比/非法单位/未知关键字/缺少值/额外 token、`overflow` 的空值/`auto`/`scroll`/`clip`/大写/额外 token/`overflow-x`/`overflow-y`、`z-index` 的空值/小数/指数/单位/百分比/十六进制/下划线/错误大小写/全局关键字/正负溢出/非法属性名、`position` 的空值/错误大小写（`style_invalid_position_sticky_title_case`、`style_invalid_position_fixed_case`、`style_invalid_position_absolute_case`）/额外 token（`style_invalid_position_sticky_extra_token`、`style_invalid_position_fixed_extra_token`、`style_invalid_position_absolute_extra_token`）/未知值（`style_invalid_position_sticky_case`、`style_invalid_position_sticky_custom`、`style_invalid_position_stickyx`、`style_invalid_position_fixedx`、`style_invalid_position_unknown`），以及 `top`/`right`/`bottom`/`left` inset 的空值/错误大小写 `AUTO`/`calc()`/`em`/`rem`/`vw`/指数/十六进制/下划线/多小数点/符号或单位前空白/`NaN`/`infinite`/溢出 `f32`/额外 token，还包括 `script!` 中 `eval`/循环/未声明标识符/类型不匹配。
 - 单元测试额外验证 `script!` 拒绝全部循环、动态标识符、`match`、闭包、`unsafe`、宏调用、本地项定义，以及允许本地绑定与索引访问。
 - 宏单元测试位于 `rgui-macros/src/script.rs` 与各宏模块，宏诊断由 Rust 编译器直接输出并指向源码位置。
 

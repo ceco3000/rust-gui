@@ -90,6 +90,7 @@ pub enum Position {
     Relative,
     Absolute,
     Fixed,
+    Sticky,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

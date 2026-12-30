@@ -698,6 +698,74 @@ cargo metadata --no-deps --format-version 1
 - 本轮仅完成单值 `overflow: visible|hidden` 的 `border_box` 后代裁剪基础子集，不代表完整 GUI 布局或滚动系统；滚动偏移、滚动条、`overflow-x`/`overflow-y`、`overflow: auto|scroll|clip`、`clip-path`、遮罩与圆角裁剪、`z-index`/层叠上下文、`em`/`rem`/`calc()`、百分比 `padding`/`margin`/`flex-basis`/`border-width`/`border-radius`、`auto` 约束、宽高比、完整 flex 剩余能力、grid、定位、RTL/逻辑属性、DPI、文本/图片固有尺寸、增量布局与稳定节点身份、输入路由与焦点等仍未实现，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
 - 本轮归档与主规格同步已完成，尚未提交、尚未推送；归档证据与最终交付门禁状态以 `.codex/delivery-state.json` 为准。上述事实以本报告执行时的 Git 工作区与交付状态为准。
 
+## 22. 2026-12-30：粘性定位与静态视觉基础迭代
+
+### 22.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-sticky-positioning-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-sticky-verify/`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-sticky-positioning-foundation --strict --no-interactive
+git diff --check
+cargo test -p rgui-lang --test layout_sticky_positioning
+cargo test -p rgui-vertical-slice --test sticky_vertical_slice -- --nocapture
+cargo test -p rgui-lang --test style_model
+cargo test -p rgui-lang --test style_macro
+cargo test -p rgui-lang --test compile_fail -- --nocapture
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `62` 个 test-result 分组，`337 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `5` 个 test-result 分组，`9 passed / 0 failed`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，仅作为双后端垂直切片入口可运行证据，不单独作为 GPU 像素一致性证据。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，workspace 仍为 `11` 个 package、`11` 个 workspace member；`Cargo.toml` 与 `Cargo.lock` 未修改。
+- `openspec validate layout-sticky-positioning-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-sticky-positioning-foundation' is valid`。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `cargo test -p rgui-lang --test layout_sticky_positioning`：退出码 `0`，`17 passed / 0 failed`。
+- `cargo test -p rgui-vertical-slice --test sticky_vertical_slice -- --nocapture`：退出码 `0`，`2 passed / 0 failed`；输出 `sticky scene max channel difference: 0`，未出现 `GpuUnavailable`。
+- `cargo test -p rgui-lang --test style_model`：退出码 `0`，`15 passed / 0 failed`。
+- `cargo test -p rgui-lang --test style_macro`：退出码 `0`，`18 passed / 0 failed`。
+- `cargo test -p rgui-lang --test compile_fail -- --nocapture`：退出码 `0`，驱动测试通过；trybuild 的 `5` 个通过夹具与 `90` 个失败夹具共 `95` 个夹具全部通过。
+
+### 22.2 CPU/GPU 渲染与兼容基线
+
+- `apps/rgui-vertical-slice/tests/sticky_vertical_slice.rs` 的 `sticky_scene_displays_expected_final_geometry_and_is_cpu_gpu_consistent` 使用 `sticky_positioning_layout` 与 `sticky_positioning_display_list` 构造包含顶部/左侧粘性位移、父内容盒约束、隐藏裁剪与正负 `z-index` 重叠的静态场景；测试同时断言最终 `border_box`、`clip_rect`、CPU 采样像素、GPU 采样像素及逐像素最大通道差 `<= 3`，真实输出 `sticky scene max channel difference: 0` 且无 `GpuUnavailable`。
+- GPU 像素一致性结论只取自上述真实带 `--nocapture` 的测试，不从 `cargo run -p rgui-vertical-slice -- --backend both` 泛化。
+- `cargo test --workspace --all-features` 的 `337 passed` 与 `rgui-workspace-checks` 的 `9 passed` 覆盖既有布局、宏、组件、依赖方向、运行期红线与 CPU/GPU 回归基线；本轮未修改依赖清单、渲染器接口或后端实现。
+- 本轮 `ui = false`、`design_change = false`，不改变结构性视觉设计，不新增网页或原生窗口；渲染证据来自真实 CPU/GPU 离屏渲染测试，无 Chrome CDP 截图需求。
+
+### 22.3 新增与更新测试覆盖
+
+- `rgui-lang/tests/layout_sticky_positioning.rs` 共 `17` 项，覆盖：正常流/flex/`order`/`gap`/`grow`/`shrink`/交叉轴/父与固有尺寸、源树身份与重复布局（`sticky_matches_static_normal_flow_for_flex_sizing_order_and_gap`、`sticky_column_gap_grow_shrink_stretch_and_intrinsic_sizes_match_static`、`sticky_retains_node_ids_source_paths_direct_children_and_source_order`、`nested_sticky_thresholds_use_unshifted_normal_flow_geometry`）；同轴优先级、百分比、零视口、自动回退、非有限 inset、负值、父内容盒与根视口约束（`sticky_start_end_priority_percent_zero_and_non_finite_insets_resolve_deterministically`、`sticky_parent_content_box_and_root_viewport_constrain_displacement`、`sticky_negative_insets_auto_and_same_axis_fallback_are_deterministic`）；视觉传播、绝对包含块与固定隔离（`sticky_displacement_propagates_to_flow_relative_and_absolute_descendants`、`sticky_ancestor_absolute_containing_block_uses_unshifted_content_box`、`fixed_subtree_isolates_ancestor_sticky_shift_but_internal_sticky_still_moves`）；裁剪、可见性、层叠、显示与命中及数值安全（`sticky_clipping_and_stacking_preserve_final_geometry_contract`、`sticky_does_not_reset_ancestor_hidden_clip_and_moves_visibility_with_viewport`、`sticky_hidden_clip_keeps_ancestor_clip_and_uses_final_border_box`、`sticky_overflow_hidden_final_border_clips_flow_but_fixed_child_escapes`、`sticky_is_not_stacking_context_and_explicit_z_index_controls_display_and_hit`、`extremely_large_and_non_finite_sticky_inputs_remain_finite_and_deterministic`、`hit_test_rejects_non_finite_points_and_uses_final_sticky_geometry`）。
+- `apps/rgui-vertical-slice/tests/sticky_vertical_slice.rs` 共 `2` 项：`sticky_scene_displays_expected_final_geometry_and_is_cpu_gpu_consistent` 与 `sticky_scene_ports_derive_from_target_dimensions`。
+- `rgui-lang/tests/style_model.rs` 共 `15` 项通过，新增 `position_sticky_is_public_copyable_and_matchable` 与 `sticky_overrides_position_without_disturbing_other_insets`，覆盖根模块重导出、`Debug + Clone + Copy + PartialEq + Eq`、五变体匹配、默认五字段 `None`、显式覆盖与 `None` 保留。
+- `rgui-lang/tests/style_macro.rs` 共 `18` 项通过，新增 `style_macro_expands_sticky_and_last_position_wins`，覆盖 `position: sticky` 编译期展开、重复声明最后生效与四边有符号 inset 保持。
+- trybuild 夹具共 `5` 个通过、`90` 个失败、合计 `95` 个全部通过：新增通过夹具 `style_position_sticky.rs`；新增失败夹具 `style_invalid_position_sticky_case`（`STICKY`）、`style_invalid_position_sticky_title_case`（`Sticky`）、`style_invalid_position_sticky_extra_token`（`sticky extra`）、`style_invalid_position_stickyx`（`stickyx`）、`style_invalid_position_sticky_custom`（`STICKY-CUSTOM`）与 `style_invalid_position_unknown`（未知关键字），并移除原先把 `sticky` 作为非法项的旧夹具；上述错误均在编译期携带 `position` 语境失败。
+
+### 22.4 OpenSpec、任务与一致性说明
+
+- 活动变更 `openspec/changes/layout-sticky-positioning-foundation/` 的七份规格合计 `66 Requirements / 213 Scenarios`：`layout-sticky-positioning` `10/26`、`layout-relative-positioning` `5/14`、`layout-absolute-positioning` `12/45`、`layout-fixed-positioning` `12/33`、`layout-overflow-clipping` `8/22`、`layout-stacking-contexts` `10/28`、`layout-tree-foundation` `9/45`。
+- 已批准 `proposal.md`、`design.md` 与七份 `specs/**/spec.md` 保持批准内容未修改；当前仍为活动变更，尚未执行 `openspec-sync-specs`、归档、分支、提交或推送。
+- 任务清单 `openspec/changes/layout-sticky-positioning-foundation/tasks.md` 全部 `28/28` 项已勾选、`0` 项未完成；Superpowers 计划 `docs/superpowers/plans/2026-12-30-layout-sticky-positioning-foundation.md` 全部 `50/50` 项已勾选，执行状态为“实现已完成、审查与验证完成，等待最终交付审批。”。
+- 公开文档 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（版本 `1.9`）已同步五值 `Position`、`style!` 的 `sticky` 语法、正常流参与、未移位快照求解、父内容盒与视口约束、传播、固定隔离、绝对包含块、裁剪/层叠/命中与真实能力边界。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-30-layout-sticky-positioning-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-30-layout-sticky-positioning-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`（本轮 `ui = false`、`design_change = false`）。
+- 当前公开文档未残留旧四值 `Position::{Static, Relative, Absolute, Fixed}` 声明，也未继续把 `sticky` 定位列为未实现；`docs/framework-blueprint.md` 版本 `1.8` 历史记录中的“`style!` 四值定位语法”属于历史版本说明，不是当前能力声明。`docs/verification.md` 第 21.5 节“仍明确未实现：`sticky` 定位”同样属于历史时点。
+- 第 1–21 节是历史迭代记录；本轮交付判断以第 22 节、两份审查报告与 `.codex/delivery-state.json` 为准。
+
+### 22.5 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响格式、Clippy、编译或测试退出码，按用户指令忽略。
+- 本轮仅完成静态粘性定位基础：`Position::Sticky` 公开变体与同值重导出保持不变、`style!` 编译期 `position: sticky`、完整正常流参与、基于未移位正常流快照的逐轴确定性位移、父内容盒与目标视口约束、同轴起始侧优先、视觉传播、绝对定位未移位包含块、固定子树隔离、遵循隐藏裁剪与最终边框盒裁剪、不自动创建层叠上下文、数值安全与 CPU/GPU 一致性。
+- 当前仍不包含滚动偏移、滚动容器、滚动驱动的粘性生命周期、完整 CSS sticky、完整 CSS 固定/粘性包含块条件（`transform`/`filter`/`contain` 等）、`transform`/`translate`、分轴 `overflow`、`clip-path`、grid、增量布局、稳定跨修订节点身份、输入路由、焦点与无障碍几何桥接；不得把本轮描述为完整 CSS 定位或完整布局系统，详见 `docs/layout-geometry.md` 第 9 节与 `docs/framework-blueprint.md` 第 6.4 节。
+- 本轮尚未提交、尚未推送；当前变更仍为工作区未提交改动，交付审批与归档状态以 `.codex/delivery-state.json` 为准。
+
 ## 21. 2026-12-30：固定定位与视口包含块基础迭代
 
 ### 21.1 完整质量门禁命令与结果

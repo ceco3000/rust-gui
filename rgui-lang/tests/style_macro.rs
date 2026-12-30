@@ -613,3 +613,29 @@ fn style_macro_expands_fixed_and_last_position_wins() {
     assert_eq!(style.bottom, Some(Inset::Auto));
     assert_eq!(style.left, Some(Inset::Percent(-25.0)));
 }
+
+#[test]
+fn style_macro_expands_sticky_and_last_position_wins() {
+    let sheet = style! { "
+        .sticky {
+            position: relative;
+            top: +8px;
+            right: auto;
+            bottom: -25%;
+            left: 10px;
+            position: sticky;
+        }
+        .final_fixed {
+            position: relative;
+            position: sticky;
+            position: fixed;
+        }
+    " };
+    let sticky = &sheet.rules()[0].style;
+    assert_eq!(sticky.position, Some(Position::Sticky));
+    assert_eq!(sticky.top, Some(Inset::Px(8.0)));
+    assert_eq!(sticky.right, Some(Inset::Auto));
+    assert_eq!(sticky.bottom, Some(Inset::Percent(-25.0)));
+    assert_eq!(sticky.left, Some(Inset::Px(10.0)));
+    assert_eq!(sheet.rules()[1].style.position, Some(Position::Fixed));
+}

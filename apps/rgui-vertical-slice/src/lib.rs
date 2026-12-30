@@ -3,7 +3,7 @@ use rgui_component_counter_card::{
     view as counter_card_view, CounterCardEvent, CounterCardState,
 };
 use rgui_graphics_core::{DisplayList, RenderTarget};
-use rgui_lang::{LayoutNodeId, LayoutTree};
+use rgui_lang::{compute_layout, style, view, LayoutNodeId, LayoutTree, ViewNode};
 use rgui_runtime::{
     FrameRequest, InputEvent, InteractionRuntime, Invalidation, LogicalTime, RuntimeScheduler,
     SchedulerError, SchedulerTick, TaskId, TimerId,
@@ -12,6 +12,39 @@ use rgui_runtime::{
 pub mod artifacts;
 
 pub const VIEWPORT: RenderTarget = RenderTarget::new(320, 200);
+
+#[must_use]
+pub fn sticky_positioning_layout(target: RenderTarget) -> LayoutTree {
+    let styles = style! { "
+        .root { width: 320px; height: 200px; align-items: flex-start; background-color: #000000; }
+        .sticky_top_left { position: sticky; left: 12px; top: 16px; width: 60px; height: 60px; flex-shrink: 0; background-color: #ff0000; }
+        .bounded_parent { width: 150px; height: 110px; flex-direction: column; align-items: flex-start; overflow: hidden; flex-shrink: 0; background-color: #003366; }
+        .spacer { width: 10px; height: 40px; flex-shrink: 0; }
+        .sticky_bounded { position: sticky; left: 40px; top: 10px; width: 80px; height: 80px; overflow: hidden; align-items: flex-start; flex-shrink: 0; background-color: #0000ff; }
+        .clipped_child { width: 120px; height: 20px; flex-shrink: 0; background-color: #00ff00; }
+        .z_positive { position: sticky; z-index: 1; left: 220px; top: 80px; width: 80px; height: 80px; flex-shrink: 0; background-color: #ff00ff; }
+        .z_negative { position: sticky; z-index: -1; left: 240px; top: 100px; width: 80px; height: 80px; flex-shrink: 0; background-color: #ffff00; }
+    " };
+    let view_node: ViewNode<()> = view! {
+        <Row class="root">
+            <Panel id="sticky_top_left" class="sticky_top_left" />
+            <Row id="bounded_parent" class="bounded_parent">
+                <Panel id="spacer" class="spacer" />
+                <Row id="sticky_bounded" class="sticky_bounded">
+                    <Panel id="clipped_child" class="clipped_child" />
+                </Row>
+            </Row>
+            <Panel id="z_positive" class="z_positive" />
+            <Panel id="z_negative" class="z_negative" />
+        </Row>
+    };
+    compute_layout(&view_node, &styles, target)
+}
+
+#[must_use]
+pub fn sticky_positioning_display_list(target: RenderTarget) -> DisplayList {
+    sticky_positioning_layout(target).display_list()
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct VerticalSlice {

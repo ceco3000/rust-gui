@@ -295,7 +295,7 @@ fn descendant_absolute_containing_block(
 ) -> Rect {
     match position {
         Position::Static => inherited,
-        Position::Relative | Position::Absolute | Position::Fixed => {
+        Position::Relative | Position::Absolute | Position::Fixed | Position::Sticky => {
             normalize_containing_block(content_box)
         }
     }
@@ -949,18 +949,157 @@ pub fn compute_layout<M>(
         root: root_id,
         nodes,
     };
-    apply_visual_geometry(&mut tree, &visual_meta, viewport);
+    let sticky_displacements =
+        precompute_sticky_displacements(&tree, &visual_meta, normalize_containing_block(viewport));
+    apply_visual_geometry(&mut tree, &visual_meta, viewport, &sticky_displacements);
     apply_stacking_order(&mut tree);
     tree
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct VisualDisplacement {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StickySide {
+    Start,
+    End,
+}
+
+fn sticky_active_inset(
+    start: Option<Inset>,
+    end: Option<Inset>,
+    viewport_extent: f64,
+) -> Option<(StickySide, f64)> {
+    let extent = f64::from(normalize_length(viewport_extent as f32));
+    if inset_is_specified(start) {
+        resolve_inset_distance(start, extent as f32)
+            .filter(|value| value.is_finite())
+            .map(|value| (StickySide::Start, value))
+    } else if inset_is_specified(end) {
+        resolve_inset_distance(end, extent as f32)
+            .filter(|value| value.is_finite())
+            .map(|value| (StickySide::End, value))
+    } else {
+        None
+    }
+}
+
+fn solve_sticky_axis(
+    viewport_start: f64,
+    viewport_size: f64,
+    parent_start: f64,
+    parent_size: f64,
+    normal_start: f64,
+    normal_size: f64,
+    active_inset: Option<(StickySide, f64)>,
+) -> f64 {
+    let Some((side, inset)) = active_inset else {
+        return 0.0;
+    };
+    if ![
+        viewport_start,
+        viewport_size,
+        parent_start,
+        parent_size,
+        normal_start,
+        normal_size,
+        inset,
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+    {
+        return 0.0;
+    }
+
+    let viewport_start = f64::from(clamped_coordinate(viewport_start));
+    let viewport_size = f64::from(clamped_extent(viewport_size));
+    let parent_start = f64::from(clamped_coordinate(parent_start));
+    let parent_size = f64::from(clamped_extent(parent_size));
+    let normal_start = f64::from(clamped_coordinate(normal_start));
+    let normal_size = f64::from(clamped_extent(normal_size));
+    let inset = inset.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT));
+    let parent_end = parent_start + parent_size;
+    let viewport_end = viewport_start + viewport_size;
+    let contained_end = parent_end - normal_size;
+    let (lower, upper) = match side {
+        StickySide::Start => ((parent_start.max(viewport_start + inset)), contained_end),
+        StickySide::End => {
+            let viewport_bound = viewport_end - inset - normal_size;
+            (parent_start, contained_end.min(viewport_bound))
+        }
+    };
+    if lower > upper {
+        return 0.0;
+    }
+    let displacement = normal_start.clamp(lower, upper) - normal_start;
+    if displacement.is_finite() {
+        displacement.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT))
+    } else {
+        0.0
+    }
+}
+
+fn precompute_sticky_displacements(
+    tree: &LayoutTree,
+    visual_meta: &[NodeVisualMeta],
+    viewport: Rect,
+) -> Vec<VisualDisplacement> {
+    let mut displacements = vec![VisualDisplacement::default(); tree.nodes.len()];
+    let viewport = normalize_containing_block(viewport);
+    for (index, node) in tree.nodes.iter().enumerate() {
+        let Some(meta) = visual_meta.get(index) else {
+            continue;
+        };
+        if meta.position != Position::Sticky {
+            continue;
+        }
+        let parent_content = node
+            .parent
+            .and_then(|parent| tree.nodes.get(parent.index()))
+            .map_or(viewport, |parent| parent.content_box);
+        let x = solve_sticky_axis(
+            f64::from(viewport.x),
+            f64::from(viewport.width),
+            f64::from(parent_content.x),
+            f64::from(parent_content.width),
+            f64::from(node.border_box.x),
+            f64::from(node.border_box.width),
+            sticky_active_inset(meta.left, meta.right, f64::from(viewport.width)),
+        );
+        let y = solve_sticky_axis(
+            f64::from(viewport.y),
+            f64::from(viewport.height),
+            f64::from(parent_content.y),
+            f64::from(parent_content.height),
+            f64::from(node.border_box.y),
+            f64::from(node.border_box.height),
+            sticky_active_inset(meta.top, meta.bottom, f64::from(viewport.height)),
+        );
+        displacements[index] = VisualDisplacement { x, y };
+    }
+    displacements
 }
 
 #[derive(Debug, Clone, Copy)]
 struct NodeVisualMeta {
     padding: f32,
     overflow: Overflow,
+    position: Position,
+    top: Option<Inset>,
+    right: Option<Inset>,
+    bottom: Option<Inset>,
+    left: Option<Inset>,
 }
 
-fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], viewport: Rect) {
+fn apply_visual_geometry(
+    tree: &mut LayoutTree,
+    visual_meta: &[NodeVisualMeta],
+    viewport: Rect,
+    sticky_displacements: &[VisualDisplacement],
+) {
     let node_count = tree.nodes.len();
     let root_index = tree.root.index();
     if node_count == 0 || root_index >= node_count {
@@ -979,12 +1118,13 @@ fn apply_visual_geometry(tree: &mut LayoutTree, visual_meta: &[NodeVisualMeta], 
         let node = &tree.nodes[index];
         let normal_border = node.border_box;
         let is_fixed = node.position == Position::Fixed;
+        let sticky = sticky_displacements.get(index).copied().unwrap_or_default();
         let (accumulated_x, accumulated_y) = if is_fixed {
             (0.0_f64, 0.0_f64)
         } else {
             (
-                parent_x + f64::from(node.relative_offset.x),
-                parent_y + f64::from(node.relative_offset.y),
+                parent_x + f64::from(node.relative_offset.x) + sticky.x,
+                parent_y + f64::from(node.relative_offset.y) + sticky.y,
             )
         };
         let final_border = Rect::new(
@@ -1229,6 +1369,11 @@ impl LayoutBuilder<'_> {
         self.visual_meta.push(NodeVisualMeta {
             padding: norm.padding,
             overflow: norm.overflow,
+            position: norm.position,
+            top: norm.top,
+            right: norm.right,
+            bottom: norm.bottom,
+            left: norm.left,
         });
         id
     }
@@ -1339,7 +1484,9 @@ impl LayoutBuilder<'_> {
             match child_norm.position {
                 Position::Absolute => absolute_indices.push(index),
                 Position::Fixed => fixed_indices.push(index),
-                Position::Static | Position::Relative => normal_indices.push(index),
+                Position::Static | Position::Relative | Position::Sticky => {
+                    normal_indices.push(index)
+                }
             }
         }
 

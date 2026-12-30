@@ -127,6 +127,7 @@ enum PositionSpec {
     Relative,
     Absolute,
     Fixed,
+    Sticky,
 }
 
 #[derive(Clone, Copy)]
@@ -540,6 +541,7 @@ impl<'a> CssParser<'a> {
             "relative" => Ok(PositionSpec::Relative),
             "absolute" => Ok(PositionSpec::Absolute),
             "fixed" => Ok(PositionSpec::Fixed),
+            "sticky" => Ok(PositionSpec::Sticky),
             _ => Err(self.error(format!("不支持的 position 值 '{value}'"))),
         }
     }
@@ -762,6 +764,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         PositionSpec::Relative => quote! { rgui_lang::Position::Relative },
         PositionSpec::Absolute => quote! { rgui_lang::Position::Absolute },
         PositionSpec::Fixed => quote! { rgui_lang::Position::Fixed },
+        PositionSpec::Sticky => quote! { rgui_lang::Position::Sticky },
     }));
     let top = expand_optional(style.top.map(expand_inset));
     let right = expand_optional(style.right.map(expand_inset));
