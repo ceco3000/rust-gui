@@ -73,6 +73,20 @@ openspec validate --specs --strict --json --no-interactive
 
 本机若 Cargo 源配置为镜像，测试读取 `cargo metadata` 时可通过 `RGUI_CARGO_METADATA_CONFIG` 传入相同的 `--config` 值；本项目已在仓库内完成配置后验证，无需修改全局 Cargo 配置。
 
+### 编译产物与磁盘限额
+
+- `target/` 的默认上限为 **5 GB（5,000,000,000 bytes，约 4.66 GiB）**。
+- 仓库级 `.cargo/config.toml` 将 `dev`、`test`、`release` profile 的 `debug` 设为 `0` 并关闭 `incremental`，避免调试符号与增量缓存长期累积。需要完整调试符号时可临时通过命令行覆盖，结束后仍需执行 `cargo clean` 回收空间。
+- 大批量构建或测试后运行 `scripts/check-target-size.sh`；超过上限时脚本返回非零并提示清理：
+
+  ```bash
+  scripts/check-target-size.sh
+  cargo clean
+  scripts/check-target-size.sh
+  ```
+
+- `target/` 已被 `.gitignore` 忽略，不应提交。
+
 ### 垂直切片运行
 
 ```bash
