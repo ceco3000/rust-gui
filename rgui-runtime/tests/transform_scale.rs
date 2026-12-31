@@ -33,14 +33,23 @@ fn assert_rect(actual: Rect, expected: Rect) {
 }
 
 fn visible_center(node: &LayoutNode) -> Point {
-    let visible = node
-        .border_box
-        .intersection(node.clip_rect)
-        .unwrap_or(node.border_box);
-    Point::new(
-        visible.x + visible.width * 0.5,
-        visible.y + visible.height * 0.5,
-    )
+    assert!(node.visible, "visible_center requires a visible node");
+    assert!(node
+        .clip_polygon
+        .contains(node.border_polygon.vertices()[0]));
+    let local = Point::new(
+        node.local_border_box.x + node.local_border_box.width * 0.5,
+        node.local_border_box.y + node.local_border_box.height * 0.5,
+    );
+    let final_center = node
+        .local_to_final
+        .map_point(local)
+        .expect("finite visible affine must map local center");
+    assert!(
+        node.clip_polygon.contains(final_center),
+        "mapped local center must be inside exact clip polygon"
+    );
+    final_center
 }
 
 #[test]
@@ -76,7 +85,7 @@ fn scaled_clipped_button_hits_final_box_focuses_bubbles_and_replays() {
     assert_rect(button.clip_rect, Rect::new(0.0, 0.0, 90.0, 60.0));
     assert!(button.visible);
     let hit = visible_center(button);
-    assert_eq!(hit, Point::new(80.0, 10.0));
+    assert_eq!(hit, Point::new(90.0, 10.0));
     assert_eq!(runtime.layout().hit_test(hit), Some(button_id));
 
     let stale = Point::new(10.0, 5.0);
@@ -129,7 +138,8 @@ fn negative_and_zero_scales_use_final_hit_geometry_and_ignore_invalid_inputs() {
     let collapsed = node_by_id(runtime.layout(), "collapsed");
     let collapsed_id = collapsed.id;
     assert_rect(mirror.border_box, Rect::new(80.0, 0.0, 40.0, 20.0));
-    assert_rect(collapsed.border_box, Rect::new(35.0, 80.0, 0.0, 0.0));
+    assert_eq!(collapsed.border_polygon.vertices().len(), 0);
+    assert_rect(collapsed.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!collapsed.visible);
 
     let reflected_center = visible_center(mirror);

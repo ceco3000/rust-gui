@@ -1,4 +1,7 @@
-use rgui_graphics_core::{Color, DisplayList, Rect, RenderBackend, RenderError, RenderTarget};
+use rgui_graphics_core::{
+    Affine2D, Clip, Color, ConvexPolygon, DisplayList, Point, Rect, RenderBackend, RenderError,
+    RenderTarget,
+};
 use rgui_graphics_gpu::GpuRenderer;
 
 #[test]
@@ -21,6 +24,64 @@ fn gpu_renders_or_returns_explicit_unavailable_error() {
         Err(RenderError::GpuUnavailable(reason)) => {
             assert!(!reason.trim().is_empty());
             eprintln!("SKIP GPU render: explicit GpuUnavailable: {reason}");
+        }
+        Err(other) => panic!("unexpected GPU initialization error: {other}"),
+    }
+}
+
+#[test]
+fn gpu_renders_exact_rotated_clip_and_rejects_aabb_corner() {
+    let target = RenderTarget::new(32, 32);
+    let mut list = DisplayList::new(target, Color::TRANSPARENT);
+    let polygon = ConvexPolygon::from_rect(Rect::new(8.0, 8.0, 16.0, 16.0)).transformed(
+        Affine2D::translation(16.0, 16.0)
+            .after(Affine2D::rotation_degrees(45.0))
+            .after(Affine2D::translation(-16.0, -16.0)),
+    );
+    assert!(polygon.bounds().contains(Point::new(5.5, 5.5)));
+    assert!(!polygon.contains(Point::new(5.5, 5.5)));
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 32.0, 32.0),
+        Color::rgb(0, 255, 0),
+        0.0,
+        Some(Clip::from_polygon(polygon.bounds(), polygon)),
+        Affine2D::IDENTITY,
+    );
+    match GpuRenderer::new() {
+        Ok(mut renderer) => {
+            let frame = renderer.render(&list).unwrap();
+            assert_eq!(frame.pixel(16, 16), Some([0, 255, 0, 255]));
+            assert_eq!(frame.pixel(5, 5), Some([0, 0, 0, 0]));
+        }
+        Err(RenderError::GpuUnavailable(reason)) => {
+            assert!(!reason.trim().is_empty());
+            eprintln!("SKIP GPU rotated clip render: explicit GpuUnavailable: {reason}");
+        }
+        Err(other) => panic!("unexpected GPU initialization error: {other}"),
+    }
+}
+
+#[test]
+fn gpu_undersized_clip_rect_is_expanded_to_polygon_bounds() {
+    let target = RenderTarget::new(32, 32);
+    let mut list = DisplayList::new(target, Color::TRANSPARENT);
+    let polygon = ConvexPolygon::from_rect(Rect::new(4.0, 4.0, 24.0, 24.0));
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 32.0, 32.0),
+        Color::rgb(0, 255, 0),
+        0.0,
+        Some(Clip::from_polygon(Rect::new(0.0, 0.0, 1.0, 1.0), polygon)),
+        Affine2D::IDENTITY,
+    );
+    match GpuRenderer::new() {
+        Ok(mut renderer) => {
+            let frame = renderer.render(&list).unwrap();
+            assert_eq!(frame.pixel(16, 16), Some([0, 255, 0, 255]));
+            assert_eq!(frame.pixel(2, 2), Some([0, 0, 0, 0]));
+        }
+        Err(RenderError::GpuUnavailable(reason)) => {
+            assert!(!reason.trim().is_empty());
+            eprintln!("SKIP GPU undersized clip rect render: explicit GpuUnavailable: {reason}");
         }
         Err(other) => panic!("unexpected GPU initialization error: {other}"),
     }

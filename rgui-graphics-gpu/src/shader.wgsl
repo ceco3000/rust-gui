@@ -3,10 +3,13 @@ struct DrawUniforms {
     rect: vec4<f32>,
     color: vec4<f32>,
     shape: vec4<f32>,
-    clip: vec4<f32>,
+    inv_x: vec4<f32>,
+    inv_y: vec4<f32>,
+    clip_meta: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> draw: DrawUniforms;
+@group(0) @binding(1) var<storage, read> clip_planes: array<vec4<f32>>;
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32) -> @builtin(position) vec4<f32> {
@@ -33,14 +36,22 @@ fn rounded_box_coverage(p: vec2<f32>, rect: vec4<f32>, radius_in: f32) -> f32 {
 @fragment
 fn fs_main(@builtin(position) fragment_position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = fragment_position.xy;
-    if (p.x < draw.clip.x || p.y < draw.clip.y || p.x >= draw.clip.z || p.y >= draw.clip.w) {
-        discard;
+    let plane_count = draw.clip_meta.x;
+    for (var i: u32 = 0u; i < plane_count; i = i + 1u) {
+        let plane = clip_planes[i];
+        if (plane.x * p.x + plane.y * p.y > plane.z + 1e-4) {
+            discard;
+        }
     }
 
+    let local = vec2<f32>(
+        draw.inv_x.x * p.x + draw.inv_x.z * p.y + draw.inv_y.x,
+        draw.inv_x.y * p.x + draw.inv_x.w * p.y + draw.inv_y.y,
+    );
     let radius = draw.shape.x;
     let stroke_width = draw.shape.y;
     let is_stroke = draw.shape.z > 0.5;
-    var coverage = rounded_box_coverage(p, draw.rect, radius);
+    var coverage = rounded_box_coverage(local, draw.rect, radius);
 
     if (is_stroke) {
         if (stroke_width <= 0.0) {
@@ -53,7 +64,7 @@ fn fs_main(@builtin(position) fragment_position: vec4<f32>) -> @location(0) vec4
                 draw.rect.w - stroke_width * 2.0,
             );
             let inner_radius = max(radius - stroke_width, 0.0);
-            let interior = rounded_box_coverage(p, inner, inner_radius);
+            let interior = rounded_box_coverage(local, inner, inner_radius);
             coverage = coverage * (1.0 - interior);
         }
     }

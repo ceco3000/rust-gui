@@ -27,30 +27,36 @@ fn viewport() -> RenderTarget {
     RenderTarget::new(100, 80)
 }
 
-fn command_rect_and_clip(command: &DrawCommand) -> (Rect, Clip) {
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
     match command {
-        DrawCommand::FillRect(fill) => (
-            fill.rect,
-            fill.clip
-                .unwrap_or(Clip::new(Rect::new(0.0, 0.0, 0.0, 0.0))),
-        ),
-        DrawCommand::StrokeRect(stroke) => (
-            stroke.rect,
-            stroke
-                .clip
-                .unwrap_or(Clip::new(Rect::new(0.0, 0.0, 0.0, 0.0))),
-        ),
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
     }
 }
 
 fn assert_commands_use_final_node_clips(tree: &LayoutTree) {
     for command in tree.display_list().commands {
-        let (rect, clip) = command_rect_and_clip(&command);
         assert!(
-            tree.nodes().iter().any(|node| {
-                node.visible && node.border_box == rect && Clip::new(node.clip_rect) == clip
-            }),
-            "command at {rect:?} uses clip {clip:?} without a matching final visible node"
+            tree.nodes()
+                .iter()
+                .any(|node| node.visible && command_matches_node(&command, node)),
+            "command {command:?} does not match a final visible node"
         );
     }
 }
@@ -499,10 +505,11 @@ fn scroll_clipping_visibility_and_hit_testing_share_final_geometry_boundaries() 
         fully_clipped.hit_test(Point::new(5.0, 5.0)),
         Some(clipped_target.id)
     );
-    assert!(fully_clipped.display_list().commands.iter().all(|command| {
-        let (rect, _) = command_rect_and_clip(command);
-        rect != clipped_target.border_box
-    }));
+    assert!(!fully_clipped
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, clipped_target)));
     assert_geometry_safe(&fully_clipped);
     assert_commands_use_final_node_clips(&fully_clipped);
 }

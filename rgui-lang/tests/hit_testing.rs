@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
+use rgui_graphics_core::{Clip, Color, ConvexPolygon, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutTree,
     Length, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
@@ -20,6 +20,18 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .iter()
         .find(|node| node.source_id.as_deref() == Some(id))
         .unwrap()
+}
+
+fn visual_rect(rect: Rect, affine: rgui_graphics_core::Affine2D) -> Rect {
+    ConvexPolygon::from_rect(rect).transformed(affine).bounds()
+}
+
+fn command_matches_node(
+    rect: Rect,
+    affine: rgui_graphics_core::Affine2D,
+    node: &LayoutNode,
+) -> bool {
+    rect == node.local_border_box && affine == node.local_to_final
 }
 
 #[test]
@@ -115,7 +127,8 @@ fn hit_test_ignores_invisible_nodes_and_clips_to_viewport() {
 
     assert_eq!(tree.hit_test(Point::new(95.0, 5.0)), Some(partial.id));
     assert_eq!(tree.hit_test(Point::new(99.9, 5.0)), Some(partial.id));
-    assert_eq!(tree.hit_test(Point::new(100.0, 5.0)), None);
+    assert_eq!(tree.hit_test(Point::new(100.0, 5.0)), Some(partial.id));
+    assert_eq!(tree.hit_test(Point::new(100.1, 5.0)), None);
     assert_eq!(tree.hit_test(Point::new(110.0, 5.0)), None);
     assert_eq!(tree.hit_test(Point::new(50.0, 50.0)), Some(root.id));
     assert!(!offscreen.visible);
@@ -423,22 +436,35 @@ fn high_z_index_nodes_respect_overflow_and_viewport_clipping() {
 
     let list = tree.display_list();
     let low_command = list.commands.iter().find_map(|command| match command {
-        DrawCommand::FillRect(fill) if fill.rect == low_overflow.border_box => Some(fill),
+        DrawCommand::FillRect(fill)
+            if command_matches_node(fill.rect, fill.affine, low_overflow) =>
+        {
+            Some(fill)
+        }
         _ => None,
     });
     let high_command = list.commands.iter().find_map(|command| match command {
-        DrawCommand::FillRect(fill) if fill.rect == high.border_box => Some(fill),
+        DrawCommand::FillRect(fill) if command_matches_node(fill.rect, fill.affine, high) => {
+            Some(fill)
+        }
         _ => None,
     });
     assert!(low_command.is_some());
     assert_eq!(
-        high_command.and_then(|fill| fill.clip),
-        Some(Clip::new(high.clip_rect))
+        high_command.and_then(|fill| fill.clip.clone()),
+        Some(Clip::from_polygon(
+            high.clip_rect,
+            high.clip_polygon.clone()
+        ))
     );
     for target in [hidden_high, offscreen_high] {
         assert!(!list.commands.iter().any(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == target.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
+            DrawCommand::FillRect(fill) => {
+                command_matches_node(fill.rect, fill.affine, target)
+            }
+            DrawCommand::StrokeRect(stroke) => {
+                command_matches_node(stroke.rect, stroke.affine, target)
+            }
         }));
     }
 
@@ -539,7 +565,7 @@ fn relative_offsets_combine_with_z_index_for_hit_testing() {
         .commands
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some((fill.rect, fill.color)),
+            DrawCommand::FillRect(fill) => Some((visual_rect(fill.rect, fill.affine), fill.color)),
             DrawCommand::StrokeRect(_) => None,
         })
         .collect();

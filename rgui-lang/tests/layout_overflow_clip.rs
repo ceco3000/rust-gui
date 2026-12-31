@@ -54,26 +54,39 @@ fn assert_geometry_safe(tree: &LayoutTree) {
     }
 }
 
-fn command_clip_matches_visible_node(tree: &LayoutTree) {
-    for command in tree.display_list().commands {
-        let (rect, clip) = match command {
-            DrawCommand::FillRect(fill) => (fill.rect, fill.clip),
-            DrawCommand::StrokeRect(stroke) => (stroke.rect, stroke.clip),
-        };
-        assert!(tree.nodes().iter().any(|node| {
-            node.visible && node.border_box == rect && clip == Some(Clip::new(node.clip_rect))
-        }));
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ));
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
     }
 }
 
-fn has_command_for_rect(tree: &LayoutTree, rect: Rect) -> bool {
-    tree.display_list().commands.iter().any(|command| {
-        let command_rect = match command {
-            DrawCommand::FillRect(fill) => fill.rect,
-            DrawCommand::StrokeRect(stroke) => stroke.rect,
-        };
-        command_rect == rect
-    })
+fn command_clip_matches_visible_node(tree: &LayoutTree) {
+    for command in tree.display_list().commands {
+        assert!(tree
+            .nodes()
+            .iter()
+            .any(|node| node.visible && command_matches_node(&command, node)));
+    }
+}
+
+fn has_command_for_node(tree: &LayoutTree, node: &LayoutNode) -> bool {
+    tree.display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, node))
 }
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -444,16 +457,9 @@ fn display_commands_and_hit_test_share_final_clip_rect_with_clip_margin() {
         .display_list()
         .commands
         .into_iter()
-        .filter(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == target.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
-        })
+        .filter(|command| command_matches_node(command, target))
         .collect();
     assert_eq!(target_commands.len(), 2);
-    assert!(target_commands.iter().all(|command| match command {
-        DrawCommand::FillRect(fill) => fill.clip == Some(Clip::new(target.clip_rect)),
-        DrawCommand::StrokeRect(stroke) => stroke.clip == Some(Clip::new(target.clip_rect)),
-    }));
     command_clip_matches_visible_node(&tree);
     assert_eq!(tree.hit_test(Point::new(50.0, 35.0)), Some(target.id));
     assert_eq!(tree.hit_test(Point::new(105.0, 35.0)), Some(target.id));
@@ -492,8 +498,8 @@ fn empty_clipped_descendant_keeps_geometry_but_has_no_command_or_hit() {
     assert_eq!(leaf.parent, Some(inner.id));
     assert_eq!(inner.source_path, vec![0, 0]);
     assert_eq!(leaf.source_path, vec![0, 0, 0]);
-    assert!(!has_command_for_rect(&tree, inner.border_box));
-    assert!(!has_command_for_rect(&tree, leaf.border_box));
+    assert!(!has_command_for_node(&tree, inner));
+    assert!(!has_command_for_node(&tree, leaf));
     assert_eq!(tree.hit_test(Point::new(115.0, 55.0)), Some(tree.root()));
     command_clip_matches_visible_node(&tree);
     assert_geometry_safe(&tree);
@@ -512,10 +518,7 @@ fn empty_clipped_descendant_keeps_geometry_but_has_no_command_or_hit() {
     assert_rect(viewport_leaf.clip_rect, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!viewport_leaf.visible);
     assert_eq!(viewport_leaf.source_path, vec![0, 0]);
-    assert!(!has_command_for_rect(
-        &viewport_tree,
-        viewport_leaf.border_box
-    ));
+    assert!(!has_command_for_node(&viewport_tree, viewport_leaf));
     assert_ne!(
         viewport_tree.hit_test(Point::new(105.0, 15.0)),
         Some(viewport_leaf.id)

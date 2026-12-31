@@ -1,4 +1,4 @@
-use rgui_graphics_core::{Color, DrawCommand, Point, Rect, RenderTarget};
+use rgui_graphics_core::{Clip, Color, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, AlignContent, AlignItems, BoxSizing, FlexWrap, LayoutNode,
     LayoutTree, Length, Selector, SelectorPart, Style, StyleRule, StyleSheet, Tag, ViewNode,
@@ -46,10 +46,12 @@ fn assert_geometry_safe_and_content_contained(tree: &LayoutTree) {
             assert!(rect.width >= 0.0);
             assert!(rect.height >= 0.0);
         }
-        assert!(node.content_box.x >= node.border_box.x - 1e-3);
-        assert!(node.content_box.y >= node.border_box.y - 1e-3);
-        assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
-        assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        if node.content_polygon.area() > 0.0 {
+            assert!(node.content_box.x >= node.border_box.x - 1e-3);
+            assert!(node.content_box.y >= node.border_box.y - 1e-3);
+            assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
+            assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        }
     }
 }
 
@@ -79,7 +81,15 @@ fn display_list_and_hit_test_share_content_box_percent_layout_geometry() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(fill.rect, item.border_box);
+    assert_eq!(fill.rect, item.local_border_box);
+    assert_eq!(fill.affine, item.local_to_final);
+    assert_eq!(
+        fill.clip,
+        Some(Clip::from_polygon(
+            item.clip_rect,
+            item.clip_polygon.clone()
+        ))
+    );
 }
 
 #[test]
@@ -219,22 +229,43 @@ fn oversized_percentages_content_box_clamping_and_extreme_gaps_are_bounded_and_d
     assert_rect_approx(wide.border_box, Rect::new(8.0, 8.0, 928.0, 20.0));
 
     let huge = node_by_id(&first, "huge");
+    assert_eq!(huge.local_border_box.x, 0.0);
+    assert_eq!(huge.local_border_box.y, 0.0);
+    assert!(huge.local_border_box.width > 1.0e30);
+    assert_eq!(huge.local_border_box.height, 20.0);
     assert!(huge.border_box.width.is_finite());
-    assert!(huge.border_box.width > 1.0e30);
+    assert_eq!(huge.border_box, huge.border_polygon.bounds());
+    assert_eq!(huge.content_box, huge.content_polygon.bounds());
+    assert_eq!(huge.local_to_final.tx, 8.0);
+    assert!([
+        huge.local_to_final.a,
+        huge.local_to_final.b,
+        huge.local_to_final.c,
+        huge.local_to_final.d,
+        huge.local_to_final.tx,
+        huge.local_to_final.ty,
+    ]
+    .into_iter()
+    .all(f32::is_finite));
+    assert!(!huge.visible);
 
     let clamped = node_by_id(&first, "clamped");
-    assert!(approx_eq(clamped.border_box.x, 8.0));
-    assert!(clamped.border_box.y.is_finite());
-    assert!(approx_eq(clamped.border_box.width, 46.4));
-    assert!(approx_eq(clamped.border_box.height, 154.0));
-    assert!(approx_eq(clamped.content_box.x, 14.0));
-    assert!(approx_eq(clamped.content_box.y, clamped.border_box.y + 6.0));
-    assert!(approx_eq(clamped.content_box.width, 34.4));
-    assert!(
-        approx_eq(clamped.content_box.height, 142.0),
-        "unexpected content box: {:?}",
-        clamped.content_box
-    );
+    assert_rect_approx(clamped.local_border_box, Rect::new(0.0, 0.0, 46.4, 154.0));
+    assert_rect_approx(clamped.local_content_box, Rect::new(6.0, 6.0, 34.4, 142.0));
+    assert_eq!(clamped.local_to_final.tx, 8.0);
+    assert!([
+        clamped.local_to_final.a,
+        clamped.local_to_final.b,
+        clamped.local_to_final.c,
+        clamped.local_to_final.d,
+        clamped.local_to_final.tx,
+        clamped.local_to_final.ty,
+    ]
+    .into_iter()
+    .all(f32::is_finite));
+    assert_eq!(clamped.border_box, clamped.border_polygon.bounds());
+    assert_eq!(clamped.content_box, clamped.content_polygon.bounds());
+    assert!(!clamped.visible);
 }
 
 #[test]
@@ -461,9 +492,11 @@ fn auto_parent_intrinsic_measurement_treats_percentages_as_zero_then_resolves_on
     let parent = node_by_id(&tree, "auto-parent");
     let child = node_by_id(&tree, "percent-child");
     assert_rect_approx(parent.border_box, Rect::new(10.0, 10.0, 10.0, 80.0));
-    assert_rect_approx(child.border_box, Rect::new(15.0, 15.0, 0.0, 35.0));
-    assert!(child.content_box.right() <= child.border_box.right());
-    assert!(child.content_box.bottom() <= child.border_box.bottom());
+    assert_rect_approx(child.local_border_box, Rect::new(0.0, 0.0, 0.0, 35.0));
+    assert_eq!(child.local_to_final.tx, 15.0);
+    assert_eq!(child.local_to_final.ty, 15.0);
+    assert_eq!(child.border_box, child.border_polygon.bounds());
+    assert!(!child.visible);
 }
 
 #[test]

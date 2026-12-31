@@ -5,101 +5,54 @@
 
 ## Requirements
 
-### Requirement: Overflow::Clip 与 overflow-clip-margin 公开并逐字段级联（版本 1.15）
-`rgui_lang` SHALL 公开五变体 `Overflow`、`Style.overflow_clip_margin`、`Style.transform_origin` 与 `LayoutNode.overflow_clip_margin/translate/scale/transform_origin`，保持既有字段、trait 和聚合投影兼容。溢出简写、逐轴字段、裁剪边距、`transform` 与 `transform_origin` SHALL 各自独立级联；任何溢出声明均不得重置边距、改写或折叠 `Style.transform` 的原始 `Option`，`transform_origin` 单独存在不构成有效 transform。
+### Requirement: Clip 公开精确凸多边形模型与构造兼容（版本 1.16）
+`rgui_graphics_core` SHALL 将 `Clip` 定义为 `{ rect: Rect, polygon: ConvexPolygon }` 并刻意从 `Copy` 迁移为仅 `Clone`，保留 `Debug + Clone + PartialEq`。`rect` SHALL 是精确裁剪多边形的保守最终 AABB/scissor 提示，`polygon` SHALL 是精确凸裁剪真值；任何显示、命中或可见性路径 MUST NOT 以 `rect` 代替 `polygon`。`Clip::new(rect)` SHALL 保持构造调用兼容并由矩形生成精确多边形，`Clip::from_polygon(rect, polygon)` SHALL 供布局与变换管线构造并校验保守 AABB 语义；既有按值复制调用点 SHALL 迁移为 `.clone()`，`FillRect`/`StrokeRect` 与显示列表辅助方法保持可用。
 
-#### Scenario: Clip 边距、变换与原点互不重置
+#### Scenario: 矩形构造与精确多边形构造
 
-- **WHEN** 基础样式含 `overflow: clip`、`overflow_clip_margin: Some(12.0)`、显式 `translate(0, 0)` 与原点，后规则只声明 `overflow: visible`、`overflow_x: clip` 或 `scale(2)`
-- **THEN** 边距、变换与原点按各自字段独立合并，零平移或缩放保持 `Some`，溢出只更新对应轴
+- **WHEN** 分别调用 `Clip::new(rect)` 与 `Clip::from_polygon(rect, polygon)`，并读取 `rect` 与 `polygon`
+- **THEN** 前者生成与矩形等价的精确凸多边形，后者的 `rect` 为多边形保守 AABB/scissor；裁剪真值由 `polygon` 表达
 
-#### Scenario: 五变体兼容投影保持
+#### Scenario: 调用点按 Clone 迁移
 
-- **WHEN** 节点两轴分别为 `Clip`/`Visible`、`Clip`/`Hidden`、`Visible`/`Clip` 与 `Clip`/`Scroll`
-- **THEN** 权威逐轴字段精确保存，兼容 `overflow` 投影按既定优先级生成且不被缩放改写
+- **WHEN** 编译传递 `Clip` 或克隆后同时用于显示命令与命中查询的调用点
+- **THEN** 调用点显式使用 `.clone()` 且保留 `PartialEq` 比较；不再依赖 `Copy` 或 `const` 构造
 
-### Requirement: style! 编译期解析 clip、overflow-clip-margin 与受限 transform（版本 1.15）
-`style!` SHALL 保留五关键字溢出与受限非负 `overflow-clip-margin` 语法，并接受受限 `translate(...)`、`scale(...)` 与 `transform-origin: <x> <y>` 静态声明。`scale` 参数只允许无单位有限 `f32`，原点只允许两个 ASCII 空白分隔的裸数字或 `px`；重复声明取最后一次，`-0.0` 归零。空值、错误大小写、非法单位/百分比/表达式/科学计数法/非有限值、额外 token、未知关键字与未支持的 `rotate`/`skew`/多函数语法 SHALL 编译失败并给出属性语境诊断，不得引入运行期解析。
+### Requirement: overflow-clip-margin 与精确 Clip 裁剪语义（版本 1.16）
+`Overflow::Clip`、`Style.overflow_clip_margin` 与 `style!` 编译期五个 overflow 关键字 SHALL 保持公开、逐字段级联和完整非法语法拒绝；`overflow-clip-margin` SHALL 只作用于有效 `Clip` 轴。实际裁剪边距 SHALL 先在节点本地未缩放 Clip 轴扩展，再随节点自身与祖先 `Affine2D` 变换，最后与视口及有效祖先凸裁剪多边形精确求交；负值或非法边距 SHALL 沿用既有安全归一规则且不污染布局。`overflow: clip` SHALL 保持静态非滚动身份且不建立层叠上下文；有效 transform（含 `Translate`、`Scale`、`Rotate` 与零值）继续参与未缩放包含块候选和原子层叠上下文。固定子树在无有效 transform 祖先时 SHALL 重置祖先滚动、相对/粘性位移、继承仿射和裁剪；有候选时 SHALL 消费祖先精确仿射与凸裁剪。
 
-#### Scenario: Clip、边距、Scale 与原点展开
+#### Scenario: 本地扩展后旋转与裁剪交集
 
-- **WHEN** `style!` 声明 `overflow: clip`、`overflow-x: clip`、`overflow-clip-margin: 12.5px`、`transform: scale(1.5, -0.5)` 与 `transform-origin: 10px -4`
-- **THEN** 宏在编译期展开为对应 `Overflow::Clip`、`Some(12.5)`、`Transform::Scale` 与 `Point` 字面量，重复声明以最后一次为准
+- **WHEN** 旋转祖先声明 `overflow: clip` 和非零 `overflow-clip-margin`，后代部分越界
+- **THEN** 先沿祖先本地 Clip 轴扩展，再映射到最终世界并与其他裁剪多边形精确求交；后代 `clip_polygon` 符合扩展后的旋转凸区域，`clip_rect` 仅作保守 AABB
 
-#### Scenario: 非法 Clip 与变换声明失败
+#### Scenario: Clip 非滚动、条件固定与包含块
 
-- **WHEN** `style!` 收到 `overflow: Clip`、负边距、`transform: scale(50%)`、`transform-origin: center` 或 `transform: rotate(10deg)`
-- **THEN** 编译失败，诊断包含对应属性语境且不生成可执行样式
+- **WHEN** Clip 节点处于滚动布局、固定节点路径或带 `rotate(0deg)` 的祖先链中
+- **THEN** Clip 节点不被视为滚动容器或层叠上下文；其未缩放 `content_box` 可作为有效 transform 候选，固定节点按是否存在有效 transform 祖先决定重置或消费精确最终仿射与裁剪
 
-### Requirement: overflow-clip-margin 仅扩展有效 Clip 轴并先本地扩展再缩放（版本 1.15）
-`overflow-clip-margin` SHALL 仅对祖先解析后有效为 `Clip` 的轴生效。对每个 `Clip` 轴，SHALL 先在祖先本地未缩放边框裁剪几何上向两端扩展归一化边距，再将此扩展几何随节点自身缩放/原点与祖先缩放链变换，最后与视口和其他有效裁剪祖先逐轴求交；不得在缩放后的最终边框上直接相加未缩放边距。其他溢出模式保持原规则，`Hidden`/`Scroll`/`Auto` 使用缩放后未扩展边框，`Visible` 不裁剪；嵌套 Clip 各层独立扩展后求交。
+### Requirement: 精确几何驱动显示命中、数值安全与双后端（版本 1.16）
+节点 `clip_polygon` SHALL 统一驱动 `visible`、显示列表、命中测试、无窗口交互与滚轮目标判定；`visible` SHALL 要求精确边框与精确裁剪交集具有正面积。命中测试 SHALL 先检查精确 `clip_polygon`，再用 `local_to_final.inverse()` 映射到本地 `local_border_box`，奇异矩阵或零缩放轴不可命中。显示命令 SHALL 使用 `local_border_box`、`local_to_final`、局部圆角/描边和精确 `Clip`，旧 `DisplayList` 辅助方法以单位矩阵保持签名兼容。CPU 与 GPU SHALL 从完整 `Clip.polygon` 生成精确半平面并在局部空间执行共享逆仿射 SDF，GPU scissor 仅作保守优化，变长半平面通过只读 storage buffer 提供；不可逆命令跳过渲染。数值计算 SHALL 使用 `f64` 中间精度、负零归零、有限极端值钳制，极端嵌套与重复布局无 panic 且逐项确定。
 
-#### Scenario: 节点与祖先缩放共同消费边距
+#### Scenario: 旋转 Clip 显示命中与双后端
 
-- **WHEN** 节点设置 `overflow: clip`、`overflow-clip-margin: 10px` 与 `scale(2)`，祖先再设置 `scale(0.5)`，子节点位于本地裁剪边界外但位于本地扩展区
-- **THEN** 边距先在本地扩展，再依次乘节点与祖先缩放，最终 `clip_rect` 与 `visible` 按缩放后交集决定
+- **WHEN** 对含旋转、非均匀缩放、局部扩展边距与精确多边形裁剪的显示列表执行 CPU/GPU 渲染和无窗口命中
+- **THEN** AABB 角外区域不渲染也不命中，两后端在既有容差内一致，奇异或零缩放命令无输出且不可命中
 
-#### Scenario: 仅 Clip 轴扩展
+#### Scenario: 极端 Clip 与重复布局
 
-- **WHEN** 祖先为 `overflow_x: clip`、`overflow_y: hidden` 并设置裁剪边距
-- **THEN** x 轴按本地先扩展再缩放计算，y 轴仍使用未扩展的缩放后最终边框，结果合成为唯一 `clip_rect`
+- **WHEN** 注入非有限/极端边距、零/负缩放、奇异仿射、零视口和嵌套旋转裁剪并连续布局两次
+- **THEN** 所有公开 `Clip`、多边形、AABB、可见字段有限、负零归零且两次结果一致，无 panic
 
-### Requirement: Clip 保留完整布局几何并以缩放后最终几何统一驱动显示与命中（版本 1.15）
-`Clip` 节点与被裁后代 SHALL 保留完整最终缩放后 `border_box`/`content_box`，仅通过 `clip_rect` 限制可见与命中。负缩放 SHALL 按端点归一化后的覆盖区参与显示与命中，零缩放轴 SHALL 令节点不可见不可命中，裁剪交集无正面积时 `visible = false`。显示列表与命中 SHALL 只消费最终布局字段与 `stacking_order`，不得重新读取样式、重算缩放/原点、扩展边距或裁剪交集，不新增通用 `Affine` 命令。
+### Requirement: 版本 1.16 数值安全、迁移与文档证据（版本 1.16）
+实现 SHALL 明确记录 `Clip` 失去 `Copy`、保留 `Clip::new(rect)` 与 `from_polygon` 的兼容迁移，以及 1.15“裁剪使用单个轴对齐矩形”和“缩放保持圆角/描边不变”断言向精确多边形、局部几何与局部 SDF 的迁移；旧无 transform、单位仿射和 `Clip::new(rect)` 场景 MUST NOT 回归。文档 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 6.1/6.4 与成熟度/版本表、`docs/verification.md` 至 1.16，记录真实验证命令结果、GPU uniform/storage 变更与全部剩余非目标，包括 `skew`、多函数、百分比/`calc`、三维、`clip-path`、文本缩放、grid、文本测量、增量布局、新依赖、`unsafe`、JIT 与 tracing GC。
 
-#### Scenario: 负缩放与 Clip 边距显示命中一致
+#### Scenario: 旧 Clip 基线与迁移文档
 
-- **WHEN** 一个负缩放节点位于带缩放 Clip 边距的祖先内，并与外部兄弟重叠
-- **THEN** 显示命令矩形/裁剪等于最终字段，命中按归一化覆盖区和 `stacking_order` 返回最上层可见节点，裁剪外无命令且不可命中
+- **WHEN** 回归无 transform、单位仿射与 `Clip::new(rect)` 旧场景并核对迁移说明
+- **THEN** 旧裁剪、显示与像素基线不回归，文档明确说明 `Clone` 迁移、精确多边形真值与 1.15 旧断言变化
 
-#### Scenario: 零缩放轴节点不可显示不可命中
+#### Scenario: 1.16 文档记录真实验证
 
-- **WHEN** 节点自身或祖先任一轴为 `scale(0)`，并带 `overflow: clip`
-- **THEN** 节点最终 `visible = false`、无显示命令且命中跳过，不产生 panic
-
-### Requirement: overflow clip 保持静态非滚动身份且不建立层叠上下文（版本 1.15）
-`Overflow::Clip` SHALL 保持非滚动身份，不建立滚动键、滚动范围或滚轮目标；裁剪边距、原点与 `Clip` 本身 SHALL NOT 建立层叠上下文。根、整数 `z-index` 或有效 `Translate`/`Scale`（含零/负缩放）建立上下文，仅由有效 transform 触发的 `ZIndex::Auto` 上下文作为原子正常流组。缩放、Clip 与原点 SHALL NOT 写回正常流、尺寸、滚动/粘性输入或未缩放包含块。
-
-#### Scenario: Clip 与原点不建立上下文
-
-- **WHEN** 非根节点只设置 `overflow: clip`、裁剪边距与 `transform-origin`，另一节点设置 `scale(0)`
-- **THEN** 前者 `stacking_context = false` 且非滚动，后者建立原子上下文且仍非滚动；两者正常流与滚动输入不被缩放改写
-
-#### Scenario: 有 Clip 的 Scale 节点原子排序
-
-- **WHEN** 带 `overflow: clip` 与 `scale(-1, 2)` 的 `z-index: auto` 节点包含正负 z-index 后代和外部重叠兄弟
-- **THEN** 节点作为原子上下文参与正常流组，内部排序不逃逸，父级裁剪边距与缩放结果驱动外部显示顺序
-
-### Requirement: Clip 按有效 transform/Scale 祖先未缩放 content_box 组合定位、视口与条件固定隔离（版本 1.15）
-绝对与固定包含块 SHALL 只取最近定位或原始 `Style.transform.is_some()` 祖先的未缩放 `content_box`；有效 `Scale` 与 `Translate` 同等作为候选，`transform_origin` 不作候选，节点自身 transform 不作为自身包含块。祖先/自身缩放 SHALL 只进入最终视觉链和裁剪；固定节点无有效 transform 祖先时继续以目标视口为裁剪/包含块基准并重置祖先滚动、视觉位移、变换与 Clip 裁剪，有候选时消费祖先缩放链与缩放后 Clip 裁剪。
-
-#### Scenario: Clip 祖先内绝对与固定节点使用未缩放包含块
-
-- **WHEN** 一个静态 `scale(2, 0.5)` 且 `overflow: clip` 的祖先未缩放 `content_box` 为 `(20, 30, 120, 80)`，包含绝对与固定节点
-- **THEN** 两者先按未缩放 `(20, 30, 120, 80)` 求包含块，最终再消费祖先缩放与缩放后 Clip 裁剪，超出缩放裁剪交集部分不可见不可命中
-
-#### Scenario: 无有效 transform 祖先的固定节点重置 Clip 裁剪
-
-- **WHEN** 固定节点路径上只有 `overflow: clip`、裁剪边距、滚动或仅 `transform-origin` 的祖先
-- **THEN** 祖先不成为有效 transform 候选，固定节点以视口裁剪为基准并重置祖先滚动、变换与 Clip 裁剪
-
-### Requirement: 五变体兼容、条件固定、数值安全与双后端一致（版本 1.15）
-非有限/极值 SHALL 统一归一化：Translate 非有限归零并钳制有限极值；Scale 非有限归 `1.0` 并钳制有限极值；原点非有限归 `0.0` 并钳制有限极值；裁剪边距非有限/负值归零并钳制正极值。最终坐标、尺寸、缩放、原点与裁剪 SHALL 有限、负零归零、宽高非负，重复布局确定无 panic。五变体、缺省/零平移/无 transform 基线 SHALL 兼容；含 Clip 边距、缩放、原点、条件固定与原子上下文的场景 SHALL 消费同一 `DisplayList`，CPU/GPU 在既有容差内一致；工作区不得新增依赖、`unsafe`、动态解析器、JIT 或 tracing GC。
-
-#### Scenario: 极端 Clip 边距与缩放重复布局确定
-
-- **WHEN** 对含零视口、非有限/极值边距与变换、负/零缩放、嵌套 Clip 和条件固定的视图执行两次布局
-- **THEN** 两次全部公开字段、裁剪、可见性、层叠与显示命令逐项一致，数值有限且无 panic
-
-#### Scenario: 旧基线兼容且双后端一致
-
-- **WHEN** CPU 与 GPU 消费含 Clip 边距、缩放裁剪、原点、条件固定与原子上下文的同一 `DisplayList`，并回归无 transform 的 Clip 基线
-- **THEN** 两后端在既有容差内一致，旧 Clip/五变体基线不回归
-
-### Requirement: 文档与验证证据记录版本 1.15 overflow clip 迭代边界
-实现完成后，系统 SHALL 更新语言、几何、架构、蓝图 6.1/6.4 与成熟度/版本表、验证文档至版本 `1.15`，记录 Translate/Scale/原点、Clip 静态非滚动身份、本地先扩展再缩放的边距、缩放后裁剪、条件固定与双后端实测结果；移除 Scale/transform-origin 未实现与旧边距语义等过期声明，并保留 `rotate`、`skew`、多函数、百分比/calc、三维、通用仿射、圆角裁剪等非目标。
-
-#### Scenario: Clip 文档与 1.15 实测一致
-
-- **WHEN** 实现后核对语言、几何、架构、蓝图与验证文档
-- **THEN** 文档一致说明 1.15 Clip 边距顺序、缩放语义、真实命令结果与剩余非目标
+- **WHEN** 实现完成后对照规格检查语言、几何、架构、蓝图与验证文档
+- **THEN** 文档准确记录精确 `Clip`、本地扩展后仿射、显示/命中真值、双后端半平面结果与真实命令证据，同时保留所有非目标

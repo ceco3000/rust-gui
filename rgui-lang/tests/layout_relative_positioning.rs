@@ -23,6 +23,29 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .unwrap()
 }
 
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
+    }
+}
+
 fn assert_point(actual: Point, expected: Point) {
     assert!(
         (actual.x - expected.x).abs() <= 1e-3 && (actual.y - expected.y).abs() <= 1e-3,
@@ -718,19 +741,17 @@ fn viewport_clipping_and_visibility_follow_final_visual_geometry() {
     assert_eq!(tree.hit_test(Point::new(190.0, 5.0)), Some(partial.id));
     assert_eq!(tree.hit_test(Point::new(165.0, 5.0)), Some(back.id));
     assert_eq!(tree.hit_test(Point::new(230.0, 5.0)), None);
-    assert_eq!(tree.hit_test(Point::new(200.0, 5.0)), None);
-    let fills: Vec<Rect> = tree
-        .display_list()
-        .commands
+    assert_eq!(tree.hit_test(Point::new(200.0, 5.0)), Some(partial.id));
+    let commands = tree.display_list().commands;
+    assert!(commands
         .iter()
-        .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill.rect),
-            DrawCommand::StrokeRect(_) => None,
-        })
-        .collect();
-    assert!(fills.contains(&partial.border_box));
-    assert!(!fills.contains(&outside.border_box));
-    assert!(!fills.contains(&edge.border_box));
+        .any(|command| command_matches_node(command, partial)));
+    assert!(!commands
+        .iter()
+        .any(|command| command_matches_node(command, outside)));
+    assert!(!commands
+        .iter()
+        .any(|command| command_matches_node(command, edge)));
     assert_geometry_safe(&tree);
 }
 
@@ -772,10 +793,7 @@ fn hidden_ancestor_clips_descendants_with_its_final_border_box() {
         .display_list()
         .commands
         .iter()
-        .any(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == escaped.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == escaped.border_box,
-        }));
+        .any(|command| command_matches_node(command, escaped)));
 }
 
 #[test]
@@ -854,20 +872,30 @@ fn display_list_and_hit_test_share_final_geometry_and_z_index_order() {
     assert_rect(negative.border_box, Rect::new(20.0, 10.0, 80.0, 60.0));
     assert!(positive.stacking_order > negative.stacking_order);
 
-    let fills: Vec<(Rect, Color)> = tree
+    let fills: Vec<(Rect, rgui_graphics_core::Affine2D, Color, Option<Clip>)> = tree
         .display_list()
         .commands
-        .iter()
+        .into_iter()
         .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some((fill.rect, fill.color)),
+            DrawCommand::FillRect(fill) => Some((fill.rect, fill.affine, fill.color, fill.clip)),
             DrawCommand::StrokeRect(_) => None,
         })
         .collect();
     assert_eq!(
         fills,
         vec![
-            (negative.border_box, Color::rgb(0, 255, 0)),
-            (positive.border_box, Color::rgb(255, 0, 0)),
+            (
+                negative.local_border_box,
+                negative.local_to_final,
+                Color::rgb(0, 255, 0),
+                node_clip(negative),
+            ),
+            (
+                positive.local_border_box,
+                positive.local_to_final,
+                Color::rgb(255, 0, 0),
+                node_clip(positive),
+            ),
         ]
     );
     assert_eq!(tree.hit_test(Point::new(50.0, 40.0)), Some(positive.id));
@@ -901,11 +929,11 @@ fn display_list_and_hit_test_share_final_geometry_and_z_index_order() {
         .commands
         .iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) if fill.rect == high.border_box => Some(fill),
+            DrawCommand::FillRect(fill) if command_matches_node(command, high) => Some(fill),
             _ => None,
         })
         .unwrap();
-    assert_eq!(command.clip, Some(Clip::new(high.clip_rect)));
+    assert_eq!(command.clip, node_clip(high));
 }
 
 #[test]

@@ -23,6 +23,29 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .unwrap()
 }
 
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
+    }
+}
+
 fn assert_point(actual: Point, expected: Point) {
     assert!(
         (actual.x - expected.x).abs() <= 1e-3 && (actual.y - expected.y).abs() <= 1e-3,
@@ -69,10 +92,18 @@ fn assert_geometry_safe(tree: &LayoutTree) {
         assert!(node.border_box.width >= 0.0 && node.border_box.height >= 0.0);
         assert!(node.content_box.width >= 0.0 && node.content_box.height >= 0.0);
         assert!(node.clip_rect.width >= 0.0 && node.clip_rect.height >= 0.0);
-        assert!(node.content_box.x >= node.border_box.x - 1e-3);
-        assert!(node.content_box.y >= node.border_box.y - 1e-3);
-        assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
-        assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        if node.local_border_box.width > 0.0 && node.local_border_box.height > 0.0 {
+            assert!(node.local_content_box.x >= node.local_border_box.x - 1e-3);
+            assert!(node.local_content_box.y >= node.local_border_box.y - 1e-3);
+            assert!(node.local_content_box.right() <= node.local_border_box.right() + 1e-3);
+            assert!(node.local_content_box.bottom() <= node.local_border_box.bottom() + 1e-3);
+        }
+        if node.content_box.width > 0.0 && node.content_box.height > 0.0 {
+            assert!(node.content_box.x >= node.border_box.x - 1e-3);
+            assert!(node.content_box.y >= node.border_box.y - 1e-3);
+            assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
+            assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        }
     }
 }
 
@@ -369,9 +400,22 @@ fn zero_size_transform_containing_block_does_not_fall_back() {
     let absolute = node_by_id(&tree, "absolute_child");
     let fixed = node_by_id(&tree, "fixed_child");
 
-    assert_rect(zero.content_box, Rect::new(20.0, 20.0, 0.0, 0.0));
-    assert_rect(absolute.border_box, Rect::new(20.0, 20.0, 0.0, 0.0));
-    assert_rect(fixed.border_box, Rect::new(20.0, 20.0, 0.0, 0.0));
+    assert_rect(zero.content_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(zero.local_content_box, Rect::new(10.0, 10.0, 0.0, 0.0));
+    assert_rect(absolute.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(fixed.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_eq!(
+        zero.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(10.0, 10.0))
+    );
+    assert_eq!(
+        absolute.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(20.0, 20.0))
+    );
+    assert_eq!(
+        fixed.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(20.0, 20.0))
+    );
     assert_point(absolute.relative_offset, Point::new(0.0, 0.0));
     assert_point(fixed.relative_offset, Point::new(0.0, 0.0));
     assert_geometry_safe(&tree);
@@ -474,26 +518,20 @@ fn auto_transform_context_display_and_hit_follow_final_stacking_and_clip() {
     assert!(ctx_pos.stacking_order < outside_pos.stacking_order);
     assert_eq!(ctx_invisible.clip_rect, ctx.border_box);
 
-    let fills: Vec<Rect> = tree
-        .display_list()
-        .commands
-        .into_iter()
-        .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill.rect),
-            DrawCommand::StrokeRect(_) => None,
-        })
+    let commands = tree.display_list().commands;
+    let fills: Vec<_> = commands
+        .iter()
+        .filter(|command| matches!(command, DrawCommand::FillRect(_)))
         .collect();
-    assert_eq!(
-        fills,
-        vec![
-            outside_neg.border_box,
-            ctx_neg.border_box,
-            ctx_normal.border_box,
-            ctx_pos.border_box,
-            outside_pos.border_box,
-        ]
-    );
-    assert!(!fills.contains(&ctx_invisible.border_box));
+    let expected_nodes = [outside_neg, ctx_neg, ctx_normal, ctx_pos, outside_pos];
+    assert_eq!(fills.len(), expected_nodes.len());
+    assert!(expected_nodes
+        .iter()
+        .zip(fills.iter())
+        .all(|(node, command)| command_matches_node(command, node)));
+    assert!(!commands
+        .iter()
+        .any(|command| command_matches_node(command, ctx_invisible)));
 
     assert_eq!(
         tree.hit_test(Point::new(32.0, 32.0)),
@@ -751,7 +789,7 @@ fn fixed_under_transform_ancestor_keeps_ancestor_scroll_and_clip_accumulation() 
         .display_list()
         .commands
         .iter()
-        .all(|command| !matches!(command, DrawCommand::FillRect(fill) if fill.rect == transformed_fixed.border_box)));
+        .all(|command| !command_matches_node(command, transformed_fixed)));
 
     assert_rect(moved_fixed.border_box, Rect::new(115.0, 35.0, 40.0, 30.0));
     assert_eq!(moved_fixed.clip_rect, anchor.border_box);
@@ -760,14 +798,11 @@ fn fixed_under_transform_ancestor_keeps_ancestor_scroll_and_clip_accumulation() 
         moved.hit_test(Point::new(135.0, 50.0)),
         Some(moved_fixed.id)
     );
-    assert!(moved.display_list().commands.iter().any(|command| {
-        matches!(
-            command,
-            DrawCommand::FillRect(fill)
-                if fill.rect == moved_fixed.border_box
-                    && fill.clip == Some(Clip::new(moved_fixed.clip_rect))
-        )
-    }));
+    assert!(moved
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, moved_fixed)));
     assert_geometry_safe(&baseline);
     assert_geometry_safe(&transformed);
     assert_geometry_safe(&moved);

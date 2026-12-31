@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use rgui_graphics_core::{Clip, Color, DisplayList, Point, Rect, RenderTarget};
+use rgui_graphics_core::{
+    Affine2D, Clip, Color, ConvexPolygon, DisplayList, Point, Rect, RenderTarget,
+};
 
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
@@ -10,8 +12,6 @@ use crate::{
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
 const MAX_TRANSFORM_SCALE: f32 = 1_000_000.0;
-const MAX_CHAIN_SCALE: f64 = 1_000_000_000_000.0;
-const MAX_CHAIN_OFFSET: f64 = MAX_LAYOUT_EXTENT as f64 * 16.0;
 
 fn normalize_length(value: f32) -> f32 {
     if value.is_finite() && value >= 0.0 {
@@ -67,17 +67,42 @@ fn normalize_origin_component(value: f32) -> f32 {
     normalize_signed(value)
 }
 
-fn normalize_own_transform(value: Option<Transform>) -> (Point, Point) {
+fn normalize_rotation_degrees(degrees: f32) -> f32 {
+    if !degrees.is_finite() {
+        return 0.0;
+    }
+    let remaining = f64::from(degrees).rem_euclid(360.0);
+    let normalized = if remaining > 180.0 {
+        remaining - 360.0
+    } else {
+        remaining
+    };
+    let value = normalized as f32;
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+fn normalize_own_transform(value: Option<Transform>) -> (Point, Point, f32) {
     match value {
         Some(Transform::Translate { x, y }) => (
             Point::new(normalize_signed(x), normalize_signed(y)),
             Point::new(1.0, 1.0),
+            0.0,
         ),
         Some(Transform::Scale { x, y }) => (
             Point::new(0.0, 0.0),
             Point::new(normalize_scale_component(x), normalize_scale_component(y)),
+            0.0,
         ),
-        None => (Point::new(0.0, 0.0), Point::new(1.0, 1.0)),
+        Some(Transform::Rotate { degrees }) => (
+            Point::new(0.0, 0.0),
+            Point::new(1.0, 1.0),
+            normalize_rotation_degrees(degrees),
+        ),
+        None => (Point::new(0.0, 0.0), Point::new(1.0, 1.0), 0.0),
     }
 }
 
@@ -92,6 +117,32 @@ fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Po
             normalize_length(height) / 2.0,
         ),
     }
+}
+
+fn own_visual_affine(
+    has_transform: bool,
+    translate: Point,
+    scale: Point,
+    rotate_degrees: f32,
+    origin: Point,
+) -> Affine2D {
+    if !has_transform {
+        return Affine2D::IDENTITY;
+    }
+    if translate.x != 0.0 || translate.y != 0.0 {
+        return Affine2D::translation(translate.x, translate.y);
+    }
+    if scale.x != 1.0 || scale.y != 1.0 {
+        return Affine2D::translation(origin.x, origin.y)
+            .after(Affine2D::scaling(scale.x, scale.y))
+            .after(Affine2D::translation(-origin.x, -origin.y));
+    }
+    if rotate_degrees != 0.0 {
+        return Affine2D::translation(origin.x, origin.y)
+            .after(Affine2D::rotation_degrees(rotate_degrees))
+            .after(Affine2D::translation(-origin.x, -origin.y));
+    }
+    Affine2D::IDENTITY
 }
 
 fn normalize_inset(value: Option<Inset>) -> Option<Inset> {
@@ -343,144 +394,6 @@ fn normalize_clip_rect(rect: Rect) -> Rect {
     }
 }
 
-fn clamped_clip_coordinate(value: f64) -> f64 {
-    if value.is_nan() {
-        0.0
-    } else if value.is_finite() {
-        let clamped = value.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT));
-        if clamped == 0.0 {
-            0.0
-        } else {
-            clamped
-        }
-    } else if value.is_sign_positive() {
-        f64::from(MAX_LAYOUT_EXTENT)
-    } else {
-        -f64::from(MAX_LAYOUT_EXTENT)
-    }
-}
-
-fn bounded_f64(value: f64, limit: f64) -> f64 {
-    if value.is_nan() {
-        0.0
-    } else if value.is_finite() {
-        let clamped = value.clamp(-limit, limit);
-        if clamped == 0.0 {
-            0.0
-        } else {
-            clamped
-        }
-    } else if value.is_sign_positive() {
-        limit
-    } else {
-        -limit
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct AxisAffine {
-    scale: f64,
-    offset: f64,
-}
-
-impl AxisAffine {
-    const IDENTITY: Self = Self {
-        scale: 1.0,
-        offset: 0.0,
-    };
-
-    fn new(scale: f64, offset: f64) -> Self {
-        Self {
-            scale: bounded_f64(scale, MAX_CHAIN_SCALE),
-            offset: bounded_f64(offset, MAX_CHAIN_OFFSET),
-        }
-    }
-
-    fn translate(offset: f64) -> Self {
-        Self::new(1.0, offset)
-    }
-
-    fn scale_about(scale: f64, origin: f64) -> Self {
-        Self::new(scale, origin * (1.0 - scale))
-    }
-
-    fn after(self, inner: Self) -> Self {
-        Self::new(
-            self.scale * inner.scale,
-            self.scale * inner.offset + self.offset,
-        )
-    }
-
-    fn map(self, value: f64) -> f64 {
-        self.scale * value + self.offset
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct TransformChain {
-    x: AxisAffine,
-    y: AxisAffine,
-}
-
-impl TransformChain {
-    const IDENTITY: Self = Self {
-        x: AxisAffine::IDENTITY,
-        y: AxisAffine::IDENTITY,
-    };
-
-    fn after(self, inner: Self) -> Self {
-        Self {
-            x: self.x.after(inner.x),
-            y: self.y.after(inner.y),
-        }
-    }
-
-    fn translated(translate: Point) -> Self {
-        Self {
-            x: AxisAffine::translate(f64::from(translate.x)),
-            y: AxisAffine::translate(f64::from(translate.y)),
-        }
-    }
-
-    fn scaled_about(origin: Point, scale: Point) -> Self {
-        Self {
-            x: AxisAffine::scale_about(f64::from(scale.x), f64::from(origin.x)),
-            y: AxisAffine::scale_about(f64::from(scale.y), f64::from(origin.y)),
-        }
-    }
-}
-
-fn transform_axis_extent(start: f64, extent: f64, affine: AxisAffine) -> (f32, f32) {
-    let mapped_start = affine.map(start);
-    let minimum = if affine.scale < 0.0 {
-        mapped_start + affine.scale * extent
-    } else {
-        mapped_start
-    };
-    (
-        clamped_coordinate(minimum),
-        clamped_extent(affine.scale.abs() * extent),
-    )
-}
-
-fn transform_rect(rect: Rect, chain: TransformChain) -> Rect {
-    let (x, width) = transform_axis_extent(f64::from(rect.x), f64::from(rect.width), chain.x);
-    let (y, height) = transform_axis_extent(f64::from(rect.y), f64::from(rect.height), chain.y);
-    Rect::new(x, y, width, height)
-}
-
-fn own_transform_chain(node: &LayoutNode, baseline: Rect) -> TransformChain {
-    if node.scale.x != 1.0 || node.scale.y != 1.0 {
-        let global_origin = Point::new(
-            clamped_coordinate(f64::from(baseline.x) + f64::from(node.transform_origin.x)),
-            clamped_coordinate(f64::from(baseline.y) + f64::from(node.transform_origin.y)),
-        );
-        TransformChain::scaled_about(global_origin, node.scale)
-    } else {
-        TransformChain::translated(node.translate)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ClipInterval {
     start: f64,
@@ -504,31 +417,6 @@ impl ClipInterval {
         } else {
             Self::empty()
         }
-    }
-
-    fn from_transformed_local_axis(
-        local_start: f64,
-        local_extent: f64,
-        margin: f64,
-        overflow: Overflow,
-        affine: AxisAffine,
-    ) -> Option<Self> {
-        if matches!(overflow, Overflow::Visible) {
-            return None;
-        }
-        let expansion = if matches!(overflow, Overflow::Clip) {
-            margin.max(0.0).min(f64::from(MAX_LAYOUT_EXTENT))
-        } else {
-            0.0
-        };
-        let extent = local_extent.max(0.0);
-        let local_left = local_start - expansion;
-        let local_right = local_start + extent + expansion;
-        let first = clamped_clip_coordinate(affine.map(local_left));
-        let second = clamped_clip_coordinate(affine.map(local_right));
-        let start = first.min(second);
-        let end = first.max(second);
-        Some(Self { start, end })
     }
 
     fn intersect(self, other: Self) -> Self {
@@ -598,34 +486,6 @@ impl ClipAxes {
             overflow_y,
         );
         clipped
-    }
-
-    fn clipped_by_transformed_local(
-        self,
-        local_border_box: Rect,
-        overflow_x: Overflow,
-        overflow_y: Overflow,
-        overflow_clip_margin: f32,
-        chain: TransformChain,
-    ) -> Self {
-        let margin = f64::from(normalize_length(overflow_clip_margin));
-        let x = ClipInterval::from_transformed_local_axis(
-            f64::from(local_border_box.x),
-            f64::from(local_border_box.width),
-            margin,
-            overflow_x,
-            chain.x,
-        )
-        .map_or(self.x, |clip| self.x.intersect(clip));
-        let y = ClipInterval::from_transformed_local_axis(
-            f64::from(local_border_box.y),
-            f64::from(local_border_box.height),
-            margin,
-            overflow_y,
-            chain.y,
-        )
-        .map_or(self.y, |clip| self.y.intersect(clip));
-        Self { x, y }
     }
 
     fn is_positive(self) -> bool {
@@ -730,13 +590,14 @@ struct NormalizedStyle {
     left: Option<Inset>,
     translate: Point,
     scale: Point,
+    rotate: f32,
     transform_origin: Option<Point>,
     has_transform: bool,
 }
 
 impl NormalizedStyle {
     fn from_style(style: &Style) -> Self {
-        let (translate, scale) = normalize_own_transform(style.transform);
+        let (translate, scale, rotate) = normalize_own_transform(style.transform);
         Self {
             padding: normalized_length(style.padding),
             gap: normalize_optional_length(style.gap),
@@ -781,6 +642,7 @@ impl NormalizedStyle {
             left: normalize_inset(style.left),
             translate,
             scale,
+            rotate,
             transform_origin: style.transform_origin,
             has_transform: style.transform.is_some(),
         }
@@ -1171,7 +1033,14 @@ pub struct LayoutNode {
     pub relative_offset: Point,
     pub translate: Point,
     pub scale: Point,
+    pub rotate: f32,
     pub transform_origin: Point,
+    pub local_border_box: Rect,
+    pub local_content_box: Rect,
+    pub local_to_final: Affine2D,
+    pub border_polygon: ConvexPolygon,
+    pub content_polygon: ConvexPolygon,
+    pub clip_polygon: ConvexPolygon,
     pub border_box: Rect,
     pub content_box: Rect,
     pub clip_rect: Rect,
@@ -1255,21 +1124,32 @@ impl LayoutTree {
         let mut ordered: Vec<&LayoutNode> = self.nodes.iter().collect();
         ordered.sort_by_key(|node| node.stacking_order);
         for node in ordered {
-            if !node.visible {
+            if !node.visible || node.local_to_final.inverse().is_none() {
                 continue;
             }
-            let clip = Some(Clip::new(node.clip_rect));
+            let rect = node.local_border_box;
+            let clip = Some(Clip::from_polygon(
+                node.clip_rect,
+                node.clip_polygon.clone(),
+            ));
             if let Some(color) = node.paint.background_color {
-                list.fill_rect(node.border_box, color, node.paint.border_radius, clip);
+                list.fill_rect_with_affine(
+                    rect,
+                    color,
+                    node.paint.border_radius,
+                    clip.clone(),
+                    node.local_to_final,
+                );
             }
             if node.paint.border_width > 0.0 {
                 if let Some(color) = node.paint.border_color {
-                    list.stroke_rect(
-                        node.border_box,
+                    list.stroke_rect_with_affine(
+                        rect,
                         color,
                         node.paint.border_width,
                         node.paint.border_radius,
                         clip,
+                        node.local_to_final,
                     );
                 }
             }
@@ -1286,7 +1166,14 @@ impl LayoutTree {
         ordered.sort_by_key(|node| std::cmp::Reverse(node.stacking_order));
         ordered
             .into_iter()
-            .find(|node| node.clip_rect.contains(point) && node.border_box.contains(point))
+            .find(|node| {
+                node.clip_polygon.contains(point)
+                    && node
+                        .local_to_final
+                        .inverse()
+                        .and_then(|inverse| inverse.map_point(point))
+                        .is_some_and(|local| node.local_border_box.contains(local))
+            })
             .map(|node| node.id)
     }
 }
@@ -1774,12 +1661,80 @@ struct NodeVisualMeta {
     overflow_x: Overflow,
     overflow_y: Overflow,
     overflow_clip_margin: f32,
+    has_transform: bool,
     position: Position,
     top: Option<Inset>,
     right: Option<Inset>,
     bottom: Option<Inset>,
     left: Option<Inset>,
     nearest_transform_block: Option<Rect>,
+}
+
+fn clip_node_to_local_axis(
+    inherited: &ConvexPolygon,
+    node: &LayoutNode,
+    axis: Axis,
+    overflow: Overflow,
+    clip_margin: f32,
+) -> ConvexPolygon {
+    if overflow == Overflow::Visible || inherited.vertices().len() < 3 {
+        return inherited.clone();
+    }
+    let Some(inverse) = node.local_to_final.inverse() else {
+        return ConvexPolygon::from_rect(Rect::new(0.0, 0.0, 0.0, 0.0));
+    };
+    let local_inherited = inherited.transformed(inverse);
+    let local_bounds = local_inherited.bounds();
+    let margin = if overflow == Overflow::Clip {
+        f64::from(normalize_length(clip_margin))
+    } else {
+        0.0
+    };
+    let (lower, upper) = match axis {
+        Axis::Width => (
+            f64::from(node.local_border_box.x) - margin,
+            f64::from(node.local_border_box.right()) + margin,
+        ),
+        Axis::Height => (
+            f64::from(node.local_border_box.y) - margin,
+            f64::from(node.local_border_box.bottom()) + margin,
+        ),
+    };
+    if !lower.is_finite()
+        || !upper.is_finite()
+        || upper <= lower
+        || !local_bounds.x.is_finite()
+        || !local_bounds.y.is_finite()
+        || !local_bounds.width.is_finite()
+        || !local_bounds.height.is_finite()
+    {
+        return ConvexPolygon::from_rect(Rect::new(0.0, 0.0, 0.0, 0.0));
+    }
+    let lower = clamped_coordinate(lower);
+    let upper = clamped_coordinate(upper);
+    if upper <= lower {
+        return ConvexPolygon::from_rect(Rect::new(0.0, 0.0, 0.0, 0.0));
+    }
+    let band = match axis {
+        Axis::Width => Rect::new(lower, local_bounds.y, upper - lower, local_bounds.height),
+        Axis::Height => Rect::new(local_bounds.x, lower, local_bounds.width, upper - lower),
+    };
+    local_inherited
+        .intersection(&ConvexPolygon::from_rect(band))
+        .transformed(node.local_to_final)
+}
+
+fn node_is_visibly_intersecting(node: &LayoutNode) -> bool {
+    node.local_border_box.width > 0.0
+        && node.local_border_box.height > 0.0
+        && node.local_border_box.width.is_finite()
+        && node.local_border_box.height.is_finite()
+        && node.local_to_final.inverse().is_some()
+        && node.local_content_box.width >= 0.0
+        && node.local_content_box.height >= 0.0
+        && node.local_content_box.width.is_finite()
+        && node.local_content_box.height.is_finite()
+        && node.border_polygon.intersection(&node.clip_polygon).area() > 0.0
 }
 
 fn aggregate_overflow(overflow_x: Overflow, overflow_y: Overflow) -> Overflow {
@@ -1813,9 +1768,15 @@ fn apply_visual_geometry(
         return;
     }
 
-    let viewport_clip = ClipAxes::from_rect(viewport);
-    let mut pending = vec![(root_index, TransformChain::IDENTITY, viewport_clip)];
-    while let Some((index, parent_chain, inherited_clip)) = pending.pop() {
+    let viewport_origin = Point::new(viewport.x, viewport.y);
+    let viewport_clip = ConvexPolygon::from_rect(viewport);
+    let mut pending = vec![(
+        root_index,
+        Affine2D::IDENTITY,
+        viewport_origin,
+        viewport_clip.clone(),
+    )];
+    while let Some((index, parent_affine, parent_scrolled_origin, inherited_clip)) = pending.pop() {
         if index >= node_count {
             continue;
         }
@@ -1826,6 +1787,21 @@ fn apply_visual_geometry(
         let scrolled = scrolled_base.get(index).copied().unwrap_or(node.border_box);
         let viewport_isolated =
             node.position == Position::Fixed && meta.nearest_transform_block.is_none();
+        let parent_affine = if viewport_isolated {
+            Affine2D::IDENTITY
+        } else {
+            parent_affine
+        };
+        let parent_scrolled_origin = if viewport_isolated {
+            viewport_origin
+        } else {
+            parent_scrolled_origin
+        };
+        let effective_clip = if viewport_isolated {
+            viewport_clip.clone()
+        } else {
+            inherited_clip
+        };
         let sticky = sticky_displacements.get(index).copied().unwrap_or_default();
         let displacement = if viewport_isolated {
             Point::new(0.0, 0.0)
@@ -1835,49 +1811,72 @@ fn apply_visual_geometry(
                 clamped_coordinate(f64::from(node.relative_offset.y) + sticky.y),
             )
         };
-        let baseline = Rect::new(
-            clamped_coordinate(f64::from(scrolled.x) + f64::from(displacement.x)),
-            clamped_coordinate(f64::from(scrolled.y) + f64::from(displacement.y)),
-            scrolled.width,
-            scrolled.height,
+        let base_translation = Point::new(
+            clamped_coordinate(
+                f64::from(scrolled.x) - f64::from(parent_scrolled_origin.x)
+                    + f64::from(displacement.x),
+            ),
+            clamped_coordinate(
+                f64::from(scrolled.y) - f64::from(parent_scrolled_origin.y)
+                    + f64::from(displacement.y),
+            ),
         );
-        let parent_chain = if viewport_isolated {
-            TransformChain::IDENTITY
-        } else {
-            parent_chain
-        };
-        let effective_clip = if viewport_isolated {
-            viewport_clip
-        } else {
-            inherited_clip
-        };
-        let own_chain = own_transform_chain(node, baseline);
-        let full_chain = parent_chain.after(own_chain);
-        let final_border = transform_rect(baseline, full_chain);
-        let final_content = clamped_content_box(final_border, meta.padding);
-        let clip_rect = effective_clip.to_rect();
-        let visible = final_border.width > 0.0
-            && final_border.height > 0.0
-            && effective_clip.is_positive()
-            && final_border.intersects(clip_rect)
-            && final_content.width >= 0.0
-            && final_content.height >= 0.0;
+        let own_affine = own_visual_affine(
+            meta.has_transform,
+            node.translate,
+            node.scale,
+            node.rotate,
+            node.transform_origin,
+        );
+        let local_to_final = parent_affine
+            .after(Affine2D::translation(
+                base_translation.x,
+                base_translation.y,
+            ))
+            .after(own_affine);
+        let local_border_box = node.local_border_box;
+        let local_content_box = clamped_content_box(local_border_box, meta.padding);
+        let border_polygon = ConvexPolygon::from_rect(local_border_box).transformed(local_to_final);
+        let content_polygon =
+            ConvexPolygon::from_rect(local_content_box).transformed(local_to_final);
+        let border_box = border_polygon.bounds();
+        let content_box = content_polygon.bounds();
+        let clip_polygon = effective_clip.clone();
+        let clip_rect = clip_polygon.bounds();
 
         let node = &mut tree.nodes[index];
-        node.border_box = final_border;
-        node.content_box = final_content;
+        node.local_border_box = local_border_box;
+        node.local_content_box = local_content_box;
+        node.local_to_final = local_to_final;
+        node.border_polygon = border_polygon;
+        node.content_polygon = content_polygon;
+        node.clip_polygon = clip_polygon;
+        node.border_box = border_box;
+        node.content_box = content_box;
         node.clip_rect = clip_rect;
-        node.visible = visible;
-        let child_clip = effective_clip.clipped_by_transformed_local(
-            baseline,
+        node.visible = node_is_visibly_intersecting(node);
+        let child_clip = clip_node_to_local_axis(
+            &effective_clip,
+            node,
+            Axis::Width,
             meta.overflow_x,
+            meta.overflow_clip_margin,
+        );
+        let child_clip = clip_node_to_local_axis(
+            &child_clip,
+            node,
+            Axis::Height,
             meta.overflow_y,
             meta.overflow_clip_margin,
-            full_chain,
         );
-        let child_chain = full_chain.after(TransformChain::translated(displacement));
+        let child_scrolled_origin = Point::new(scrolled.x, scrolled.y);
         for child in node.children.iter().rev() {
-            pending.push((child.index(), child_chain, child_clip));
+            pending.push((
+                child.index(),
+                local_to_final,
+                child_scrolled_origin,
+                child_clip.clone(),
+            ));
         }
     }
 }
@@ -2054,7 +2053,14 @@ impl LayoutBuilder<'_> {
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
         let transform_origin =
             resolve_transform_origin(norm.transform_origin, border_box.width, border_box.height);
+        let local_border_box = Rect::new(0.0, 0.0, border_box.width, border_box.height);
+        let local_content_box = clamped_content_box(local_border_box, norm.padding);
         let content_box = clamped_content_box(border_box, norm.padding);
+        let local_to_final = Affine2D::translation(border_box.x, border_box.y);
+        let border_polygon = ConvexPolygon::from_rect(local_border_box).transformed(local_to_final);
+        let content_polygon =
+            ConvexPolygon::from_rect(local_content_box).transformed(local_to_final);
+        let clip_polygon = ConvexPolygon::from_rect(clip_rect);
         let paint = LayoutPaint {
             background_color: style.background_color,
             border_color: style.border_color,
@@ -2084,7 +2090,14 @@ impl LayoutBuilder<'_> {
             relative_offset,
             translate: norm.translate,
             scale: norm.scale,
+            rotate: norm.rotate,
             transform_origin,
+            local_border_box,
+            local_content_box,
+            local_to_final,
+            border_polygon,
+            content_polygon,
+            clip_polygon,
             border_box,
             content_box,
             clip_rect,
@@ -2099,6 +2112,7 @@ impl LayoutBuilder<'_> {
             overflow_x: norm.overflow_x,
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
+            has_transform: norm.has_transform,
             position: norm.position,
             top: norm.top,
             right: norm.right,
@@ -2668,6 +2682,11 @@ mod tests {
         stacking_order: u32,
         visible: bool,
     ) -> LayoutNode {
+        let local_border_box = Rect::new(0.0, 0.0, border_box.width, border_box.height);
+        let local_to_final = Affine2D::translation(border_box.x, border_box.y);
+        let border_polygon = ConvexPolygon::from_rect(local_border_box).transformed(local_to_final);
+        let content_polygon =
+            ConvexPolygon::from_rect(local_border_box).transformed(local_to_final);
         LayoutNode {
             id: LayoutNodeId(id),
             parent,
@@ -2683,7 +2702,14 @@ mod tests {
             relative_offset: Point::new(0.0, 0.0),
             translate: Point::new(0.0, 0.0),
             scale: Point::new(1.0, 1.0),
+            rotate: 0.0,
             transform_origin: Point::new(border_box.width / 2.0, border_box.height / 2.0),
+            local_border_box,
+            local_content_box: local_border_box,
+            local_to_final,
+            border_polygon,
+            content_polygon,
+            clip_polygon: ConvexPolygon::from_rect(Rect::new(0.0, 0.0, 100.0, 100.0)),
             border_box,
             content_box: border_box,
             clip_rect: Rect::new(0.0, 0.0, 100.0, 100.0),
@@ -2712,36 +2738,6 @@ mod tests {
             applied_scroll_offsets: BTreeMap::new(),
             fixed_viewport_isolated: vec![false; 3],
         }
-    }
-
-    #[test]
-    fn axis_affine_composes_inner_then_outer_and_normalizes_endpoints() {
-        let inner = AxisAffine::scale_about(2.0, 10.0);
-        let outer = AxisAffine::scale_about(0.5, 4.0);
-        let composed = outer.after(inner);
-        assert!((composed.map(0.0) - (-3.0)).abs() <= 1e-6);
-
-        let reflected = AxisAffine::scale_about(-2.0, 20.0);
-        let (start, extent) = transform_axis_extent(10.0, 30.0, reflected);
-        assert_eq!(start, -20.0);
-        assert_eq!(extent, 60.0);
-
-        let collapsed = AxisAffine::scale_about(0.0, 20.0);
-        let (zero_start, zero_extent) = transform_axis_extent(10.0, 30.0, collapsed);
-        assert_eq!(zero_start, 20.0);
-        assert_eq!(zero_extent, 0.0);
-    }
-
-    #[test]
-    fn transform_chain_maps_scale_then_ancestor_translate_without_origin_for_translate() {
-        let scale = AxisAffine::scale_about(2.0, 50.0);
-        let translate = AxisAffine::translate(7.0);
-        let chain = TransformChain {
-            x: translate.after(scale),
-            y: AxisAffine::IDENTITY,
-        };
-        assert!((chain.x.map(50.0) - 57.0).abs() <= 1e-6);
-        assert!((chain.x.map(0.0) - (-43.0)).abs() <= 1e-6);
     }
 
     #[test]

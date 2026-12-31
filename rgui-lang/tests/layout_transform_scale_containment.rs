@@ -267,12 +267,24 @@ fn effective_transforms_create_contexts_and_containing_blocks_while_origin_alone
     );
     assert_rect(
         node_by_id(&tree, "zero_abs").border_box,
-        Rect::new(310.0, 40.0, 0.0, 0.0),
+        Rect::new(0.0, 0.0, 0.0, 0.0),
+    );
+    assert_eq!(
+        node_by_id(&tree, "zero_abs")
+            .local_to_final
+            .map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(310.0, 40.0))
     );
     assert!(!node_by_id(&tree, "zero_abs").visible);
     assert_rect(
         node_by_id(&tree, "zero_fixed").border_box,
-        Rect::new(310.0, 40.0, 0.0, 0.0),
+        Rect::new(0.0, 0.0, 0.0, 0.0),
+    );
+    assert_eq!(
+        node_by_id(&tree, "zero_fixed")
+            .local_to_final
+            .map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(310.0, 40.0))
     );
     assert!(!node_by_id(&tree, "zero_fixed").visible);
 

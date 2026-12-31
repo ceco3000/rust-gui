@@ -113,6 +113,7 @@ pub enum Inset {
 pub enum Transform {
     Translate { x: f32, y: f32 },
     Scale { x: f32, y: f32 },
+    Rotate { degrees: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

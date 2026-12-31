@@ -4,6 +4,29 @@ use rgui_lang::{
     StyleRule, StyleSheet, Tag, ViewNode,
 };
 
+fn node_clip(node: &rgui_lang::LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &rgui_lang::LayoutNode) -> bool {
+    let clip = node_clip(node);
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
+    }
+}
+
 fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
     StyleRule {
         selector: Selector {
@@ -15,8 +38,8 @@ fn rule(parts: Vec<SelectorPart>, style: Style) -> StyleRule {
 
 fn clip_of(command: &DrawCommand) -> Option<Clip> {
     match command {
-        DrawCommand::FillRect(fill) => fill.clip,
-        DrawCommand::StrokeRect(stroke) => stroke.clip,
+        DrawCommand::FillRect(fill) => fill.clip.clone(),
+        DrawCommand::StrokeRect(stroke) => stroke.clip.clone(),
     }
 }
 
@@ -111,9 +134,10 @@ fn partially_visible_node_keeps_full_geometry_and_offscreen_node_is_not_drawn() 
     assert_eq!(list.commands.len(), 1);
     match &list.commands[0] {
         DrawCommand::FillRect(fill) => {
-            assert_eq!(fill.rect, partial.border_box);
+            assert_eq!(fill.rect, partial.local_border_box);
+            assert_eq!(fill.affine, partial.local_to_final);
             assert_eq!(fill.color, Color::rgb(255, 0, 0));
-            assert_eq!(fill.clip, Some(Clip::new(viewport)));
+            assert_eq!(fill.clip, node_clip(partial));
         }
         DrawCommand::StrokeRect(_) => panic!("expected fill command"),
     }
@@ -367,7 +391,15 @@ fn flex_shrink_preserves_overflow_when_all_items_hit_minimums() {
     }
     let rects = child_rects(&tree);
     assert_rect_approx(rects[0], Rect::new(0.0, 0.0, 80.0, 20.0));
-    assert_rect_approx(rects[1], Rect::new(80.0, 0.0, 0.0, 20.0));
+    let second = tree
+        .node(tree.children(tree.root()).unwrap()[1])
+        .expect("second child");
+    assert_rect_approx(second.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect_approx(second.local_border_box, Rect::new(0.0, 0.0, 0.0, 20.0));
+    assert_eq!(
+        second.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(80.0, 0.0))
+    );
 }
 
 #[test]
@@ -649,8 +681,9 @@ fn constrained_flex_geometry_drives_display_list_and_hit_testing() {
         .filter(|fill| fill.color == Color::rgb(255, 0, 0) || fill.color == Color::rgb(0, 0, 255))
         .zip([a, b])
     {
-        assert_eq!(fill.rect, node.border_box);
-        assert_eq!(fill.clip, Some(Clip::new(viewport)));
+        assert_eq!(fill.rect, node.local_border_box);
+        assert_eq!(fill.affine, node.local_to_final);
+        assert_eq!(fill.clip, node_clip(node));
         assert_eq!(node.clip_rect, viewport);
     }
 
@@ -700,14 +733,10 @@ fn overflowing_child_is_not_clipped_by_parent_for_draw_or_hit() {
         .commands
         .iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill),
-            DrawCommand::StrokeRect(_) => None,
+            DrawCommand::FillRect(fill) if command_matches_node(command, child) => Some(fill),
+            _ => None,
         })
         .unwrap();
-    assert_eq!(fill.rect, child.border_box);
-    assert_eq!(
-        fill.clip,
-        Some(Clip::new(Rect::new(0.0, 0.0, 300.0, 200.0)))
-    );
+    assert_eq!(fill.clip, node_clip(child));
     assert_eq!(tree.hit_test(Point::new(110.0, 10.0)), Some(child_id));
 }

@@ -1,4 +1,4 @@
-use rgui_graphics_core::{Clip, DrawCommand, Point, Rect, RenderTarget};
+use rgui_graphics_core::{DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{compute_layout, style, view, LayoutNode, LayoutTree, Overflow, ViewNode};
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -32,17 +32,23 @@ fn assert_geometry_safe(tree: &LayoutTree) {
     }
 }
 
-fn assert_fill_clip(tree: &LayoutTree, rect: Rect, expected: Rect) {
+fn assert_fill_clip(tree: &LayoutTree, node: &LayoutNode) {
     let fill = tree
         .display_list()
         .commands
         .into_iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) if fill.rect == rect => Some(fill),
+            DrawCommand::FillRect(fill)
+                if fill.rect == node.local_border_box && fill.affine == node.local_to_final =>
+            {
+                Some(fill)
+            }
             _ => None,
         })
-        .expect("visible node must emit a fill at its final border box");
-    assert_eq!(fill.clip, Some(Clip::new(expected)));
+        .expect("visible node must emit a local-space fill");
+    let clip = fill.clip.expect("visible node must emit exact clip");
+    assert_eq!(clip.rect, node.clip_rect);
+    assert_eq!(clip.polygon, node.clip_polygon);
 }
 
 #[test]
@@ -75,7 +81,7 @@ fn overflow_clip_margin_expands_locally_then_scales_with_node_and_ancestor() {
         visible.y + visible.height * 0.5,
     );
     assert_eq!(tree.hit_test(hit), Some(child.id));
-    assert_fill_clip(&tree, child.border_box, child.clip_rect);
+    assert_fill_clip(&tree, child);
     assert_geometry_safe(&tree);
 }
 
@@ -107,7 +113,7 @@ fn scaled_ancestors_clip_with_final_borders_and_preserve_descendant_geometry() {
     assert_eq!(tree.hit_test(Point::new(10.0, 10.0)), Some(leaf.id));
     assert_ne!(tree.hit_test(Point::new(310.0, 10.0)), Some(leaf.id));
     assert_ne!(tree.hit_test(Point::new(10.0, 60.0)), Some(leaf.id));
-    assert_fill_clip(&tree, leaf.border_box, leaf.clip_rect);
+    assert_fill_clip(&tree, leaf);
     assert_geometry_safe(&tree);
 }
 
@@ -134,7 +140,7 @@ fn per_axis_clip_margin_expands_only_clip_axes_locally() {
     assert!(child.visible);
     assert_eq!(tree.hit_test(Point::new(10.0, 200.0)), Some(child.id));
     assert_ne!(tree.hit_test(Point::new(150.0, 200.0)), Some(child.id));
-    assert_fill_clip(&tree, child.border_box, child.clip_rect);
+    assert_fill_clip(&tree, child);
     assert_geometry_safe(&tree);
 }
 
@@ -160,7 +166,7 @@ fn negative_and_zero_scaled_axes_normalize_or_collapse_clip_coverage() {
     assert_eq!(negative.hit_test(Point::new(100.0, 100.0)), Some(child.id));
     assert_ne!(negative.hit_test(Point::new(10.0, 100.0)), Some(child.id));
     assert_ne!(negative.hit_test(Point::new(100.0, 10.0)), Some(child.id));
-    assert_fill_clip(&negative, child.border_box, child.clip_rect);
+    assert_fill_clip(&negative, child);
     assert_geometry_safe(&negative);
 
     let zero_sheet = style! { "
@@ -190,9 +196,13 @@ fn negative_and_zero_scaled_axes_normalize_or_collapse_clip_coverage() {
         .iter()
         .all(|command| match command {
             DrawCommand::FillRect(fill) =>
-                fill.rect != child_x.border_box && fill.rect != child_y.border_box,
+                (fill.rect != child_x.local_border_box || fill.affine != child_x.local_to_final)
+                    && (fill.rect != child_y.local_border_box
+                        || fill.affine != child_y.local_to_final),
             DrawCommand::StrokeRect(stroke) =>
-                stroke.rect != child_x.border_box && stroke.rect != child_y.border_box,
+                (stroke.rect != child_x.local_border_box || stroke.affine != child_x.local_to_final)
+                    && (stroke.rect != child_y.local_border_box
+                        || stroke.affine != child_y.local_to_final),
         }));
     assert_geometry_safe(&zero);
 }
@@ -219,7 +229,7 @@ fn fixed_clip_resets_without_transform_ancestor_and_inherits_with_transform_ance
         isolated.hit_test(Point::new(260.0, 150.0)),
         Some(fixed_escape.id)
     );
-    assert_fill_clip(&isolated, fixed_escape.border_box, fixed_escape.clip_rect);
+    assert_fill_clip(&isolated, fixed_escape);
     assert_geometry_safe(&isolated);
 
     let inherited_sheet = style! { "
@@ -255,11 +265,7 @@ fn fixed_clip_resets_without_transform_ancestor_and_inherits_with_transform_ance
         inherited.hit_test(Point::new(380.0, 220.0)),
         Some(fixed_inherit.id)
     );
-    assert_fill_clip(
-        &inherited,
-        fixed_inherit.border_box,
-        fixed_inherit.clip_rect,
-    );
+    assert_fill_clip(&inherited, fixed_inherit);
     assert_geometry_safe(&inherited);
 }
 
@@ -291,7 +297,7 @@ fn clip_margin_expansion_tracks_node_and_ancestor_scale_product() {
         node_scaled.hit_test(Point::new(150.0, 110.0)),
         Some(node_child.id)
     );
-    assert_fill_clip(&node_scaled, node_child.border_box, node_child.clip_rect);
+    assert_fill_clip(&node_scaled, node_child);
 
     let ancestor_scaled_sheet = style! { "
         .root { width: 320px; height: 200px; align-items: flex-start; }
@@ -319,11 +325,7 @@ fn clip_margin_expansion_tracks_node_and_ancestor_scale_product() {
         ancestor_scaled.hit_test(Point::new(70.0, 50.0)),
         Some(ancestor_child.id)
     );
-    assert_fill_clip(
-        &ancestor_scaled,
-        ancestor_child.border_box,
-        ancestor_child.clip_rect,
-    );
+    assert_fill_clip(&ancestor_scaled, ancestor_child);
     assert_geometry_safe(&node_scaled);
     assert_geometry_safe(&ancestor_scaled);
 }

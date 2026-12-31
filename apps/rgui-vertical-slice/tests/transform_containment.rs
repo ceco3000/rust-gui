@@ -50,8 +50,19 @@ fn assert_fill_command(
             _ => None,
         })
         .unwrap_or_else(|| panic!("missing fill command for {:?}", node.source_id));
-    assert_rect(fill.rect, node.border_box);
-    assert_eq!(fill.clip, expected_clip);
+    assert_rect(fill.rect, node.local_border_box);
+    assert_eq!(fill.affine, node.local_to_final);
+    assert_eq!(
+        fill.clip,
+        expected_clip.map(|clip| Clip::from_polygon(clip.rect, clip.polygon))
+    );
+    assert_eq!(
+        fill.clip,
+        Some(Clip::from_polygon(
+            node.clip_rect,
+            node.clip_polygon.clone()
+        ))
+    );
 }
 
 fn assert_samples(cpu: &rgui_graphics_core::Frame, samples: &[(u32, u32, [u8; 4])]) {

@@ -1,6 +1,6 @@
 use rgui_lang::{
     BoxSizing, Inset, Length, Overflow, Position, ScrollOffset, Selector, SelectorPart, Style,
-    StyleQuery, StyleRule, StyleSheet, Tag, ZIndex,
+    StyleQuery, StyleRule, StyleSheet, Tag, Transform, ZIndex,
 };
 
 fn class_selector(name: &str) -> Selector {
@@ -729,4 +729,51 @@ fn overflow_axis_fields_default_and_cascade_without_cross_axis_leakage() {
     assert_eq!(shorthand_with_axis.overflow, Some(Overflow::Visible));
     assert_eq!(shorthand_with_axis.overflow_x, None);
     assert_eq!(shorthand_with_axis.overflow_y, Some(Overflow::Hidden));
+}
+
+#[test]
+fn rotate_defaults_and_cascades_independently_from_transform_origin() {
+    let defaults = Style::default();
+    assert_eq!(defaults.transform, None);
+    assert_eq!(defaults.transform_origin, None);
+
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "rotate", "origin"],
+        ancestors: &[],
+    };
+    let resolved = StyleSheet::new(vec![
+        StyleRule {
+            selector: class_selector("base"),
+            style: Style {
+                transform: Some(Transform::Translate { x: 4.0, y: 5.0 }),
+                transform_origin: Some(rgui_lang::Point::new(1.0, 2.0)),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("rotate"),
+            style: Style {
+                transform: Some(Transform::Rotate { degrees: -45.0 }),
+                ..Style::default()
+            },
+        },
+        StyleRule {
+            selector: class_selector("origin"),
+            style: Style {
+                transform_origin: Some(rgui_lang::Point::new(8.0, 9.0)),
+                ..Style::default()
+            },
+        },
+    ])
+    .resolve(&query);
+    assert_eq!(
+        resolved.transform,
+        Some(Transform::Rotate { degrees: -45.0 })
+    );
+    assert_eq!(
+        resolved.transform_origin,
+        Some(rgui_lang::Point::new(8.0, 9.0))
+    );
 }

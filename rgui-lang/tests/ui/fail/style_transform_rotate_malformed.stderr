@@ -1,0 +1,5 @@
+error: 非法 transform rotate 语法 'rotate(45deg'，缺少右括号或包含额外 token
+ --> tests/ui/fail/style_transform_rotate_malformed.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(45deg; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,22 @@
+error[E0382]: use of moved value: `clip`
+ --> tests/ui/fail/clip_not_copy.rs:9:14
+  |
+4 |     let clip = rgui_graphics_core::Clip::new(rgui_graphics_core::Rect::new(
+  |         ---- move occurs because `clip` has type `Clip`, which does not implement the `Copy` trait
+...
+8 |     consumes(clip);
+  |              ---- value moved here
+9 |     consumes(clip);
+  |              ^^^^ value used here after move
+  |
+note: consider changing this parameter type in function `consumes` to borrow instead if owning the value isn't necessary
+ --> tests/ui/fail/clip_not_copy.rs:1:21
+  |
+1 | fn consumes(_value: rgui_graphics_core::Clip) {}
+  |    --------         ^^^^^^^^^^^^^^^^^^^^^^^^ this parameter takes ownership of the value
+  |    |
+  |    in this function
+help: consider cloning the value if the performance cost is acceptable
+  |
+8 |     consumes(clip.clone());
+  |                  ++++++++

@@ -8,10 +8,26 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .unwrap()
 }
 
-fn command_clip(command: &DrawCommand) -> Option<Clip> {
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
     match command {
-        DrawCommand::FillRect(fill) => fill.clip,
-        DrawCommand::StrokeRect(stroke) => stroke.clip,
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
     }
 }
 
@@ -55,15 +71,12 @@ fn translate_updates_final_boxes_and_clips_non_fixed_descendants_by_final_ancest
     let child_command = list
         .commands
         .iter()
-        .find(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == child.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == child.border_box,
-        })
+        .find(|command| command_matches_node(command, child))
         .expect("visible translated child must emit a command");
-    assert_eq!(
-        command_clip(child_command),
-        Some(Clip::new(child.clip_rect))
-    );
+    assert!(matches!(
+        child_command,
+        DrawCommand::FillRect(fill) if fill.clip == node_clip(child)
+    ));
     assert_eq!(tree.hit_test(Point::new(115.0, 40.0)), Some(child.id));
     assert_ne!(tree.hit_test(Point::new(30.0, 20.0)), Some(child.id));
 }
@@ -96,10 +109,7 @@ fn translated_node_moves_out_of_effective_clip_then_back_and_visibility_recovers
         .display_list()
         .commands
         .iter()
-        .all(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect != out_child.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect != out_child.border_box,
-        }));
+        .all(|command| !command_matches_node(command, out_child)));
     assert_ne!(
         out_tree.hit_test(Point::new(35.0, 35.0)),
         Some(out_child.id)
@@ -148,19 +158,15 @@ fn transform_clip_ancestor_clips_fixed_subtree_and_preserves_order() {
     assert_eq!(top.border_box, Rect::new(61.0, 39.0, 70.0, 40.0));
     assert!(fixed.stacking_order < top.stacking_order);
     let list = tree.display_list();
-    let fill_order: Vec<Rect> = list
+    let top_index = list
         .commands
         .iter()
-        .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill.rect),
-            DrawCommand::StrokeRect(_) => None,
-        })
-        .collect();
-    let top_index = fill_order
-        .iter()
-        .position(|rect| *rect == top.border_box)
+        .position(|command| command_matches_node(command, top))
         .unwrap();
-    assert!(fill_order.iter().all(|rect| *rect != fixed.border_box));
+    assert!(!list
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, fixed)));
     assert!(top_index > 0);
     assert_geometry_safe(&tree);
 }
@@ -197,21 +203,15 @@ fn untransformed_clip_ancestor_does_not_clip_fixed_subtree() {
     assert_eq!(tree.hit_test(Point::new(245.0, 155.0)), Some(fixed.id));
     assert!(top.stacking_order < fixed.stacking_order);
     let list = tree.display_list();
-    let fill_order: Vec<Rect> = list
+    let top_index = list
         .commands
         .iter()
-        .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill.rect),
-            DrawCommand::StrokeRect(_) => None,
-        })
-        .collect();
-    let top_index = fill_order
-        .iter()
-        .position(|rect| *rect == top.border_box)
+        .position(|command| command_matches_node(command, top))
         .unwrap();
-    let fixed_index = fill_order
+    let fixed_index = list
+        .commands
         .iter()
-        .position(|rect| *rect == fixed.border_box)
+        .position(|command| command_matches_node(command, fixed))
         .unwrap();
     assert!(top_index < fixed_index);
     assert_geometry_safe(&tree);

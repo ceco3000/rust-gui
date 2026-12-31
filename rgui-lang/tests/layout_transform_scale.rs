@@ -168,7 +168,8 @@ fn explicit_unit_zero_and_zero_translate_record_normalized_own_fields() {
     assert_eq!(zero.translate, Point::new(0.0, 0.0));
     assert_eq!(zero.scale, Point::new(0.0, 0.0));
     assert_eq!(zero.transform_origin, Point::new(20.0, 10.0));
-    assert_rect(zero.border_box, Rect::new(100.0, 10.0, 0.0, 0.0));
+    assert_rect(zero.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_eq!(zero.border_polygon.area(), 0.0);
     assert!(!zero.visible);
 
     let shift = node_by_id(&tree, "shift");

@@ -1,4 +1,4 @@
-use rgui_graphics_core::{Clip, Color, DrawCommand, Point, RenderTarget};
+use rgui_graphics_core::{Color, ConvexPolygon, DrawCommand, Point, RenderTarget};
 use rgui_lang::{compute_layout, style, view, LayoutNode, LayoutTree, ViewNode};
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -9,14 +9,20 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
 }
 
 fn visible_center(node: &LayoutNode) -> Point {
-    let visible = node
-        .border_box
-        .intersection(node.clip_rect)
-        .unwrap_or(node.border_box);
-    Point::new(
-        visible.x + visible.width * 0.5,
-        visible.y + visible.height * 0.5,
-    )
+    assert!(node.visible, "visible_center requires a visible node");
+    let local = Point::new(
+        node.local_border_box.x + node.local_border_box.width * 0.5,
+        node.local_border_box.y + node.local_border_box.height * 0.5,
+    );
+    let final_center = node
+        .local_to_final
+        .map_point(local)
+        .expect("finite visible affine must map local center");
+    assert!(
+        node.clip_polygon.contains(final_center),
+        "mapped local center must be inside exact clip polygon"
+    );
+    final_center
 }
 
 fn assert_public_geometry_is_safe(tree: &LayoutTree) {
@@ -99,9 +105,26 @@ fn scaled_display_commands_and_hits_consume_final_geometry_and_stacking_order() 
             DrawCommand::FillRect(fill) if fill.color == Color::rgb(255, 0, 0) => Some(fill),
             _ => None,
         })
-        .expect("scaled node must emit fill at final border box");
-    assert_eq!(back_fill.rect, back.border_box);
-    assert_eq!(back_fill.clip, Some(Clip::new(back.clip_rect)));
+        .expect("scaled node must emit fill in local space");
+    assert_eq!(back_fill.rect, back.local_border_box);
+    assert_eq!(back_fill.affine, back.local_to_final);
+    let back_clip = back_fill
+        .clip
+        .as_ref()
+        .expect("scaled fill must keep exact clip");
+    assert_eq!(back_clip.rect, back.clip_rect);
+    assert_eq!(back_clip.polygon, back.clip_polygon);
+    let mapped_back = ConvexPolygon::new(vec![
+        Point::new(back.local_border_box.x, back.local_border_box.y),
+        Point::new(back.local_border_box.right(), back.local_border_box.y),
+        Point::new(
+            back.local_border_box.right(),
+            back.local_border_box.bottom(),
+        ),
+        Point::new(back.local_border_box.x, back.local_border_box.bottom()),
+    ])
+    .transformed(back.local_to_final);
+    assert_eq!(mapped_back.bounds(), back.border_box);
     let back_index = list
         .commands
         .iter()
@@ -127,11 +150,23 @@ fn scaled_display_commands_and_hits_consume_final_geometry_and_stacking_order() 
     assert_ne!(tree.hit_test(Point::new(130.0, 30.0)), Some(mirror.id));
 
     assert!(!zero.visible);
+    let zero_local = Point::new(
+        zero.local_border_box.x + zero.local_border_box.width * 0.5,
+        zero.local_border_box.y + zero.local_border_box.height * 0.5,
+    );
+    let zero_final = zero
+        .local_to_final
+        .map_point(zero_local)
+        .expect("zero-scaled affine still maps finite local points");
     assert!(list.commands.iter().all(|command| match command {
-        DrawCommand::FillRect(fill) => fill.rect != zero.border_box,
-        DrawCommand::StrokeRect(stroke) => stroke.rect != zero.border_box,
+        DrawCommand::FillRect(fill) => {
+            !(fill.rect == zero.local_border_box && fill.affine == zero.local_to_final)
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            !(stroke.rect == zero.local_border_box && stroke.affine == zero.local_to_final)
+        }
     }));
-    assert_ne!(tree.hit_test(visible_center(zero)), Some(zero.id));
+    assert_ne!(tree.hit_test(zero_final), Some(zero.id));
     assert_public_geometry_is_safe(&tree);
 }
 
@@ -161,7 +196,8 @@ fn negative_scale_displays_and_hits_reflected_region_only() {
             _ => None,
         })
         .expect("negative scale must emit reflected fill");
-    assert_eq!(fill.rect, mirror.border_box);
+    assert_eq!(fill.rect, mirror.local_border_box);
+    assert_eq!(fill.affine, mirror.local_to_final);
     assert_eq!(tree.hit_test(Point::new(100.0, 10.0)), Some(mirror.id));
     assert_ne!(tree.hit_test(Point::new(140.0, 30.0)), Some(mirror.id));
 }

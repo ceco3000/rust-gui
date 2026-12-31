@@ -64,7 +64,10 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
 }
 
 fn assert_button_commands(list: &DisplayList, button: &LayoutNode, fill_color: Color) {
-    let clip = Some(Clip::new(button.clip_rect));
+    let clip = Some(Clip::from_polygon(
+        button.clip_rect,
+        button.clip_polygon.clone(),
+    ));
     let fill = list
         .commands
         .iter()
@@ -73,7 +76,8 @@ fn assert_button_commands(list: &DisplayList, button: &LayoutNode, fill_color: C
             _ => None,
         })
         .expect("button fill command must be present");
-    assert_rect(fill.rect, button.border_box);
+    assert_rect(fill.rect, button.local_border_box);
+    assert_eq!(fill.affine, button.local_to_final);
     assert_eq!(fill.clip, clip);
 
     let stroke = list
@@ -86,7 +90,8 @@ fn assert_button_commands(list: &DisplayList, button: &LayoutNode, fill_color: C
             _ => None,
         })
         .expect("button stroke command must be present");
-    assert_rect(stroke.rect, button.border_box);
+    assert_rect(stroke.rect, button.local_border_box);
+    assert_eq!(stroke.affine, button.local_to_final);
     assert_eq!(stroke.clip, clip);
 }
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rgui_graphics_core::{DrawCommand, Point, Rect, RenderTarget};
+use rgui_graphics_core::{Clip, DrawCommand, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, Inset, LayoutNode, LayoutTree,
     Length, Position, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, ViewNode,
@@ -20,6 +20,29 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .iter()
         .find(|node| node.source_id.as_deref() == Some(id))
         .unwrap()
+}
+
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
+    }
 }
 
 fn assert_point(actual: Point, expected: Point) {
@@ -535,10 +558,11 @@ fn sticky_does_not_reset_ancestor_hidden_clip_and_moves_visibility_with_viewport
     assert_rect(large_sticky.border_box, Rect::new(150.0, 0.0, 30.0, 20.0));
     assert!(large_sticky.visible && large_leaf.visible);
     assert_eq!(large.hit_test(Point::new(152.0, 2.0)), Some(large_leaf.id));
-    assert!(large.display_list().commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::FillRect(fill) if fill.rect == large_leaf.border_box
-    )));
+    assert!(large
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, large_leaf)));
 
     let small = compute_layout(&view_node, &sheet, RenderTarget::new(120, 120));
     let small_sticky = node_by_id(&small, "sticky");
@@ -546,12 +570,11 @@ fn sticky_does_not_reset_ancestor_hidden_clip_and_moves_visibility_with_viewport
     assert_rect(small_sticky.clip_rect, Rect::new(0.0, 0.0, 120.0, 120.0));
     assert!(!small_sticky.visible && !small_leaf.visible);
     assert_eq!(small.hit_test(Point::new(152.0, 2.0)), None);
-    assert!(
-        !small.display_list().commands.iter().any(|command| matches!(
-            command,
-            DrawCommand::FillRect(fill) if fill.rect == small_leaf.border_box
-        ))
-    );
+    assert!(!small
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, small_leaf)));
     assert_geometry_safe(&large);
     assert_geometry_safe(&small);
 }
@@ -604,12 +627,14 @@ fn sticky_overflow_hidden_final_border_clips_flow_but_fixed_child_escapes() {
     let fixed_commands: Vec<_> = list
         .commands
         .iter()
-        .filter(|command| matches!(command, DrawCommand::FillRect(fill) if fill.rect == fixed.border_box))
+        .filter(|command| {
+            matches!(command, DrawCommand::FillRect(_)) && command_matches_node(command, fixed)
+        })
         .collect();
     assert_eq!(fixed_commands.len(), 1);
     assert!(matches!(
         fixed_commands[0],
-        DrawCommand::FillRect(fill) if fill.clip == Some(rgui_graphics_core::Clip::new(Rect::new(0.0, 0.0, 240.0, 160.0)))
+        DrawCommand::FillRect(fill) if fill.clip == node_clip(fixed)
     ));
     assert_geometry_safe(&tree);
 }
@@ -639,13 +664,13 @@ fn sticky_is_not_stacking_context_and_explicit_z_index_controls_display_and_hit(
     assert_eq!(tree.hit_test(Point::new(70.0, 20.0)), Some(high.id));
     assert_eq!(tree.hit_test(Point::new(40.0, 20.0)), Some(low.id));
     let list = tree.display_list();
-    let rank = |rect| {
+    let rank = |node: &LayoutNode| {
         list.commands
             .iter()
-            .position(|command| matches!(command, DrawCommand::FillRect(fill) if fill.rect == rect))
+            .position(|command| command_matches_node(command, node))
     };
-    assert!(rank(low.border_box) < rank(high.border_box));
-    assert!(rank(high.border_box) < rank(late.border_box));
+    assert!(rank(low) < rank(high));
+    assert!(rank(high) < rank(late));
 
     let auto_sheet = style! { "
         .root { width: 130px; height: 100px; align-items: flex-start; }
@@ -747,10 +772,11 @@ fn hit_test_rejects_non_finite_points_and_uses_final_sticky_geometry() {
     assert_eq!(tree.hit_test(Point::new(f32::NAN, 0.0)), None);
     assert_eq!(tree.hit_test(Point::new(f32::INFINITY, 0.0)), None);
     assert_eq!(tree.hit_test(Point::new(0.0, f32::NEG_INFINITY)), None);
-    assert!(tree.display_list().commands.iter().any(|command| matches!(
-        command,
-        DrawCommand::FillRect(fill) if fill.rect == sticky.border_box
-    )));
+    assert!(tree
+        .display_list()
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, sticky)));
     assert_geometry_safe(&tree);
 }
 

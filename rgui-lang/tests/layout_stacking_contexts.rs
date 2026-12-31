@@ -1043,7 +1043,7 @@ fn high_z_index_clipping_keeps_uncovered_low_layers_drawable_and_hittable() {
     });
     assert!(low_command.is_some());
     assert_eq!(
-        high_command.and_then(|fill| fill.clip),
+        high_command.and_then(|fill| fill.clip.clone()),
         Some(Clip::new(high.clip_rect))
     );
     for target in [hidden_high, offscreen_high] {

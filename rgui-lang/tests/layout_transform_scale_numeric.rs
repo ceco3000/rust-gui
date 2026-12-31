@@ -27,6 +27,7 @@ fn assert_public_geometry_is_safe(tree: &LayoutTree) {
             node.translate.y,
             node.scale.x,
             node.scale.y,
+            node.rotate,
             node.transform_origin.x,
             node.transform_origin.y,
             node.border_box.x,
@@ -41,6 +42,20 @@ fn assert_public_geometry_is_safe(tree: &LayoutTree) {
             node.clip_rect.y,
             node.clip_rect.width,
             node.clip_rect.height,
+            node.local_border_box.x,
+            node.local_border_box.y,
+            node.local_border_box.width,
+            node.local_border_box.height,
+            node.local_content_box.x,
+            node.local_content_box.y,
+            node.local_content_box.width,
+            node.local_content_box.height,
+            node.local_to_final.a,
+            node.local_to_final.b,
+            node.local_to_final.c,
+            node.local_to_final.d,
+            node.local_to_final.tx,
+            node.local_to_final.ty,
         ] {
             assert!(value.is_finite(), "non-finite public geometry in {node:?}");
             if value == 0.0 {
@@ -57,6 +72,21 @@ fn assert_public_geometry_is_safe(tree: &LayoutTree) {
             assert!(rect.y + rect.height >= rect.y);
             assert!((rect.x + rect.width).is_finite());
             assert!((rect.y + rect.height).is_finite());
+        }
+        for polygon in [
+            &node.border_polygon,
+            &node.content_polygon,
+            &node.clip_polygon,
+        ] {
+            for vertex in polygon.vertices() {
+                assert!(vertex.x.is_finite() && vertex.y.is_finite());
+                if vertex.x == 0.0 {
+                    assert_eq!(vertex.x.to_bits(), 0.0_f32.to_bits());
+                }
+                if vertex.y == 0.0 {
+                    assert_eq!(vertex.y.to_bits(), 0.0_f32.to_bits());
+                }
+            }
         }
         assert!(node.content_box.x >= node.border_box.x);
         assert!(node.content_box.y >= node.border_box.y);
@@ -83,9 +113,16 @@ fn assert_repeatable_queries(
         assert_eq!(left.source_path, right.source_path);
         assert_eq!(left.translate, right.translate);
         assert_eq!(left.scale, right.scale);
+        assert_eq!(left.rotate, right.rotate);
         assert_eq!(left.transform_origin, right.transform_origin);
         assert_eq!(left.border_box, right.border_box);
+        assert_eq!(left.local_border_box, right.local_border_box);
         assert_eq!(left.content_box, right.content_box);
+        assert_eq!(left.local_content_box, right.local_content_box);
+        assert_eq!(left.local_to_final, right.local_to_final);
+        assert_eq!(left.border_polygon, right.border_polygon);
+        assert_eq!(left.content_polygon, right.content_polygon);
+        assert_eq!(left.clip_polygon, right.clip_polygon);
         assert_eq!(left.clip_rect, right.clip_rect);
         assert_eq!(left.visible, right.visible);
         assert_eq!(left.stacking_order, right.stacking_order);

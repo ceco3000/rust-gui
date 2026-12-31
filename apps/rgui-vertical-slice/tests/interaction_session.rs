@@ -1,6 +1,6 @@
 use rgui_component_button::ButtonEvent;
 use rgui_component_counter_card::CounterCardEvent;
-use rgui_graphics_core::{Color, DisplayList, DrawCommand, Rect};
+use rgui_graphics_core::{Color, ConvexPolygon, DisplayList, DrawCommand, Rect};
 use rgui_lang::Tag;
 use rgui_runtime::{InputEvent, Key, Modifiers};
 use rgui_vertical_slice::VerticalSliceSession;
@@ -44,10 +44,8 @@ fn find_button(
 
 fn has_fill(list: &DisplayList, rect: Rect, color: Color) -> bool {
     list.commands.iter().any(|command| {
-        matches!(
-            command,
-            DrawCommand::FillRect(fill) if fill.rect == rect && fill.color == color
-        )
+        matches!(command, DrawCommand::FillRect(fill) if fill.color == color
+            && ConvexPolygon::from_rect(fill.rect).transformed(fill.affine).bounds() == rect)
     })
 }
 

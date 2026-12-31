@@ -31,10 +31,22 @@ fn ordered_ids(tree: &LayoutTree) -> Vec<&str> {
         .collect()
 }
 
-fn command_clip(command: &DrawCommand) -> Option<Clip> {
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ));
     match command {
-        DrawCommand::FillRect(fill) => fill.clip,
-        DrawCommand::StrokeRect(stroke) => stroke.clip,
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
     }
 }
 
@@ -167,10 +179,7 @@ fn fixed_display_list_and_hit_test_share_final_geometry_clip_visibility_and_orde
     let target_commands: Vec<_> = list
         .commands
         .iter()
-        .filter(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == target.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
-        })
+        .filter(|command| command_matches_node(command, target))
         .collect();
     assert_eq!(target_commands.len(), 2);
     assert!(target_commands
@@ -179,14 +188,11 @@ fn fixed_display_list_and_hit_test_share_final_geometry_clip_visibility_and_orde
     assert!(target_commands
         .iter()
         .any(|command| matches!(command, DrawCommand::StrokeRect(_))));
-    assert!(target_commands
-        .iter()
-        .all(|command| command_clip(command) == Some(Clip::new(target.clip_rect))));
     for hidden in [offscreen, offscreen_negative] {
-        assert!(!list.commands.iter().any(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == hidden.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == hidden.border_box,
-        }));
+        assert!(!list
+            .commands
+            .iter()
+            .any(|command| command_matches_node(command, hidden)));
     }
     assert_geometry_safe(&tree);
 }
@@ -239,10 +245,7 @@ fn fixed_position_does_not_create_stacking_context_and_preserves_z_order() {
     let command_position = |node: &LayoutNode| {
         list.commands
             .iter()
-            .position(|command| match command {
-                DrawCommand::FillRect(fill) => fill.rect == node.border_box,
-                DrawCommand::StrokeRect(stroke) => stroke.rect == node.border_box,
-            })
+            .position(|command| command_matches_node(command, node))
             .unwrap()
     };
     assert!(command_position(node_by_id(&tree, "negative")) < command_position(auto_fixed));
@@ -420,10 +423,12 @@ fn assert_geometry_safe(tree: &LayoutTree) {
         assert!(node.border_box.width >= 0.0 && node.border_box.height >= 0.0);
         assert!(node.content_box.width >= 0.0 && node.content_box.height >= 0.0);
         assert!(node.clip_rect.width >= 0.0 && node.clip_rect.height >= 0.0);
-        assert!(node.content_box.x >= node.border_box.x - 1e-3);
-        assert!(node.content_box.y >= node.border_box.y - 1e-3);
-        assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
-        assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        if node.border_polygon.area() > 0.0 && node.content_polygon.area() > 0.0 {
+            assert!(node.content_box.x >= node.border_box.x - 1e-3);
+            assert!(node.content_box.y >= node.border_box.y - 1e-3);
+            assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
+            assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        }
     }
 }
 
@@ -528,7 +533,12 @@ fn single_axis_zero_viewport_preserves_non_zero_axis_for_fixed_percentages() {
 
     let wide = compute_layout(&view_node, &sheet, RenderTarget::new(320, 0));
     let wide_fixed = node_by_id(&wide, "fixed");
-    assert_rect(wide_fixed.border_box, Rect::new(32.0, 0.0, 160.0, 0.0));
+    assert_rect(wide_fixed.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(wide_fixed.local_border_box, Rect::new(0.0, 0.0, 160.0, 0.0));
+    assert_eq!(
+        wide_fixed.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(32.0, 0.0))
+    );
     assert_rect(wide_fixed.clip_rect, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!wide_fixed.visible);
     assert!(wide.display_list().commands.is_empty());
@@ -537,7 +547,12 @@ fn single_axis_zero_viewport_preserves_non_zero_axis_for_fixed_percentages() {
 
     let tall = compute_layout(&view_node, &sheet, RenderTarget::new(0, 200));
     let tall_fixed = node_by_id(&tall, "fixed");
-    assert_rect(tall_fixed.border_box, Rect::new(0.0, 50.0, 0.0, 100.0));
+    assert_rect(tall_fixed.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(tall_fixed.local_border_box, Rect::new(0.0, 0.0, 0.0, 100.0));
+    assert_eq!(
+        tall_fixed.local_to_final.map_point(Point::new(0.0, 0.0)),
+        Some(Point::new(0.0, 50.0))
+    );
     assert_rect(tall_fixed.clip_rect, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!tall_fixed.visible);
     assert!(tall.display_list().commands.is_empty());
@@ -601,7 +616,8 @@ fn fixed_only_auto_parent_keeps_padding_and_ignores_fixed_children() {
     let first = node_by_id(&tree, "first_fixed");
     let second = node_by_id(&tree, "second_fixed");
     assert_rect(parent.border_box, Rect::new(0.0, 0.0, 14.0, 14.0));
-    assert_rect(parent.content_box, Rect::new(7.0, 7.0, 0.0, 0.0));
+    assert_rect(parent.content_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(parent.local_content_box, Rect::new(7.0, 7.0, 0.0, 0.0));
     assert_eq!(parent.children, vec![first.id, second.id]);
     assert_rect(first.border_box, Rect::new(36.0, 26.0, 180.0, 90.0));
     assert_rect(second.border_box, Rect::new(51.0, 41.0, 180.0, 90.0));

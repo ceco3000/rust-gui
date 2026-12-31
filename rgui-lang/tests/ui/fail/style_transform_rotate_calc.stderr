@@ -1,0 +1,5 @@
+error: 非法 transform rotate 表达式 'rotate(calc(45deg))'，仅支持单个十进制角度加 deg
+ --> tests/ui/fail/style_transform_rotate_calc.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(calc(45deg)); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

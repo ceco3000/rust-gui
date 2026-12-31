@@ -1023,6 +1023,82 @@ git diff --check
 - 本轮完成的是受限静态 `scale`、`transform-origin` 与轴对齐变换链基础，不代表完整 CSS transform；`rotate`、`skew`、多函数、百分比/`calc()`、三维变换、通用 `Affine` 与完整 CSS transform 仍属后续，动画、完整固定包含块条件、其余层叠上下文、grid、增量布局与完整无障碍亦未实现。
 - 第 1–27 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前交付判断以第 28 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 29. 2026-12-31：受限二维通用仿射、rotate 与精确凸裁剪基础迭代
+
+### 29.1 完整质量门禁命令与结果
+
+以下结果来自实现完成、文档补齐后真实复跑的 `/tmp/rgui-transform-rotate-verify-20270101-final2/`。补齐第 29 节前的首轮日志位于 `/tmp/rgui-transform-rotate-verify-20270101-final/`，当时 23 条命令中 20 条退出码为 `0`，`workspace-test`、`workspace-checks` 与 `docs-test` 因缺少本节的 `## 29. 2026-12-31` 标题而失败；补入本节后在 `final2` 完整复跑，23 条命令退出码均为 `0`。
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-workspace-checks --test transform_rotate_docs
+cargo test -p rgui-graphics-core --test affine_convex
+cargo test -p rgui-graphics-core --test render_affine
+cargo test -p rgui-lang --test style_rotate_affine_api
+cargo test -p rgui-lang --test style_transform_rotate_macro
+cargo test -p rgui-lang --test compile_fail
+cargo test -p rgui-lang --test layout_transform_rotate_affine
+cargo test -p rgui-lang --test layout_transform_rotate_clipping
+cargo test -p rgui-lang --test layout_transform_rotate_containment
+cargo test -p rgui-lang --test layout_transform_rotate_display
+cargo test -p rgui-lang --test layout_transform_rotate_hit
+cargo test -p rgui-lang --test layout_transform_rotate_numeric
+cargo test -p rgui-runtime --test transform_rotate
+cargo test -p rgui-vertical-slice --test transform_rotate_render -- --nocapture
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-transform-rotate-affine-foundation --strict --no-interactive
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异（`fmt.log`）。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，workspace 源码无 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示（`clippy.log`）。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `102` 个 test-result 分组，`532 passed / 0 failed / 0 ignored`，日志无 `GpuUnavailable`（`workspace-test.log`）。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`6` 个 test-result 分组合计 `10 passed / 0 failed`；依赖方向、CPU/GPU 渲染一致性、运行期依赖约束与第 1.16 文档检查均通过（`workspace-checks.log`）。
+- `cargo test -p rgui-workspace-checks --test transform_rotate_docs`：退出码 `0`，`1 passed / 0 failed`，确认 `docs/language-subset.md`、`docs/layout-geometry.md` 与本节满足版本 `1.16` 文档断言（`docs-test.log`）。
+- `rgui-graphics-core` 专项：`affine_convex` `10 passed / 0 failed`，`render_affine` `2 passed / 0 failed`，覆盖仿射数值、逆变换、凸多边形求交、`Clip` 非 `Copy` 与渲染命令消费（`affine-convex.log`、`render-affine.log`）。
+- 样式与编译期语法专项：`style_rotate_affine_api` `2 passed / 0 failed`，`style_transform_rotate_macro` `2 passed / 0 failed`，`compile_fail` trybuild 驱动 `1 passed / 0 failed`，覆盖严格 `rotate(<angle>deg)`、合法夹具与拒绝矩阵（`style-api.log`、`style-macro.log`、`compile-fail.log`）。
+- 布局专项：`layout_transform_rotate_affine` `3 passed / 0 failed`、`layout_transform_rotate_clipping` `5 passed / 0 failed`、`layout_transform_rotate_containment` `2 passed / 0 failed`、`layout_transform_rotate_display` `1 passed / 0 failed`、`layout_transform_rotate_hit` `1 passed / 0 failed`、`layout_transform_rotate_numeric` `2 passed / 0 failed`（对应 `layout-affine.log`、`layout-clipping.log`、`layout-containment.log`、`layout-display.log`、`layout-hit.log`、`layout-numeric.log`）。
+- 运行期与垂直切片专项：`rgui-runtime --test transform_rotate` `2 passed / 0 failed`；`rgui-vertical-slice --test transform_rotate_render -- --nocapture` `1 passed / 0 failed`，并真实打印 `rotated render max channel difference: 0`（`runtime-test.log`、`slice-test.log`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`，但未打印具体 CPU/GPU 最大通道差，因此不将该命令泛化为“通道差为 `0`”（`slice-run.log`）。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，`11 packages / 11 workspace members`（`metadata.log`）。
+- `openspec validate layout-transform-rotate-affine-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-rotate-affine-foundation' is valid`（`openspec.log`）。
+- `git diff --check`：退出码 `0`，无空白或冲突标记问题（`diff-check.log`）。
+- `scripts/check-target-size.sh`：退出码 `0`，输出 `target 正常：1.63 GiB（1755353088 bytes）<= 限额 4.66 GiB（5000000000 bytes）`（`target-size.log`）。
+
+### 29.2 实现语义、安全红线与一致性摘要
+
+- **公开模型与迁移**：`rgui-graphics-core` 公开 `Affine2D`（2×3 `f32`、`f64` 中间计算）、`ConvexPolygon` 与 `Clip { rect, polygon }`；`Clip` 仅派生 `Debug, Clone, PartialEq`，不是 `Copy`。`FillRect`/`StrokeRect` 新增默认单位矩阵的 `affine`，`rgui-lang` 根模块重导出 `Affine2D` 与 `Point`。
+- **编译期 rotate 语法**：`Transform::Rotate { degrees }` 与 `style!` 的严格小写 `rotate(<angle>deg)` 一一对应；仅接受约定有限数值与 `deg`，拒绝裸数字、`rad`/`turn`、百分比、`calc()`、表达式、科学计数法、非有限值、错误大小写、多函数与额外 token，不引入运行期 CSS 解析器。
+- **最终仿射传播**：变换围绕未缩放本地 `transform_origin` 解析自身 `Scale`/`Rotate`；`Translate` 不使用原点。最终矩阵按 `parent ∘ own` 传播为 `local_to_final`，并生成精确 `border_polygon`、`content_polygon` 与 `clip_polygon`；正常流、尺寸、滚动范围/偏移、粘性求解、绝对/固定未缩放包含块不读取仿射。
+- **精确裁剪与保守 AABB**：`overflow-clip-margin` 先在本地轴扩展，再随仿射变换并与祖先裁剪逐层做精确凸多边形求交；`clip_rect` 与 `Clip.rect` 仅作为保守 AABB/scissor。空交集、零面积、奇异矩阵与零缩放轴保持不可见/不可命中的一致语义。
+- **命中、显示与运行时**：`hit_test` 按有限点 → `visible` → 精确 `clip_polygon.contains` → 逆仿射成功 → 逆映射有限 → 半开本地边框盒检查；`display_list` 跳过不可见或不可逆节点并以局部矩形、局部圆角/描边、`local_to_final` 与精确 `Clip` 生成命令。显示列表、命中和无窗口运行时只消费最终真值，无后端专属几何分支。
+- **CPU/GPU 共享语义**：CPU 与 GPU 使用同一逆仿射、精确半平面裁剪与局部空间 SDF；CPU 以保守 AABB 扫描，GPU `UNIFORM_SIZE = 112` 并通过 `@group(0) @binding(1) var<storage, read> clip_planes` 读取半平面，scissor 仅作保守优化。旋转场景专项测试打印最大通道差 `0`；双后端命令未记录具体数值，未作超范围归零断言。
+- **数值边界**：`Affine2D` 使用 `f64` 中间值、有限检查、相对奇异阈值与负零规范化；角度归一到 `(-180, 180]`，`0`/`±90`/`±180` 使用精确矩阵分量，非有限角度返回单位矩阵。专项测试覆盖极值、奇异、零/负缩放、负零与重复计算确定性。
+- **安全与依赖红线**：未新增 `unsafe`、crate、第三方依赖、反向 DAG 边、运行期 CSS/几何字符串解析器、JIT/VM/动态解释器或 tracing GC；仅对既有 `bytemuck` 启用 `derive` 特性。`rgui-workspace-checks` 与 `cargo metadata` 已实际验证依赖、渲染和运行期约束。
+
+### 29.3 OpenSpec、任务、计划与一致性说明
+
+- 变更 `layout-transform-rotate-affine-foundation` 包含 `17` 份 delta specs，合计 `235 Requirements / 166 Scenarios`；已批准且冻结的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 正文未改写，均已随变更归档至 `openspec/changes/archive/2027-01-01-layout-transform-rotate-affine-foundation/`。
+- 已执行 `openspec archive layout-transform-rotate-affine-foundation --yes`，退出码 `0`，输出 `Change 'layout-transform-rotate-affine-foundation' archived as '2027-01-01-layout-transform-rotate-affine-foundation'.`、`Specs updated successfully.`；`17` 份 delta specs 已同步至主规格，主规格总计 `23` 个。
+- 归档后校验结果：`openspec list --json` 退出码 `0` 且 `changes: []`；`openspec validate --archived --strict --no-interactive` 退出码 `0`（`20 passed / 0 failed`）；`openspec validate --specs --no-interactive` 退出码 `0`（`23 passed / 0 failed`，仅 `layout-flex-wrap` 的 `requirements[8]`、`requirements[11]` 两条既有长需求非阻塞警告）；`openspec validate layout-transform-rotate-affine --type spec --strict --no-interactive` 退出码 `0`（`Specification 'layout-transform-rotate-affine' is valid`）。`openspec validate --specs --strict --no-interactive` 退出码 `1`（`22 passed / 1 failed`），仅因 `layout-flex-wrap` 的上述两条既有长需求警告；未改写历史规格正文来消除警告。`openspec/specs` 中无 `ADDED/MODIFIED/REMOVED/RENAMED Requirements` 操作头残留。
+- 归档后的 `openspec/changes/archive/2027-01-01-layout-transform-rotate-affine-foundation/tasks.md` 为 `24/24`，Superpowers 计划 `docs/superpowers/plans/2026-12-31-layout-transform-rotate-affine-foundation.md` 为 `45/45`，执行状态更新为“已完成并归档。”；归档前一致性复核 `docs/superpowers/reviews/2026-12-31-layout-transform-rotate-affine-foundation-consistency.md` 与归档后复核 `docs/superpowers/reviews/2026-12-31-layout-transform-rotate-affine-foundation-archive-consistency.md` 均记录 `open_findings = 0`、`findings_resolved = true`。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-31-layout-transform-rotate-affine-foundation-review.md` 记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（当前版本 `1.16`）与本节已同步通用仿射、`rotate`、精确凸裁剪、局部 SDF 与剩余非目标边界；蓝图历史版本行保留历史语义。
+- 本轮已完成主规格同步与归档，尚未创建分支、提交或推送；归档后的交付门禁状态以 `.codex/delivery-state.json` 与真实门禁评估结果为准。
+
+### 29.4 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有依赖链提示，不影响编译、Clippy 或测试退出码。
+- 本轮 `design_change = false`、`ui = false`，未启用 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍审查（`a11y_checked = false`）。
+- 只有 `slice-test.log` 明确记录旋转场景 CPU/GPU 最大通道差为 `0`；`slice-run.log` 未输出具体差异数值，不能据此声称所有场景全局通道差均为 `0`。
+- 本轮完成的是受限二维通用仿射、严格 `rotate(<angle>deg)` 与精确凸裁剪基础，不代表完整 CSS transform；`skew`、多函数、百分比/`calc()`、三维变换、动画、完整固定包含块条件、其余层叠上下文、grid、增量布局与完整无障碍仍属后续。
+- 第 1–28 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前判断以第 29 节、ECC 审查报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

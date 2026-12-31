@@ -149,6 +149,7 @@ enum InsetSpec {
 enum TransformSpec {
     Translate { x: f32, y: f32 },
     Scale { x: f32, y: f32 },
+    Rotate { degrees: f32 },
 }
 
 #[derive(Clone, Copy)]
@@ -644,6 +645,24 @@ impl<'a> CssParser<'a> {
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
         let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if let Some(rest) = trimmed.strip_prefix("rotate(") {
+            let degrees = self.parse_transform_rotate(rest, value)?;
+            return Ok(TransformSpec::Rotate { degrees });
+        }
+        if trimmed
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("rotate"))
+        {
+            let suffix = &trimmed[6..];
+            if suffix.is_empty()
+                || suffix.starts_with('(')
+                || suffix.starts_with(|character: char| character.is_ascii_whitespace())
+            {
+                return Err(self.error(format!(
+                    "非法 transform rotate 函数语法 '{value}'，必须为小写 rotate(...)"
+                )));
+            }
+        }
         if let Some(rest) = trimmed.strip_prefix("scale(") {
             let Some(body) = rest.strip_suffix(')') else {
                 return Err(self.error(format!("非法 transform 语法 '{value}'")));
@@ -681,6 +700,83 @@ impl<'a> CssParser<'a> {
             None => 0.0,
         };
         Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn parse_transform_rotate(&self, rest: &str, full_value: &str) -> syn::Result<f32> {
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!(
+                "非法 transform rotate 语法 '{full_value}'，缺少右括号或包含额外 token"
+            )));
+        };
+        if body.contains('(') || body.contains(')') || body.contains(',') {
+            return Err(self.error(format!(
+                "非法 transform rotate 表达式 '{full_value}'，仅支持单个十进制角度加 deg"
+            )));
+        }
+        let body = body.trim_matches(|character: char| character.is_ascii_whitespace());
+        if body.is_empty() {
+            return Err(self.error("非法 transform rotate 参数，角度不能为空"));
+        }
+        let Some(numeric_raw) = body.strip_suffix("deg") else {
+            return Err(self.rotate_suffix_error(body, full_value));
+        };
+        if numeric_raw.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform rotate 角度 '{full_value}'，deg 前缺少数值"
+            )));
+        }
+        if numeric_raw
+            .chars()
+            .last()
+            .is_some_and(|character| character.is_ascii_whitespace())
+        {
+            return Err(self.error(format!(
+                "非法 transform rotate 角度 '{full_value}'，数值与 deg 必须紧邻"
+            )));
+        }
+        let lower = numeric_raw.to_ascii_lowercase();
+        let unsigned_lower = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
+        if matches!(unsigned_lower, "nan" | "inf" | "infinity") {
+            return Err(self.error(format!("非法 transform rotate 非有限值 '{body}'")));
+        }
+        if numeric_raw
+            .chars()
+            .any(|character| character.is_ascii_whitespace())
+            || unsigned_lower
+                .chars()
+                .any(|character| character.is_ascii_alphabetic())
+        {
+            return Err(self.error(format!(
+                "非法 transform rotate 数值 '{body}'，仅支持十进制角度并禁止表达式或科学计数法"
+            )));
+        }
+        let degrees = self.parse_plain_decimal(numeric_raw, "transform rotate")?;
+        normalize_rotate_degrees(f64::from(degrees))
+            .ok_or_else(|| self.error(format!("非法 transform rotate 非有限值 '{body}'")))
+    }
+
+    fn rotate_suffix_error(&self, body: &str, full_value: &str) -> syn::Error {
+        let lower = body.to_ascii_lowercase();
+        let unsigned = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
+        if matches!(unsigned, "nan" | "inf" | "infinity") {
+            return self.error(format!("非法 transform rotate 非有限值 '{body}'"));
+        }
+        if lower.ends_with("deg") {
+            return self.error(format!(
+                "非法 transform rotate 单位 '{body}'，单位必须为小写 deg"
+            ));
+        }
+        if ["rad", "turn", "grad", "%"]
+            .iter()
+            .any(|unit| lower.ends_with(unit))
+        {
+            return self.error(format!(
+                "非法 transform rotate 单位 '{body}'，仅支持小写 deg"
+            ));
+        }
+        self.error(format!(
+            "非法 transform rotate 角度 '{full_value}'，必须带小写 deg 单位"
+        ))
     }
 
     fn parse_transform_origin(&self, value: &str) -> syn::Result<TransformOriginSpec> {
@@ -955,6 +1051,10 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             let y = expand_float(y);
             quote! { rgui_lang::Transform::Scale { x: #x, y: #y } }
         }
+        TransformSpec::Rotate { degrees } => {
+            let degrees = expand_float(degrees);
+            quote! { rgui_lang::Transform::Rotate { degrees: #degrees } }
+        }
     }));
     let transform_origin = expand_optional(style.transform_origin.map(|origin| {
         let x = expand_float(origin.x);
@@ -1030,6 +1130,22 @@ fn expand_overflow(overflow: OverflowSpec) -> TokenStream {
 fn expand_float(value: f32) -> TokenStream {
     let literal = Literal::f32_suffixed(value);
     quote! { #literal }
+}
+
+fn normalize_rotate_degrees(degrees: f64) -> Option<f32> {
+    let wrapped = degrees.rem_euclid(360.0);
+    let normalized = if wrapped == 360.0 {
+        0.0
+    } else if wrapped > 180.0 {
+        wrapped - 360.0
+    } else {
+        wrapped
+    };
+    let normalized = if normalized == 0.0 { 0.0 } else { normalized };
+    let normalized = normalized as f32;
+    normalized
+        .is_finite()
+        .then_some(if normalized == 0.0 { 0.0 } else { normalized })
 }
 
 fn expand_length(length: LengthSpec) -> TokenStream {

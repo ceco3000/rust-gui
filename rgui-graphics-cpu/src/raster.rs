@@ -1,7 +1,9 @@
 use rgui_graphics_core::{
-    Clip, Color, DisplayList, DrawCommand, FillRect, Frame, Rect, RenderBackend, RenderError,
-    StrokeRect,
+    Clip, Color, DisplayList, DrawCommand, FillRect, Frame, Point, Rect, RenderBackend,
+    RenderError, StrokeRect,
 };
+
+const HALF_PLANE_EPSILON: f32 = 1e-4;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CpuRenderer;
@@ -47,27 +49,57 @@ impl RenderBackend for CpuRenderer {
 }
 
 fn paint_fill(frame: &mut Frame, width: u32, height: u32, fill: &FillRect) {
-    let Some((x0, y0, x1, y1)) = clip_pixel_bounds(fill.clip, width, height) else {
+    if !is_valid_rect(fill.rect) {
+        return;
+    }
+    let Some(inverse) = fill.affine.inverse() else {
         return;
     };
+    let Some((x0, y0, x1, y1)) = clip_pixel_bounds(fill.clip.as_ref(), width, height) else {
+        return;
+    };
+    let half_planes = fill
+        .clip
+        .as_ref()
+        .map_or_else(Vec::new, |clip| clip.polygon.half_planes());
+    if fill.clip.is_some() && half_planes.is_empty() {
+        return;
+    }
 
     for y in y0..y1 {
         for x in x0..x1 {
             let center_x = x as f32 + 0.5;
             let center_y = y as f32 + 0.5;
-            let coverage = rounded_box_coverage(center_x, center_y, fill.rect, fill.corner_radius);
+            if !inside_half_planes(center_x, center_y, &half_planes) {
+                continue;
+            }
+            let Some(local) = inverse.map_point(Point::new(center_x, center_y)) else {
+                continue;
+            };
+            let coverage = rounded_box_coverage(local.x, local.y, fill.rect, fill.corner_radius);
             blend_at(frame, width, x, y, fill.color, coverage);
         }
     }
 }
 
 fn paint_stroke(frame: &mut Frame, width: u32, height: u32, stroke: &StrokeRect) {
-    if stroke.stroke_width <= 0.0 {
+    if !is_valid_rect(stroke.rect) || !stroke.stroke_width.is_finite() || stroke.stroke_width <= 0.0
+    {
         return;
     }
-    let Some((x0, y0, x1, y1)) = clip_pixel_bounds(stroke.clip, width, height) else {
+    let Some(inverse) = stroke.affine.inverse() else {
         return;
     };
+    let Some((x0, y0, x1, y1)) = clip_pixel_bounds(stroke.clip.as_ref(), width, height) else {
+        return;
+    };
+    let half_planes = stroke
+        .clip
+        .as_ref()
+        .map_or_else(Vec::new, |clip| clip.polygon.half_planes());
+    if stroke.clip.is_some() && half_planes.is_empty() {
+        return;
+    }
     let inner = Rect::new(
         stroke.rect.x + stroke.stroke_width,
         stroke.rect.y + stroke.stroke_width,
@@ -80,12 +112,35 @@ fn paint_stroke(frame: &mut Frame, width: u32, height: u32, stroke: &StrokeRect)
         for x in x0..x1 {
             let center_x = x as f32 + 0.5;
             let center_y = y as f32 + 0.5;
-            let outer = rounded_box_coverage(center_x, center_y, stroke.rect, stroke.corner_radius);
-            let interior = rounded_box_coverage(center_x, center_y, inner, inner_radius);
+            if !inside_half_planes(center_x, center_y, &half_planes) {
+                continue;
+            }
+            let Some(local) = inverse.map_point(Point::new(center_x, center_y)) else {
+                continue;
+            };
+            let outer = rounded_box_coverage(local.x, local.y, stroke.rect, stroke.corner_radius);
+            let interior = rounded_box_coverage(local.x, local.y, inner, inner_radius);
             let coverage = outer * (1.0 - interior);
             blend_at(frame, width, x, y, stroke.color, coverage);
         }
     }
+}
+
+fn inside_half_planes(x: f32, y: f32, half_planes: &[[f32; 4]]) -> bool {
+    half_planes
+        .iter()
+        .all(|plane| plane[0] * x + plane[1] * y <= plane[2] + HALF_PLANE_EPSILON)
+}
+
+fn is_valid_rect(rect: Rect) -> bool {
+    rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+        && rect.width > 0.0
+        && rect.height > 0.0
+        && rect.right().is_finite()
+        && rect.bottom().is_finite()
 }
 
 fn rounded_box_coverage(px: f32, py: f32, rect: Rect, radius: f32) -> f32 {
@@ -102,9 +157,9 @@ fn rounded_box_coverage(px: f32, py: f32, rect: Rect, radius: f32) -> f32 {
     (0.5 - signed_distance).clamp(0.0, 1.0)
 }
 
-fn clip_pixel_bounds(clip: Option<Clip>, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
+fn clip_pixel_bounds(clip: Option<&Clip>, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
     let bounds = clip.map_or(Rect::new(0.0, 0.0, width as f32, height as f32), |clip| {
-        clip.rect
+        clip.conservative_rect()
     });
     let x0 = bounds.x.floor().max(0.0);
     let y0 = bounds.y.floor().max(0.0);

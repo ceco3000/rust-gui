@@ -1,13 +1,11 @@
 use rgui_component_button::ButtonEvent;
 use rgui_component_counter_card::{display_list, update, CounterCardEvent, CounterCardState};
-use rgui_graphics_core::{Color, DrawCommand, Rect, RenderTarget};
+use rgui_graphics_core::{Color, ConvexPolygon, DrawCommand, Rect, RenderTarget};
 
 fn has_fill(list: &rgui_graphics_core::DisplayList, rect: Rect, color: Color) -> bool {
     list.commands.iter().any(|command| {
-        matches!(
-            command,
-            DrawCommand::FillRect(fill) if fill.rect == rect && fill.color == color
-        )
+        matches!(command, DrawCommand::FillRect(fill) if fill.color == color
+            && ConvexPolygon::from_rect(fill.rect).transformed(fill.affine).bounds() == rect)
     })
 }
 

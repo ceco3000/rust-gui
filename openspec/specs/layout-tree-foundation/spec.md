@@ -5,119 +5,80 @@
 
 ## Requirements
 
-### Requirement: 布局计算与显示列表生成保持分层并消费缩放后最终几何（版本 1.15）
-系统 SHALL 保持 `compute_layout`、`compute_layout_with_scroll_offsets` 与 `LayoutTree::display_list` 的分层契约。布局阶段 MUST 从原始 `Style.transform.is_some()` 判定有效 transform 并独立解析 `transform_origin`，不得用 `LayoutNode` 值反推存在性，并统一求解未缩放布局、受限变换链、缩放后几何、`clip_rect`、`visible` 与 `stacking_order`。显示列表阶段 SHALL NOT 重解析样式、几何、包含块、裁剪或层叠，只消费最终节点字段；`build_display_list` 等同零偏移布局后调用 `display_list`，CPU/GPU 消费同一 `DisplayList`。
+### Requirement: 布局与显示分层输出精确局域/最终几何（版本 1.16）
+`compute_layout`、`compute_layout_with_scroll_offsets` 与 `LayoutTree::display_list` SHALL 保持分层契约和既有签名。布局阶段 SHALL 从原始 `Style.transform.is_some()` 判定有效 transform，独立解析本地 `transform_origin`，统一求解未缩放布局、单函数受限仿射、精确 `border_polygon`/`content_polygon`/`clip_polygon`、保守 AABB、`visible` 与 `stacking_order`。显示阶段 MUST NOT 重新解析样式、几何、包含块、仿射链、裁剪或层叠，只消费最终节点字段与局部几何，并由 CPU/GPU 消费同一 `DisplayList`。
 
-#### Scenario: 同一缩放布局结果直接驱动显示列表
+#### Scenario: 布局输出直接驱动显示与命中
 
-- **WHEN** 对含 Translate/Scale、显式原点、零/负缩放、五类定位、混合轴溢出、滚动、粘性、裁剪边距与条件固定的视图布局后调用 `display_list`
-- **THEN** 每个可见命令只使用布局树最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order`，显示阶段不重新解析样式、祖先链、缩放、原点、裁剪或层叠
+- **WHEN** 对含 Translate/Scale/Rotate、显式原点、五类定位、混合轴溢出、滚动、粘性、裁剪边距与条件固定的视图布局后调用显示与命中
+- **THEN** 显示命令只消费 `local_border_box`、`local_content_box`、`local_to_final`、精确 `Clip`、`visible` 与 `stacking_order`，不重新读取样式或重算几何/祖先链
 
-#### Scenario: 兼容入口与显式滚动布局一致
+#### Scenario: 兼容入口一致
 
-- **WHEN** 分别调用 `build_display_list`、`compute_layout(...).display_list()` 与空偏移映射的显式滚动布局再生成显示列表
-- **THEN** 三者的目标、清屏颜色、命令数量、顺序、几何、颜色与裁剪字段完全一致
+- **WHEN** 分别调用 `build_display_list`、`compute_layout(...).display_list()` 与空偏移显式滚动布局再生成显示列表
+- **THEN** 三者的目标、清屏颜色、命令数量、顺序、局部几何、仿射、颜色与精确裁剪字段完全一致
 
-### Requirement: 布局树提供完整缩放几何、Translate/Scale/原点元数据与稳定标识（版本 1.15）
-系统 SHALL 提供公开 `LayoutTree`、`LayoutNode` 与 `LayoutNodeId`。每个节点 SHALL 可查询唯一标识、树关系、来源视图快照、`source_path`、未缩放与缩放后几何、`clip_rect`、`visible`、层叠、定位/滚动/溢出元数据，以及 `translate`（仅自身 Translate）、`scale`（仅自身 Scale）与本地已解析 `transform_origin`。`LayoutNode.overflow` SHALL 保持 `Visible < Clip < Hidden < Auto < Scroll` 聚合投影。变换、原点、滚动与裁剪 SHALL NOT 改变树关系、`children` 顺序、`source_path`、`z_index` 或单次修订内节点身份，相同输入重复布局须逐项确定。
+### Requirement: 布局树公开局部、仿射与精确多边形真值（版本 1.16）
+系统 SHALL 提供公开 `LayoutTree`、`LayoutNode` 与稳定 `LayoutNodeId`。每个节点 SHALL 保留树关系、来源路径与既有布局字段，并公开 `translate`、`scale`、`rotate`、已解析 `transform_origin`、`local_border_box`、`local_content_box`、`local_to_final`、`border_polygon`、`content_polygon` 与 `clip_polygon`。`border_box`、`content_box`、`clip_rect` SHALL 为对应精确多边形的保守最终 AABB；自身元数据缺省为 `(0, 0)`、`(1, 1)`、`0.0`。布局与仿射不得改变节点身份、父子关系、`children` 顺序或 `source_path`。
 
-#### Scenario: LayoutNode 公开自身缩放、原点与上下文元数据
+#### Scenario: 公开局部与最终几何字段自洽
 
-- **WHEN** 对含缺省、Translate、Scale、负/零缩放、缺省/显式原点、祖先滚动与混合轴溢出的视图连续执行两次布局
-- **THEN** 两次结果逐项相同，`translate` 只反映自身 Translate，`scale` 只反映自身 Scale，`transform_origin` 为本地已解析原点，最终几何、裁剪、可见性、层叠上下文与顺序均完整公开
+- **WHEN** 对无变换、平移、缩放、旋转、负缩放与非均匀缩放节点完成布局，并比较局部几何、仿射与最终多边形
+- **THEN** `local_border_box` 宽高等于未缩放布局边框尺寸，`local_content_box` 由本地 padding 派生，`local_to_final` 映射局部四角精确等于 `border_polygon` 顶点，三个 AABB 为对应多边形的保守边界
 
-#### Scenario: 缩放不改变树身份与来源结构
+#### Scenario: 树身份与自身元数据稳定
 
-- **WHEN** 对含正常流、五类定位、滚动、粘性、嵌套缩放与原点切换的视图计算布局
-- **THEN** 每个节点的父节点、子节点顺序、`source_path`、`z_index` 与当前修订内身份保持稳定，视觉缩放、归一化与包含块切换不改变源树结构
+- **WHEN** 对含嵌套变换、五类定位、滚动与混合轴溢出的视图连续布局两次
+- **THEN** 两次节点数量、ID、父子关系、来源路径、子序列与全部公开元数据逐项一致，自身 transform 分量不含祖先累计
 
-### Requirement: 当前像素盒模型输出未缩放含块与缩放后最终边框盒/内容盒（版本 1.15）
-系统 SHALL 保持既有像素盒模型、flex、自动尺寸、`box-sizing`、`min/max`、gap 与百分比求解；`Sticky` 与 `Static` 等价参与正常流，`Absolute`/`Fixed` 不贡献父级正常流尺寸。正常流、滚动、粘性求解、相对偏移与绝对/固定包含块 MUST 使用未缩放几何；固定包含块取最近有效 transform 祖先的未缩放 `content_box`，否则回退视口。`Translate`/`Scale` 只进入最终视觉阶段，最终 `border_box` 按轴端点归一化，`content_box` 按 padding 从最终边框内缩且不越界；无有效 transform 祖先的固定节点隔离祖先滚动、视觉位移、变换链与裁剪。
+### Requirement: 未缩放盒模型、精确最终多边形与隔离边界（版本 1.16）
+既有像素盒模型、flex、自动尺寸、`box-sizing`、`min/max`、gap 与百分比求解 SHALL 保持未缩放语义；`Sticky` 与 `Static` 等价参与正常流，`Absolute`/`Fixed` 不贡献父级流尺寸。正常流、滚动范围/偏移、粘性求解、相对偏移与绝对/固定包含块 MUST 使用未缩放基准，父级仿射不得写回这些输入。最终 `border_polygon` SHALL 是局部边框盒经 `local_to_final` 映射的精确凸多边形，`content_polygon` 对应本地内容盒；旋转、非均匀缩放、负缩放与零缩放不得被替换为 AABB 归一化近似。固定节点无有效 transform 祖先时 SHALL 重置祖先滚动、位移、仿射与裁剪到目标视口。
 
-#### Scenario: 正常流与包含块在缩放前后保持未缩放求解
+#### Scenario: 变换不写回布局与未缩放包含块
 
-- **WHEN** 对同一布局分别应用 Translate、Scale、负/零缩放和不同 `transform_origin`，并包含 Absolute/Fixed/Sticky 后代与滚动
-- **THEN** 正常流位置、父尺寸、flex 布局、margin/padding、滚动范围/偏移、粘性输入及绝对/固定包含块逐项不变，只有最终视觉几何、裁剪与层叠结果按 transform 变化
+- **WHEN** 对同一视图分别应用 Translate、Scale、Rotate、负缩放、零缩放与非均匀缩放，并包含 Absolute/Fixed/Sticky 后代和滚动
+- **THEN** 正常流、父尺寸、flex、margin/padding、滚动范围/偏移、粘性输入、绝对/固定包含块逐项不变，只有最终仿射、多边形、裁剪与层叠结果变化
 
-#### Scenario: 缩放后边框盒与内容盒归一化
+#### Scenario: 固定边界和零缩放精确多边形
 
-- **WHEN** 节点声明负缩放、零轴缩放、显式原点与 padding，并位于缩放祖先内
-- **THEN** 最终 `border_box` 四端点按轴取 min/max、宽高非负、负零归零；`content_box` 从最终边框按 padding 内缩且不越界；含零缩放轴或空裁剪时 `visible = false`
+- **WHEN** 固定节点位于含矩阵仿射与滚动/裁剪祖先内，且另有节点声明零缩放轴
+- **THEN** 无有效 transform 祖先的固定节点隔离祖先仿射与裁剪；零缩放节点 `border_polygon` 退化为零面积、`local_to_final` 奇异、`visible = false`
 
-### Requirement: 缩放后有效裁剪、可见性与原子层叠顺序由布局树统一表达（版本 1.15）
-布局树 SHALL 在最终视觉阶段统一计算 `clip_rect`、`visible`、层叠上下文与 `stacking_order`。每个非 `Visible` 轴 SHALL 使用缩放后祖先边界求交，其中 `Clip` 轴先在本地未缩放边框按归一化边距扩展再随节点与祖先缩放；固定节点仅在无有效 transform 祖先时重置为视口裁剪。节点 SHALL 仅在最终边框与 `clip_rect` 均有正面积且内容盒非负时可见。根始终建立上下文；非根仅由整数 `z-index` 或有效 `Translate`/`Scale` 建立，单独 `transform_origin` 与定位/溢出/滚动 MUST NOT 建立；自动 transform 上下文作为正常流原子组。
+### Requirement: 精确裁剪、可见性、层叠与逆仿射命中（版本 1.16）
+系统 SHALL 在布局树中统一表达每个节点的精确继承 `clip_polygon`、保守 `clip_rect`、`visible`、`border_polygon`、`content_polygon` 与最终 `stacking_order`。`clip_polygon` 为视口与有效祖先裁剪的精确凸交集；`overflow-clip-margin` 先在本地 Clip 轴扩展再随节点/祖先仿射变换。`visible` SHALL 要求本地绝对面积为正、仿射非奇异且边框与裁剪交集正面积；不得以旋转 AABB 相交代替。`hit_test` SHALL 按最终 `stacking_order` 逆序检查可见节点，严格执行“精确 `clip_polygon` → `local_to_final.inverse()` → 本地 `local_border_box`”，不可逆/奇异矩阵、零宽高或零缩放轴不可命中。
 
-#### Scenario: 缩放祖先裁剪与裁剪边距顺序
+#### Scenario: 旋转 AABB 角外误命中回归
 
-- **WHEN** 多层缩放祖先使用混合逐轴溢出与 `overflow-clip-margin`，后代位于本地扩展区但部分超出缩放后祖先边界
-- **THEN** 裁剪边距只在本地 `Clip` 轴扩展并随节点/祖先缩放，最终 `clip_rect` 为各缩放后边界逐轴交集；完整节点几何保留，`visible` 仅在正交集与非零宽高时成立
+- **WHEN** 对旋转与非均匀缩放节点查询旋转 AABB 角外点、精确裁剪内但局部边框外点以及精确多边形内点
+- **THEN** 仅精确裁剪内且反仿射后位于本地边框盒内的点可命中，最上层可见节点按 `stacking_order` 返回，AABB 角外区域不误命中
 
-#### Scenario: 零/负缩放与层叠上下文组合
+#### Scenario: 嵌套旋转裁剪与正面积可见
 
-- **WHEN** 测试仅 `transform_origin`、`translate(0, 0)`、`scale(0)`、负缩放、整数 z-index 与溢出祖先的非根节点
-- **THEN** 仅原点与溢出不建立上下文，三种有效 transform 建立原子或整数组上下文；零缩放节点可见性为 false 但仍保持上下文结果，负缩放按归一化范围参与排序与显示
+- **WHEN** 多层旋转/非均匀缩放祖先设置 `overflow: clip` 与边距并裁剪部分越界后代
+- **THEN** 后代 `clip_polygon` 为逐层凸交集，`clip_rect` 是保守 AABB；仅精确交集正面积时 `visible = true`，无正面积时无显示命令且不命中
 
-### Requirement: 基础几何类型在缩放归一化后提供一致安全的包含与相交查询（版本 1.15）
-`rgui-graphics-core` SHALL 提供 `Point` 并由 `rgui_lang` 根模块重导出，`Rect` 提供点包含与矩形相交查询。`Rect::contains(Point)` 使用左/上包含、右/下不包含的半开语义；`Rect::intersection(Rect)` 仅在两矩形具正面积重叠时返回交集，边界接触不视为相交。逐轴裁剪、缩放后祖先最终边框、`Clip` 边距本地扩展、条件固定、零/负缩放归一化后的最终 `clip_rect` 与命中/显示命令 SHALL 复用同一几何语义；非有限输入安全返回 `false`/`None`。所有公开矩形 SHALL 保持有限、宽高非负且 `-0.0` 归零。
+### Requirement: 公开几何类型与安全确定性查询（版本 1.16）
+`rgui_graphics_core` SHALL 公开 `Affine2D`（`a, b, c, d, tx, ty` 为 `f32`，2×3 映射，`IDENTITY`、平移/缩放/旋转、点映射、`outer.after(inner)`、`inverse`）与 `ConvexPolygon`（规范逆时针顶点、`bounds`、`contains`、`transformed`、精确凸求交）。计算 SHALL 使用 `f64` 中间精度并检查有限性与相对奇异阈值，公开结果负零归零；非有限输入、奇异矩阵或逆结果非有限时 `inverse` 返回 `None`。非有限程序化 transform/原点按类型安全归一，有限极端值钳制；零视口、极端嵌套、退化多边形和重复布局 MUST NOT 产生 `NaN`/无穷/panic，相同输入逐项确定。
 
-#### Scenario: 半开包含、正面积相交与缩放归一化
+#### Scenario: 仿射与凸多边形基础查询
 
-- **WHEN** 对普通、负缩放反射和零轴缩放得到的矩形调用边界点包含与边界接触/正面积相交查询
-- **THEN** 仅左/上边界被包含、右/下不包含；接触或零面积返回 `None`、正面积返回有限交集；零轴矩形不包含任何点且端点顺序归一化
+- **WHEN** 构造平移、缩放、旋转并计算 `outer.after(inner)`、点映射、逆矩阵、多边形 `bounds`/`contains`/`transformed` 与凸求交
+- **THEN** 组合顺序先 `inner` 后 `outer`，逆矩阵可回映原点，凸多边形保持规范绕序与保守 AABB，奇异或非有限矩阵逆变换返回 `None`
 
-#### Scenario: 非法几何与逐轴裁剪保留 Visible 轴
+#### Scenario: 极端输入可重复且无 panic
 
-- **WHEN** 对含 `NaN`/无穷的矩形或点查询，以及混合 `Visible`/`Clip`/`Hidden`/`Scroll`/`Auto` 且带缩放边距的祖先执行裁剪
-- **THEN** 非法输入安全返回 `false`/`None`；每个非 `Visible` 轴缩放后独立求交，仅 `Clip` 轴在本地先扩展，`Visible` 轴保留继承区间
+- **WHEN** 对零缩放、非有限/极端 transform、极端原点、零视口和多层旋转裁剪连续布局并查询两次
+- **THEN** 所有公开仿射、多边形、AABB、裁剪、可见与命中结果有限、负零归零且逐项一致，无 panic
 
-### Requirement: 命中测试按缩放后最终几何与层叠顺序返回最上层可见节点（版本 1.15）
-系统 SHALL 提供 `LayoutTree::hit_test(Point) -> Option<LayoutNodeId>`。命中 SHALL 忽略非有限查询点、不可见节点与零面积节点，按最终 `stacking_order` 从高到低检查，仅当点同时位于最终有效 `clip_rect` 与最终视觉 `border_box` 内时返回最上层唯一可见节点。负缩放使用端点归一化后的最终覆盖区；含零缩放轴的节点宽/高为零、不可命中；`clip_rect` 已包含缩放后裁剪、本地先扩展后缩放的边距、条件固定与祖先/自身变换链。命中阶段 SHALL NOT 重新解析样式、`scale`/`transform_origin`、推断零平移、重算包含块或裁剪；背景色与边框存在性不影响资格，命中几何与 `display_list` 最终几何逐项一致。
+### Requirement: 版本 1.16 兼容迁移、双后端与文档证据（版本 1.16）
+`Clip` SHALL 升级为 `{ rect, polygon }` 并从 `Copy` 迁移为仅 `Clone`，保留 `Debug + Clone + PartialEq`、`Clip::new(rect)` 与 `Clip::from_polygon`，调用点迁移为 `.clone()`。矩形显示命令新增 `affine`，命令不再假设矩形等于最终 `border_box`，圆角与描边在局部空间随仿射变形；旧无 transform、单位仿射与 `Clip::new(rect)` 基线不回归。CPU/GPU 共享逆仿射局部 SDF、精确凸半平面与保守 scissor，同步扩展 `UNIFORM_SIZE` 与 storage buffer。实现 SHALL 迁移旧断言、完成 ECC 审查并更新 1.16 文档与真实命令证据，保留全部剩余非目标。
 
-#### Scenario: 缩放、裁剪与层叠命中一致
+#### Scenario: 旧无变换基线与 Clip 兼容
 
-- **WHEN** 多个含整数 z-index、自动原子上下文、负缩放、零缩放、原点与缩放裁剪的节点在查询点重叠
-- **THEN** 命中按 `stacking_order` 返回唯一最上层可见节点，命令矩形与裁剪逐项匹配；零缩放或空交集节点不命中，负缩放命中归一化覆盖区
+- **WHEN** 回归旧无 transform、单位仿射、`Clip::new(rect)`、`DisplayList::fill_rect`/`stroke_rect` 与显式 `affine` 场景
+- **THEN** 旧签名与轴对齐裁剪继续可用，旧几何/显示/像素基线不回归，`Clip` 复制调用点经 `.clone()` 正常编译
 
-#### Scenario: 非法查询点与非有限输入安全
+#### Scenario: 双后端与 1.16 文档证据
 
-- **WHEN** 以含 `NaN`/无穷的查询点调用 `hit_test`，或查询原缩放前位置、仅位于缩放后被裁剪区域外的点
-- **THEN** 返回 `None`，不 panic，也不触发显示、焦点或交互副作用
-
-### Requirement: 非法或极端 Translate/Scale/原点不会污染布局树、上下文或查询结果（版本 1.15）
-系统 SHALL 对所有布局求解、滚动/粘性、包含块判定、Translate/Scale/原点、变换链、缩放裁剪、层叠与几何查询使用 `f64` 中间精度并做有限检查与安全钳制。Translate 非有限分量经 `normalize_signed` 归零、有限极端值钳制到 `±MAX_LAYOUT_EXTENT`；Scale 非有限分量归一化为 `1.0`、有限极端值钳制到安全上限；`transform_origin` 非有限分量归一化为 `0.0`、有限极端值钳制到安全上限；`overflow_clip_margin` 负值/非有限归零、正有限钳制，仅 `Clip` 轴扩展。全部公开坐标、尺寸、缩放、原点、矩形与裁剪 SHALL 有限、负零归零、宽高非负，`content_box` 不越界；零视口、极端嵌套、零/负缩放、显式零点与重复布局不得产生 `NaN`、无穷、panic 或非确定结果。
-
-#### Scenario: 非有限/极值程序化变换归一化
-
-- **WHEN** 程序化构造含 `NaN`、正负无穷与 `f32` 极值的 Translate、Scale、`transform_origin` 及极端 padding/滚动/裁剪组合
-- **THEN** Translate 非有限归零、Scale 非有限归 `1.0`、原点非有限归 `0.0`，有限极值钳制到安全上限，全部公开字段有限、负零归零且宽高非负
-
-#### Scenario: 极端嵌套重复布局与查询确定
-
-- **WHEN** 对含零视口、极端/非有限 inset/偏移、多层正负/零缩放、原点、缩放裁剪、条件固定与粘性的视图连续布局两次并查询显示和命中
-- **THEN** 两次节点、ID、关系、正常流/最终几何、裁剪、可见性、层叠顺序、显示命令与命中结果逐项一致且无 panic
-
-### Requirement: 布局、命中与 Translate/Scale/原点上下文保持现有渲染和架构兼容（版本 1.15）
-系统 SHALL 保持现有组件包、垂直切片、CPU/GPU 渲染契约与向下无环依赖不变。既有 `Style`、`LayoutNode` 与布局入口 SHALL 通过新增兼容字段扩展 `transform_origin`、`translate`、`scale`、`Transform::Scale` 与根模块 `Point` 重导出；缺省样式、无 transform、零滚动、零边距、显式 `translate(0, 0)` 与 `scale(1)` 的旧几何/命中/像素基线保持兼容（有效 transform 上下文差异除外）。含 Translate/Scale/原点、零/负缩放、裁剪边距、混合轴、五类定位、滚动、粘性、条件固定与原子上下文的布局 SHALL 生成单一 `DisplayList` 并由 CPU/GPU 共同消费，在既有容差内一致；命中与绘制使用同一最终几何。工作区 SHALL NOT 引入新 crate/第三方依赖、反向/循环依赖、运行期 HTML/CSS/JS 解析器、`unsafe`、JIT 或 tracing GC。
-
-#### Scenario: 旧基线与 1.15 缩放场景均保持兼容
-
-- **WHEN** 运行既有布局、组件、垂直切片与双后端测试，并加入含 Scale、原点、负/零缩放、缩放裁剪、条件固定与混合轴的场景
-- **THEN** 无 transform 零偏移基线不回归，新场景生成单一显示列表且 CPU/GPU 在既有容差内一致，命中几何与命令矩形/裁剪一致
-
-#### Scenario: 依赖与安全红线通过
-
-- **WHEN** 执行 workspace 依赖策略、运行期依赖审计与源码静态检查
-- **THEN** 依赖保持向下无环、无新增 crate 与禁用运行期引擎，源码无 `unsafe`，CPU/GPU 不存在后端特异的缩放解释
-
-### Requirement: 布局真值与版本 1.15 限制具备可执行文档和验证证据
-实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录版本 `1.15` 的 `Transform::Scale`、`transform_origin`、受限宏语法、原点解析、非交换组合链、未缩放布局/滚动/包含块、负/零缩放归一化、裁剪边距顺序、显示/命中/双后端结果、实际验证命令与剩余差距。文档 SHALL 移除“缩放与原点完全未实现”等过期声明，并明确 `rotate`、`skew`、多函数列表、百分比/`calc`、三维、边框/圆角/文本/描边缩放、`clip-path`、滚动条、grid、文本测量与增量布局仍未实现。
-
-#### Scenario: 文档准确描述 1.15 布局真值
-
-- **WHEN** 开发者阅读语言、几何、架构、蓝图与验证文档
-- **THEN** 可确认 Scale/原点公开模型、编译期语法、未缩放求解、最终视觉顺序、负/零缩放与裁剪/命中语义，版本记录为 `1.15`，非目标无过期声明
-
-#### Scenario: 蓝图与实测验证证据一致
-
-- **WHEN** 验证完成后核对蓝图第 6.1/6.4 节、成熟度/版本表、验证记录与真实命令输出
-- **THEN** 能力、剩余差距、版本 `1.15`、测试数量、CPU/GPU 一致性、审查与安全门禁结果均与实际执行一致
+- **WHEN** CPU 与 GPU 渲染含旋转、非均匀缩放、精确凸裁剪、局部圆角/描边和奇异命令的同一 `DisplayList`，并核对文档
+- **THEN** 两端在既有容差内一致且奇异命令跳过，文档准确记录 1.16 几何真值、断言迁移、GPU uniform/storage 变更、真实命令结果与剩余非目标

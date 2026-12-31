@@ -1,5 +1,0 @@
-error: 不支持的 transform 值 'rotate(10deg)'
- --> tests/ui/fail/style_transform_rotate.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10deg); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

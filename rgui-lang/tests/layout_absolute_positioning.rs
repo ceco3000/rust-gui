@@ -52,6 +52,14 @@ fn assert_rect(actual: Rect, expected: Rect) {
     );
 }
 
+fn command_matches_node(
+    rect: Rect,
+    affine: rgui_graphics_core::Affine2D,
+    node: &LayoutNode,
+) -> bool {
+    rect == node.local_border_box && affine == node.local_to_final
+}
+
 fn assert_geometry_safe(tree: &LayoutTree) {
     for node in tree.nodes() {
         for value in [
@@ -81,10 +89,12 @@ fn assert_geometry_safe(tree: &LayoutTree) {
         assert!(node.border_box.width >= 0.0 && node.border_box.height >= 0.0);
         assert!(node.content_box.width >= 0.0 && node.content_box.height >= 0.0);
         assert!(node.clip_rect.width >= 0.0 && node.clip_rect.height >= 0.0);
-        assert!(node.content_box.x >= node.border_box.x - 1e-3);
-        assert!(node.content_box.y >= node.border_box.y - 1e-3);
-        assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
-        assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        if node.content_polygon.area() > 0.0 {
+            assert!(node.content_box.x >= node.border_box.x - 1e-3);
+            assert!(node.content_box.y >= node.border_box.y - 1e-3);
+            assert!(node.content_box.right() <= node.border_box.right() + 1e-3);
+            assert!(node.content_box.bottom() <= node.border_box.bottom() + 1e-3);
+        }
     }
 }
 
@@ -299,8 +309,8 @@ fn hidden_offscreen_and_zero_content_ancestors_keep_containing_block_identity() 
     assert_rect(offscreen_child.clip_rect, Rect::new(0.0, 0.0, 320.0, 200.0));
     assert!(!offscreen_child.visible);
 
-    assert_rect(zero_anchor.content_box, Rect::new(110.0, 10.0, 0.0, 0.0));
-    assert_rect(zero_child.border_box, Rect::new(110.0, 10.0, 0.0, 0.0));
+    assert_rect(zero_anchor.content_box, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_rect(zero_child.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!zero_child.visible);
     assert_geometry_safe(&tree);
 }
@@ -583,12 +593,12 @@ fn absolute_axis_constraints_box_sizing_and_zero_containing_block() {
     };
     let zero_tree = compute_layout(&zero_view, &zero_sheet, RenderTarget::new(200, 100));
     let zero_anchor = node_by_id(&zero_tree, "zero_anchor");
-    assert_rect(zero_anchor.content_box, Rect::new(10.0, 10.0, 0.0, 0.0));
+    assert_rect(zero_anchor.content_box, Rect::new(0.0, 0.0, 0.0, 0.0));
     let zero_stretch = node_by_id(&zero_tree, "zero_stretch");
-    assert_rect(zero_stretch.border_box, Rect::new(10.0, 10.0, 0.0, 0.0));
+    assert_rect(zero_stretch.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!zero_stretch.visible);
     let zero_explicit = node_by_id(&zero_tree, "zero_explicit");
-    assert_rect(zero_explicit.border_box, Rect::new(10.0, 10.0, 0.0, 0.0));
+    assert_rect(zero_explicit.border_box, Rect::new(0.0, 0.0, 0.0, 0.0));
     assert!(!zero_explicit.visible);
     assert_geometry_safe(&zero_tree);
 }
@@ -791,15 +801,27 @@ fn absolute_visual_geometry_drives_clip_visibility_display_and_hit_test() {
         .commands
         .iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) if fill.rect == partial.border_box => Some(fill),
+            DrawCommand::FillRect(fill)
+                if command_matches_node(fill.rect, fill.affine, partial) =>
+            {
+                Some(fill)
+            }
             _ => None,
         })
         .expect("partial absolute node should be painted");
     assert_eq!(partial_fill.color, green);
-    assert_eq!(partial_fill.clip, Some(Clip::new(ancestor_clip)));
+    assert_eq!(
+        partial_fill.clip,
+        Some(Clip::from_polygon(
+            partial.clip_rect,
+            partial.clip_polygon.clone()
+        ))
+    );
     assert!(!list.commands.iter().any(|command| match command {
-        DrawCommand::FillRect(fill) => fill.rect == outside.border_box,
-        DrawCommand::StrokeRect(stroke) => stroke.rect == outside.border_box,
+        DrawCommand::FillRect(fill) => command_matches_node(fill.rect, fill.affine, outside),
+        DrawCommand::StrokeRect(stroke) => {
+            command_matches_node(stroke.rect, stroke.affine, outside)
+        }
     }));
     assert_eq!(tree.hit_test(Point::new(80.0, 25.0)), Some(partial.id));
     assert_eq!(tree.hit_test(Point::new(150.0, 25.0)), Some(tree.root()));
@@ -823,8 +845,9 @@ fn absolute_visual_geometry_drives_clip_visibility_display_and_hit_test() {
         .commands
         .iter()
         .any(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == mover.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == mover.border_box,
+            DrawCommand::FillRect(fill) => command_matches_node(fill.rect, fill.affine, mover),
+            DrawCommand::StrokeRect(stroke) =>
+                command_matches_node(stroke.rect, stroke.affine, mover),
         }));
 
     let moved_sheet = style! { "
@@ -842,7 +865,12 @@ fn absolute_visual_geometry_drives_clip_visibility_display_and_hit_test() {
         .iter()
         .any(|command| match command {
             DrawCommand::FillRect(fill) => {
-                fill.rect == moved.border_box && fill.clip == Some(Clip::new(moved.clip_rect))
+                command_matches_node(fill.rect, fill.affine, moved)
+                    && fill.clip
+                        == Some(Clip::from_polygon(
+                            moved.clip_rect,
+                            moved.clip_polygon.clone(),
+                        ))
             }
             DrawCommand::StrokeRect(_) => false,
         }));

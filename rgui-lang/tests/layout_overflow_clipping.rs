@@ -14,6 +14,29 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
         .unwrap()
 }
 
+fn node_clip(node: &LayoutNode) -> Option<Clip> {
+    Some(Clip::from_polygon(
+        node.clip_rect,
+        node.clip_polygon.clone(),
+    ))
+}
+
+fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
+    let clip = node_clip(node);
+    match command {
+        DrawCommand::FillRect(fill) => {
+            fill.rect == node.local_border_box
+                && fill.affine == node.local_to_final
+                && fill.clip == clip
+        }
+        DrawCommand::StrokeRect(stroke) => {
+            stroke.rect == node.local_border_box
+                && stroke.affine == node.local_to_final
+                && stroke.clip == clip
+        }
+    }
+}
+
 fn assert_clips_safe(tree: &LayoutTree) {
     for node in tree.nodes() {
         let clip = node.clip_rect;
@@ -26,8 +49,8 @@ fn assert_clips_safe(tree: &LayoutTree) {
 
 fn command_clip(command: &DrawCommand) -> Option<Clip> {
     match command {
-        DrawCommand::FillRect(fill) => fill.clip,
-        DrawCommand::StrokeRect(stroke) => stroke.clip,
+        DrawCommand::FillRect(fill) => fill.clip.clone(),
+        DrawCommand::StrokeRect(stroke) => stroke.clip.clone(),
     }
 }
 
@@ -107,14 +130,11 @@ fn hidden_container_clips_only_descendants_and_keeps_full_layout_geometry() {
     let child_commands: Vec<_> = list
         .commands
         .iter()
-        .filter(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == child.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == child.border_box,
-        })
+        .filter(|command| command_matches_node(command, child))
         .collect();
     assert_eq!(child_commands.len(), 1);
     for command in child_commands {
-        assert_eq!(command_clip(command), Some(Clip::new(child.clip_rect)));
+        assert_eq!(command_clip(command), node_clip(child));
     }
     assert_clips_safe(&tree);
 }
@@ -148,10 +168,7 @@ fn fully_clipped_descendant_keeps_tree_relations_but_is_not_drawn_or_hit() {
         .display_list()
         .commands
         .iter()
-        .any(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == target.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
-        }));
+        .any(|command| command_matches_node(command, target)));
     assert_ne!(tree.hit_test(Point::new(125.0, 10.0)), Some(target.id));
 }
 
@@ -216,11 +233,11 @@ fn hidden_container_beyond_viewport_clips_descendants_to_viewport_intersection()
         .commands
         .iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) if fill.rect == child.border_box => Some(fill),
+            DrawCommand::FillRect(fill) if command_matches_node(command, child) => Some(fill),
             _ => None,
         })
         .unwrap();
-    assert_eq!(fill.clip, Some(Clip::new(child.clip_rect)));
+    assert_eq!(fill.clip, node_clip(child));
 }
 
 #[test]
@@ -400,18 +417,16 @@ fn relative_offsets_use_viewport_clip_and_restore_when_moved_back() {
     assert_eq!(tree.hit_test(Point::new(380.0, 25.0)), None);
     assert_eq!(tree.hit_test(Point::new(100.0, 25.0)), Some(tree.root()));
 
-    let fills: Vec<Rect> = tree
-        .display_list()
-        .commands
+    let commands = tree.display_list().commands;
+    assert!(commands
         .iter()
-        .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some(fill.rect),
-            DrawCommand::StrokeRect(_) => None,
-        })
-        .collect();
-    assert!(fills.contains(&partial.border_box));
-    assert!(fills.contains(&negative.border_box));
-    assert!(!fills.contains(&outside.border_box));
+        .any(|command| command_matches_node(command, partial)));
+    assert!(commands
+        .iter()
+        .any(|command| command_matches_node(command, negative)));
+    assert!(!commands
+        .iter()
+        .any(|command| command_matches_node(command, outside)));
     assert_clips_safe(&tree);
 
     let restored_sheet = style! { "
@@ -498,11 +513,11 @@ fn hidden_ancestor_final_border_box_clips_relative_descendant() {
         .commands
         .iter()
         .find_map(|command| match command {
-            DrawCommand::FillRect(fill) if fill.rect == child.border_box => Some(fill),
+            DrawCommand::FillRect(fill) if command_matches_node(command, child) => Some(fill),
             _ => None,
         })
         .unwrap();
-    assert_eq!(fill.clip, Some(Clip::new(child.clip_rect)));
+    assert_eq!(fill.clip, node_clip(child));
     assert_clips_safe(&tree);
 }
 
@@ -539,10 +554,7 @@ fn nested_hidden_ancestors_intersect_to_empty_after_relative_offsets() {
             .display_list()
             .commands
             .iter()
-            .any(|command| match command {
-                DrawCommand::FillRect(fill) => fill.rect == target.border_box,
-                DrawCommand::StrokeRect(stroke) => stroke.rect == target.border_box,
-            }));
+            .any(|command| command_matches_node(command, target)));
     }
     assert_eq!(tree.hit_test(Point::new(210.0, 10.0)), Some(tree.root()));
     assert_clips_safe(&tree);
@@ -609,23 +621,17 @@ fn scroll_and_auto_shift_and_clip_descendants_while_visible_does_not_clip() {
     assert!(visible_top.visible && visible_tall.visible);
 
     let list = tree.display_list();
-    assert!(!list.commands.iter().any(|command| match command {
-        DrawCommand::FillRect(fill) => fill.rect == node_by_id(&tree, "scroll_top").border_box,
-        DrawCommand::StrokeRect(stroke) =>
-            stroke.rect == node_by_id(&tree, "scroll_top").border_box,
-    }));
+    let scroll_top = node_by_id(&tree, "scroll_top");
+    assert!(!list
+        .commands
+        .iter()
+        .any(|command| command_matches_node(command, scroll_top)));
     let scroll_tall = node_by_id(&tree, "scroll_tall");
     let command = list
         .commands
         .iter()
-        .find(|command| match command {
-            DrawCommand::FillRect(fill) => fill.rect == scroll_tall.border_box,
-            DrawCommand::StrokeRect(stroke) => stroke.rect == scroll_tall.border_box,
-        })
+        .find(|command| command_matches_node(command, scroll_tall))
         .unwrap();
-    assert_eq!(
-        command_clip(command),
-        Some(Clip::new(scroll_tall.clip_rect))
-    );
+    assert_eq!(command_clip(command), node_clip(scroll_tall));
     assert_clips_safe(&tree);
 }

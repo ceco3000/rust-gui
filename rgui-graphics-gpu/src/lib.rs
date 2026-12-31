@@ -2,12 +2,24 @@ use std::num::NonZeroU64;
 use std::sync::mpsc;
 
 use rgui_graphics_core::{
-    Clip, Color, DisplayList, DrawCommand, FillRect, Frame, Rect, RenderBackend, RenderError,
-    StrokeRect,
+    Affine2D, Clip, Color, DisplayList, DrawCommand, FillRect, Frame, Rect, RenderBackend,
+    RenderError, StrokeRect,
 };
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const UNIFORM_SIZE: u64 = 80;
+const UNIFORM_SIZE: u64 = 112;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct DrawUniforms {
+    viewport: [f32; 4],
+    rect: [f32; 4],
+    color: [f32; 4],
+    shape: [f32; 4],
+    inv_x: [f32; 4],
+    inv_y: [f32; 4],
+    clip_meta: [u32; 4],
+}
 
 pub struct GpuRenderer {
     device: wgpu::Device,
@@ -83,15 +95,42 @@ impl GpuRenderer {
         });
         let uniform = prepared.uniform;
         self.queue
-            .write_buffer(&uniform_buffer, 0, bytemuck::cast_slice(&uniform));
+            .write_buffer(&uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+
+        let storage_size = u64::from(prepared.half_planes.len().max(1) as u32) * 16;
+        let storage_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rgui-gpu-clip-planes"),
+            size: storage_size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        if prepared.half_planes.is_empty() {
+            self.queue.write_buffer(
+                &storage_buffer,
+                0,
+                bytemuck::bytes_of(&[0.0_f32, 0.0, 0.0, 0.0]),
+            );
+        } else {
+            self.queue.write_buffer(
+                &storage_buffer,
+                0,
+                bytemuck::cast_slice(&prepared.half_planes),
+            );
+        }
 
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rgui-gpu-bind-group"),
             layout: &self.bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: storage_buffer.as_entire_binding(),
+                },
+            ],
         });
 
         render_pass.set_bind_group(0, &bind_group, &[]);
@@ -229,7 +268,8 @@ impl RenderBackend for GpuRenderer {
 }
 
 struct PreparedCommand {
-    uniform: [f32; 20],
+    uniform: DrawUniforms,
+    half_planes: Vec<[f32; 4]>,
     scissor: ScissorRect,
 }
 
@@ -242,32 +282,56 @@ struct ScissorRect {
 }
 
 fn prepare_fill(fill: &FillRect, viewport: (u32, u32)) -> Option<PreparedCommand> {
-    let scissor = clip_pixel_bounds(fill.clip, viewport)?;
+    if !is_valid_rect(fill.rect) {
+        return None;
+    }
+    let inverse = fill.affine.inverse()?;
+    let half_planes = fill
+        .clip
+        .as_ref()
+        .map_or_else(Vec::new, |clip| clip.polygon.half_planes());
+    if fill.clip.is_some() && half_planes.is_empty() {
+        return None;
+    }
+    let scissor = clip_pixel_bounds(fill.clip.as_ref(), viewport)?;
     Some(PreparedCommand {
         uniform: pack_uniform(
             viewport,
             fill.rect,
             fill.color,
             (fill.corner_radius, 0.0, 0.0),
-            scissor,
+            inverse,
+            half_planes.len() as u32,
         ),
+        half_planes,
         scissor,
     })
 }
 
 fn prepare_stroke(stroke: &StrokeRect, viewport: (u32, u32)) -> Option<PreparedCommand> {
-    if stroke.stroke_width <= 0.0 {
+    if !is_valid_rect(stroke.rect) || !stroke.stroke_width.is_finite() || stroke.stroke_width <= 0.0
+    {
         return None;
     }
-    let scissor = clip_pixel_bounds(stroke.clip, viewport)?;
+    let inverse = stroke.affine.inverse()?;
+    let half_planes = stroke
+        .clip
+        .as_ref()
+        .map_or_else(Vec::new, |clip| clip.polygon.half_planes());
+    if stroke.clip.is_some() && half_planes.is_empty() {
+        return None;
+    }
+    let scissor = clip_pixel_bounds(stroke.clip.as_ref(), viewport)?;
     Some(PreparedCommand {
         uniform: pack_uniform(
             viewport,
             stroke.rect,
             stroke.color,
             (stroke.corner_radius, stroke.stroke_width, 1.0),
-            scissor,
+            inverse,
+            half_planes.len() as u32,
         ),
+        half_planes,
         scissor,
     })
 }
@@ -277,36 +341,42 @@ fn pack_uniform(
     rect: Rect,
     color: Color,
     shape: (f32, f32, f32),
-    scissor: ScissorRect,
-) -> [f32; 20] {
-    [
-        viewport.0 as f32,
-        viewport.1 as f32,
-        0.0,
-        0.0,
-        rect.x,
-        rect.y,
-        rect.width,
-        rect.height,
-        f32::from(color.r) / 255.0,
-        f32::from(color.g) / 255.0,
-        f32::from(color.b) / 255.0,
-        f32::from(color.a) / 255.0,
-        shape.0,
-        shape.1,
-        shape.2,
-        0.0,
-        f64::from(scissor.x) as f32,
-        f64::from(scissor.y) as f32,
-        f64::from(scissor.x + scissor.width) as f32,
-        f64::from(scissor.y + scissor.height) as f32,
-    ]
+    inverse: Affine2D,
+    half_plane_count: u32,
+) -> DrawUniforms {
+    DrawUniforms {
+        viewport: [viewport.0 as f32, viewport.1 as f32, 0.0, 0.0],
+        rect: [rect.x, rect.y, rect.width, rect.height],
+        color: [
+            f32::from(color.r) / 255.0,
+            f32::from(color.g) / 255.0,
+            f32::from(color.b) / 255.0,
+            f32::from(color.a) / 255.0,
+        ],
+        shape: [shape.0, shape.1, shape.2, 0.0],
+        inv_x: [inverse.a, inverse.b, inverse.c, inverse.d],
+        inv_y: [inverse.tx, inverse.ty, 0.0, 0.0],
+        clip_meta: [half_plane_count, 0, 0, 0],
+    }
 }
 
-fn clip_pixel_bounds(clip: Option<Clip>, viewport: (u32, u32)) -> Option<ScissorRect> {
+fn is_valid_rect(rect: Rect) -> bool {
+    rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+        && rect.width > 0.0
+        && rect.height > 0.0
+        && rect.right().is_finite()
+        && rect.bottom().is_finite()
+}
+
+fn clip_pixel_bounds(clip: Option<&Clip>, viewport: (u32, u32)) -> Option<ScissorRect> {
     let width = viewport.0 as f32;
     let height = viewport.1 as f32;
-    let bounds = clip.map_or(Rect::new(0.0, 0.0, width, height), |clip| clip.rect);
+    let bounds = clip.map_or(Rect::new(0.0, 0.0, width, height), |clip| {
+        clip.conservative_rect()
+    });
     let x0 = bounds.x.floor().max(0.0);
     let y0 = bounds.y.floor().max(0.0);
     let x1 = bounds.right().ceil().min(width);
@@ -343,16 +413,28 @@ fn premultiplied_clear(color: Color) -> wgpu::Color {
 fn create_pipeline(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("rgui-gpu-bind-group-layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: NonZeroU64::new(UNIFORM_SIZE),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: NonZeroU64::new(UNIFORM_SIZE),
+                },
+                count: None,
             },
-            count: None,
-        }],
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: NonZeroU64::new(16),
+                },
+                count: None,
+            },
+        ],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rgui-gpu-pipeline-layout"),
@@ -420,6 +502,7 @@ fn map_device_error(error: wgpu::RequestDeviceError) -> RenderError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rgui_graphics_core::{Affine2D, ConvexPolygon};
 
     #[test]
     fn missing_adapter_maps_to_gpu_unavailable() {
@@ -442,5 +525,65 @@ mod tests {
     fn hardware_adapter_type_is_accepted() {
         assert!(validate_adapter_type(wgpu::DeviceType::IntegratedGpu, "Apple GPU").is_ok());
         assert!(validate_adapter_type(wgpu::DeviceType::DiscreteGpu, "Discrete GPU").is_ok());
+    }
+
+    #[test]
+    fn prepare_fill_packs_seven_vec4_words_inverse_and_exact_half_planes() {
+        let polygon = ConvexPolygon::from_rect(Rect::new(2.0, 3.0, 8.0, 6.0));
+        let clip = Clip::from_polygon(polygon.bounds(), polygon);
+        let fill = FillRect {
+            rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+            color: Color::rgb(255, 0, 0),
+            corner_radius: 2.0,
+            clip: Some(clip),
+            affine: Affine2D::rotation_degrees(45.0),
+        };
+        let prepared = prepare_fill(&fill, (64, 48)).expect("invertible fill must prepare");
+        let inverse = fill.affine.inverse().unwrap();
+        assert_eq!(std::mem::size_of::<DrawUniforms>(), 112);
+        assert_eq!(prepared.uniform.viewport, [64.0, 48.0, 0.0, 0.0]);
+        assert_eq!(
+            prepared.uniform.inv_x,
+            [inverse.a, inverse.b, inverse.c, inverse.d]
+        );
+        assert_eq!(prepared.uniform.inv_y, [inverse.tx, inverse.ty, 0.0, 0.0]);
+        assert_eq!(prepared.uniform.clip_meta, [4, 0, 0, 0]);
+        assert_eq!(prepared.half_planes.len(), 4);
+        assert!(prepared.half_planes.iter().all(|plane| plane[3] == 0.0));
+    }
+
+    #[test]
+    fn prepare_fill_without_clip_uses_zero_planes_and_singular_affine_is_skipped() {
+        let fill = FillRect {
+            rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+            color: Color::rgb(0, 255, 0),
+            corner_radius: 0.0,
+            clip: None,
+            affine: Affine2D::IDENTITY,
+        };
+        let prepared = prepare_fill(&fill, (16, 16)).expect("identity fill must prepare");
+        assert_eq!(prepared.uniform.clip_meta, [0, 0, 0, 0]);
+        assert!(prepared.half_planes.is_empty());
+
+        let singular = FillRect {
+            rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+            color: Color::rgb(255, 0, 0),
+            corner_radius: 0.0,
+            clip: None,
+            affine: Affine2D::scaling(0.0, 1.0),
+        };
+        assert!(prepare_fill(&singular, (16, 16)).is_none());
+    }
+
+    #[test]
+    fn prepare_fill_rejects_invalid_rect_bounds() {
+        let invalid = FillRect {
+            rect: Rect::new(f32::NAN, 0.0, 10.0, 10.0),
+            color: Color::rgb(255, 0, 0),
+            corner_radius: 0.0,
+            clip: None,
+            affine: Affine2D::IDENTITY,
+        };
+        assert!(prepare_fill(&invalid, (16, 16)).is_none());
     }
 }

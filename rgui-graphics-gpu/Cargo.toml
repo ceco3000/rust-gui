@@ -13,4 +13,4 @@ workspace = true
 rgui-graphics-core.workspace = true
 wgpu.workspace = true
 pollster.workspace = true
-bytemuck.workspace = true
+bytemuck = { workspace = true, features = ["derive"] }

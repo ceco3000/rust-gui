@@ -1,4 +1,4 @@
-use rgui_graphics_core::{Color, DrawCommand, Rect, RenderTarget};
+use rgui_graphics_core::{Color, ConvexPolygon, DrawCommand, Rect, RenderTarget};
 use rgui_lang::{build_display_list, style, view, ViewNode};
 
 #[test]
@@ -22,7 +22,12 @@ fn column_layout_geometry_matches_documented_box_model() {
         .commands
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::FillRect(fill) => Some((fill.rect, fill.color)),
+            DrawCommand::FillRect(fill) => Some((
+                ConvexPolygon::from_rect(fill.rect)
+                    .transformed(fill.affine)
+                    .bounds(),
+                fill.color,
+            )),
             _ => None,
         })
         .collect();

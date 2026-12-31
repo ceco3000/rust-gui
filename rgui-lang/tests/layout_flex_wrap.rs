@@ -633,10 +633,11 @@ fn display_list_and_hit_test_share_multi_line_border_box() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(fill.rect, a.border_box);
+    assert_eq!(fill.rect, a.local_border_box);
+    assert_eq!(fill.affine, a.local_to_final);
     assert_eq!(
         fill.clip,
-        Some(Clip::new(Rect::new(0.0, 0.0, 180.0, 100.0)))
+        Some(Clip::from_polygon(a.clip_rect, a.clip_polygon.clone()))
     );
 }
 
@@ -733,8 +734,12 @@ fn extreme_order_gap_zero_size_and_invalid_lengths_are_finite() {
         assert!(node.border_box.x.is_finite() && node.border_box.y.is_finite());
         assert!(node.border_box.width.is_finite() && node.border_box.width >= 0.0);
         assert!(node.border_box.height.is_finite() && node.border_box.height >= 0.0);
-        assert!(node.content_box.x >= node.border_box.x && node.content_box.y >= node.border_box.y);
-        assert!(node.content_box.right() <= node.border_box.right());
-        assert!(node.content_box.bottom() <= node.border_box.bottom());
+        if node.border_polygon.area() > 0.0 && node.content_polygon.area() > 0.0 {
+            assert!(
+                node.content_box.x >= node.border_box.x && node.content_box.y >= node.border_box.y
+            );
+            assert!(node.content_box.right() <= node.border_box.right());
+            assert!(node.content_box.bottom() <= node.border_box.bottom());
+        }
     }
 }

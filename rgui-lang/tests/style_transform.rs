@@ -23,9 +23,56 @@ fn transform_is_public_reexported_and_has_required_traits() {
             assert_eq!(x, 12.0);
             assert_eq!(y, -4.5);
         }
-        Transform::Scale { .. } => panic!("expected translate transform"),
+        Transform::Scale { .. } | Transform::Rotate { .. } => {
+            panic!("expected translate transform")
+        }
     }
     assert_eq!(Style::default().transform, None);
+}
+
+#[test]
+fn rotate_cascades_independently_from_transform_origin() {
+    assert_transform_traits::<Transform>();
+    let query = StyleQuery {
+        tag: Tag::Panel,
+        id: None,
+        classes: &["base", "rotate", "origin", "empty"],
+        ancestors: &[],
+    };
+    let sheet = StyleSheet::new(vec![
+        class_rule(
+            "base",
+            Style {
+                transform: Some(Transform::Rotate { degrees: 15.0 }),
+                transform_origin: Some(rgui_lang::Point::new(2.0, 3.0)),
+                ..Style::default()
+            },
+        ),
+        class_rule(
+            "rotate",
+            Style {
+                transform: Some(Transform::Rotate { degrees: -45.0 }),
+                ..Style::default()
+            },
+        ),
+        class_rule(
+            "origin",
+            Style {
+                transform_origin: Some(rgui_lang::Point::new(7.0, 9.0)),
+                ..Style::default()
+            },
+        ),
+        class_rule("empty", Style::default()),
+    ]);
+    let resolved = sheet.resolve(&query);
+    assert_eq!(
+        resolved.transform,
+        Some(Transform::Rotate { degrees: -45.0 })
+    );
+    assert_eq!(
+        resolved.transform_origin,
+        Some(rgui_lang::Point::new(7.0, 9.0))
+    );
 }
 
 #[test]
