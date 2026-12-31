@@ -6,6 +6,7 @@ pub use layout::{
     build_display_list, compute_layout, compute_layout_with_scroll_offsets, LayoutNode,
     LayoutNodeId, LayoutTree,
 };
+pub use rgui_graphics_core::Point;
 pub use rgui_macros::{script, style, view};
 pub use style::{
     AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, Inset, JustifyContent,

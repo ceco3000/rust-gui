@@ -1,0 +1,5 @@
+error: 非法 transform-origin 坐标 '1rem 2px'
+ --> tests/ui/fail/style_transform_origin_unit.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: 1rem 2px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

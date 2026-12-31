@@ -1,5 +1,0 @@
-error: 不支持的 transform 值 'scale(2)'
- --> tests/ui/fail/style_transform_scale.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: scale(2); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

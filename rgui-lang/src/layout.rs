@@ -9,10 +9,18 @@ use crate::{
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
+const MAX_TRANSFORM_SCALE: f32 = 1_000_000.0;
+const MAX_CHAIN_SCALE: f64 = 1_000_000_000_000.0;
+const MAX_CHAIN_OFFSET: f64 = MAX_LAYOUT_EXTENT as f64 * 16.0;
 
 fn normalize_length(value: f32) -> f32 {
     if value.is_finite() && value >= 0.0 {
-        value.min(MAX_LAYOUT_EXTENT)
+        let clamped = value.min(MAX_LAYOUT_EXTENT);
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
     } else {
         0.0
     }
@@ -42,10 +50,47 @@ fn normalize_signed(value: f32) -> f32 {
     }
 }
 
-fn normalize_transform(value: Option<Transform>) -> Point {
+fn normalize_scale_component(value: f32) -> f32 {
+    if value.is_finite() {
+        let clamped = value.clamp(-MAX_TRANSFORM_SCALE, MAX_TRANSFORM_SCALE);
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else {
+        1.0
+    }
+}
+
+fn normalize_origin_component(value: f32) -> f32 {
+    normalize_signed(value)
+}
+
+fn normalize_own_transform(value: Option<Transform>) -> (Point, Point) {
     match value {
-        Some(Transform::Translate { x, y }) => Point::new(normalize_signed(x), normalize_signed(y)),
-        None => Point::new(0.0, 0.0),
+        Some(Transform::Translate { x, y }) => (
+            Point::new(normalize_signed(x), normalize_signed(y)),
+            Point::new(1.0, 1.0),
+        ),
+        Some(Transform::Scale { x, y }) => (
+            Point::new(0.0, 0.0),
+            Point::new(normalize_scale_component(x), normalize_scale_component(y)),
+        ),
+        None => (Point::new(0.0, 0.0), Point::new(1.0, 1.0)),
+    }
+}
+
+fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Point {
+    match value {
+        Some(point) => Point::new(
+            normalize_origin_component(point.x),
+            normalize_origin_component(point.y),
+        ),
+        None => Point::new(
+            normalize_length(width) / 2.0,
+            normalize_length(height) / 2.0,
+        ),
     }
 }
 
@@ -235,7 +280,12 @@ fn clamped_extent(value: f64) -> f32 {
     if value.is_nan() {
         0.0
     } else {
-        value.clamp(0.0, f64::from(MAX_LAYOUT_EXTENT)) as f32
+        let clamped = value.clamp(0.0, f64::from(MAX_LAYOUT_EXTENT)) as f32;
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
     }
 }
 
@@ -243,7 +293,13 @@ fn clamped_coordinate(value: f64) -> f32 {
     if value.is_nan() {
         0.0
     } else {
-        value.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT)) as f32
+        let clamped =
+            value.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT)) as f32;
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
     }
 }
 
@@ -287,6 +343,144 @@ fn normalize_clip_rect(rect: Rect) -> Rect {
     }
 }
 
+fn clamped_clip_coordinate(value: f64) -> f64 {
+    if value.is_nan() {
+        0.0
+    } else if value.is_finite() {
+        let clamped = value.clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT));
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else if value.is_sign_positive() {
+        f64::from(MAX_LAYOUT_EXTENT)
+    } else {
+        -f64::from(MAX_LAYOUT_EXTENT)
+    }
+}
+
+fn bounded_f64(value: f64, limit: f64) -> f64 {
+    if value.is_nan() {
+        0.0
+    } else if value.is_finite() {
+        let clamped = value.clamp(-limit, limit);
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else if value.is_sign_positive() {
+        limit
+    } else {
+        -limit
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct AxisAffine {
+    scale: f64,
+    offset: f64,
+}
+
+impl AxisAffine {
+    const IDENTITY: Self = Self {
+        scale: 1.0,
+        offset: 0.0,
+    };
+
+    fn new(scale: f64, offset: f64) -> Self {
+        Self {
+            scale: bounded_f64(scale, MAX_CHAIN_SCALE),
+            offset: bounded_f64(offset, MAX_CHAIN_OFFSET),
+        }
+    }
+
+    fn translate(offset: f64) -> Self {
+        Self::new(1.0, offset)
+    }
+
+    fn scale_about(scale: f64, origin: f64) -> Self {
+        Self::new(scale, origin * (1.0 - scale))
+    }
+
+    fn after(self, inner: Self) -> Self {
+        Self::new(
+            self.scale * inner.scale,
+            self.scale * inner.offset + self.offset,
+        )
+    }
+
+    fn map(self, value: f64) -> f64 {
+        self.scale * value + self.offset
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TransformChain {
+    x: AxisAffine,
+    y: AxisAffine,
+}
+
+impl TransformChain {
+    const IDENTITY: Self = Self {
+        x: AxisAffine::IDENTITY,
+        y: AxisAffine::IDENTITY,
+    };
+
+    fn after(self, inner: Self) -> Self {
+        Self {
+            x: self.x.after(inner.x),
+            y: self.y.after(inner.y),
+        }
+    }
+
+    fn translated(translate: Point) -> Self {
+        Self {
+            x: AxisAffine::translate(f64::from(translate.x)),
+            y: AxisAffine::translate(f64::from(translate.y)),
+        }
+    }
+
+    fn scaled_about(origin: Point, scale: Point) -> Self {
+        Self {
+            x: AxisAffine::scale_about(f64::from(scale.x), f64::from(origin.x)),
+            y: AxisAffine::scale_about(f64::from(scale.y), f64::from(origin.y)),
+        }
+    }
+}
+
+fn transform_axis_extent(start: f64, extent: f64, affine: AxisAffine) -> (f32, f32) {
+    let mapped_start = affine.map(start);
+    let minimum = if affine.scale < 0.0 {
+        mapped_start + affine.scale * extent
+    } else {
+        mapped_start
+    };
+    (
+        clamped_coordinate(minimum),
+        clamped_extent(affine.scale.abs() * extent),
+    )
+}
+
+fn transform_rect(rect: Rect, chain: TransformChain) -> Rect {
+    let (x, width) = transform_axis_extent(f64::from(rect.x), f64::from(rect.width), chain.x);
+    let (y, height) = transform_axis_extent(f64::from(rect.y), f64::from(rect.height), chain.y);
+    Rect::new(x, y, width, height)
+}
+
+fn own_transform_chain(node: &LayoutNode, baseline: Rect) -> TransformChain {
+    if node.scale.x != 1.0 || node.scale.y != 1.0 {
+        let global_origin = Point::new(
+            clamped_coordinate(f64::from(baseline.x) + f64::from(node.transform_origin.x)),
+            clamped_coordinate(f64::from(baseline.y) + f64::from(node.transform_origin.y)),
+        );
+        TransformChain::scaled_about(global_origin, node.scale)
+    } else {
+        TransformChain::translated(node.translate)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ClipInterval {
     start: f64,
@@ -310,6 +504,31 @@ impl ClipInterval {
         } else {
             Self::empty()
         }
+    }
+
+    fn from_transformed_local_axis(
+        local_start: f64,
+        local_extent: f64,
+        margin: f64,
+        overflow: Overflow,
+        affine: AxisAffine,
+    ) -> Option<Self> {
+        if matches!(overflow, Overflow::Visible) {
+            return None;
+        }
+        let expansion = if matches!(overflow, Overflow::Clip) {
+            margin.max(0.0).min(f64::from(MAX_LAYOUT_EXTENT))
+        } else {
+            0.0
+        };
+        let extent = local_extent.max(0.0);
+        let local_left = local_start - expansion;
+        let local_right = local_start + extent + expansion;
+        let first = clamped_clip_coordinate(affine.map(local_left));
+        let second = clamped_clip_coordinate(affine.map(local_right));
+        let start = first.min(second);
+        let end = first.max(second);
+        Some(Self { start, end })
     }
 
     fn intersect(self, other: Self) -> Self {
@@ -379,6 +598,34 @@ impl ClipAxes {
             overflow_y,
         );
         clipped
+    }
+
+    fn clipped_by_transformed_local(
+        self,
+        local_border_box: Rect,
+        overflow_x: Overflow,
+        overflow_y: Overflow,
+        overflow_clip_margin: f32,
+        chain: TransformChain,
+    ) -> Self {
+        let margin = f64::from(normalize_length(overflow_clip_margin));
+        let x = ClipInterval::from_transformed_local_axis(
+            f64::from(local_border_box.x),
+            f64::from(local_border_box.width),
+            margin,
+            overflow_x,
+            chain.x,
+        )
+        .map_or(self.x, |clip| self.x.intersect(clip));
+        let y = ClipInterval::from_transformed_local_axis(
+            f64::from(local_border_box.y),
+            f64::from(local_border_box.height),
+            margin,
+            overflow_y,
+            chain.y,
+        )
+        .map_or(self.y, |clip| self.y.intersect(clip));
+        Self { x, y }
     }
 
     fn is_positive(self) -> bool {
@@ -482,11 +729,14 @@ struct NormalizedStyle {
     bottom: Option<Inset>,
     left: Option<Inset>,
     translate: Point,
+    scale: Point,
+    transform_origin: Option<Point>,
     has_transform: bool,
 }
 
 impl NormalizedStyle {
     fn from_style(style: &Style) -> Self {
+        let (translate, scale) = normalize_own_transform(style.transform);
         Self {
             padding: normalized_length(style.padding),
             gap: normalize_optional_length(style.gap),
@@ -529,7 +779,9 @@ impl NormalizedStyle {
             right: normalize_inset(style.right),
             bottom: normalize_inset(style.bottom),
             left: normalize_inset(style.left),
-            translate: normalize_transform(style.transform),
+            translate,
+            scale,
+            transform_origin: style.transform_origin,
             has_transform: style.transform.is_some(),
         }
     }
@@ -918,6 +1170,8 @@ pub struct LayoutNode {
     pub overflow_clip_margin: f32,
     pub relative_offset: Point,
     pub translate: Point,
+    pub scale: Point,
+    pub transform_origin: Point,
     pub border_box: Rect,
     pub content_box: Rect,
     pub clip_rect: Rect,
@@ -1521,7 +1775,6 @@ struct NodeVisualMeta {
     overflow_y: Overflow,
     overflow_clip_margin: f32,
     position: Position,
-    translate: Point,
     top: Option<Inset>,
     right: Option<Inset>,
     bottom: Option<Inset>,
@@ -1561,8 +1814,8 @@ fn apply_visual_geometry(
     }
 
     let viewport_clip = ClipAxes::from_rect(viewport);
-    let mut pending = vec![(root_index, 0.0_f64, 0.0_f64, viewport_clip)];
-    while let Some((index, parent_x, parent_y, inherited_clip)) = pending.pop() {
+    let mut pending = vec![(root_index, TransformChain::IDENTITY, viewport_clip)];
+    while let Some((index, parent_chain, inherited_clip)) = pending.pop() {
         if index >= node_count {
             continue;
         }
@@ -1570,31 +1823,38 @@ fn apply_visual_geometry(
             continue;
         };
         let node = &tree.nodes[index];
-        let base_border = scrolled_base.get(index).copied().unwrap_or(node.border_box);
-        let is_fixed = node.position == Position::Fixed && meta.nearest_transform_block.is_none();
+        let scrolled = scrolled_base.get(index).copied().unwrap_or(node.border_box);
+        let viewport_isolated =
+            node.position == Position::Fixed && meta.nearest_transform_block.is_none();
         let sticky = sticky_displacements.get(index).copied().unwrap_or_default();
-        let own_translate_x = f64::from(meta.translate.x);
-        let own_translate_y = f64::from(meta.translate.y);
-        let (accumulated_x, accumulated_y) = if is_fixed {
-            (own_translate_x, own_translate_y)
+        let displacement = if viewport_isolated {
+            Point::new(0.0, 0.0)
         } else {
-            (
-                parent_x + f64::from(node.relative_offset.x) + sticky.x + own_translate_x,
-                parent_y + f64::from(node.relative_offset.y) + sticky.y + own_translate_y,
+            Point::new(
+                clamped_coordinate(f64::from(node.relative_offset.x) + sticky.x),
+                clamped_coordinate(f64::from(node.relative_offset.y) + sticky.y),
             )
         };
-        let final_border = Rect::new(
-            clamped_coordinate(f64::from(base_border.x) + accumulated_x),
-            clamped_coordinate(f64::from(base_border.y) + accumulated_y),
-            normalize_length(base_border.width),
-            normalize_length(base_border.height),
+        let baseline = Rect::new(
+            clamped_coordinate(f64::from(scrolled.x) + f64::from(displacement.x)),
+            clamped_coordinate(f64::from(scrolled.y) + f64::from(displacement.y)),
+            scrolled.width,
+            scrolled.height,
         );
-        let final_content = clamped_content_box(final_border, meta.padding);
-        let effective_clip = if is_fixed {
+        let parent_chain = if viewport_isolated {
+            TransformChain::IDENTITY
+        } else {
+            parent_chain
+        };
+        let effective_clip = if viewport_isolated {
             viewport_clip
         } else {
             inherited_clip
         };
+        let own_chain = own_transform_chain(node, baseline);
+        let full_chain = parent_chain.after(own_chain);
+        let final_border = transform_rect(baseline, full_chain);
+        let final_content = clamped_content_box(final_border, meta.padding);
         let clip_rect = effective_clip.to_rect();
         let visible = final_border.width > 0.0
             && final_border.height > 0.0
@@ -1608,14 +1868,16 @@ fn apply_visual_geometry(
         node.content_box = final_content;
         node.clip_rect = clip_rect;
         node.visible = visible;
-        let child_clip = effective_clip.clipped_by(
-            final_border,
+        let child_clip = effective_clip.clipped_by_transformed_local(
+            baseline,
             meta.overflow_x,
             meta.overflow_y,
             meta.overflow_clip_margin,
+            full_chain,
         );
+        let child_chain = full_chain.after(TransformChain::translated(displacement));
         for child in node.children.iter().rev() {
-            pending.push((child.index(), accumulated_x, accumulated_y, child_clip));
+            pending.push((child.index(), child_chain, child_clip));
         }
     }
 }
@@ -1790,6 +2052,8 @@ impl LayoutBuilder<'_> {
         } = context;
         let id = LayoutNodeId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         let stacking_order = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
+        let transform_origin =
+            resolve_transform_origin(norm.transform_origin, border_box.width, border_box.height);
         let content_box = clamped_content_box(border_box, norm.padding);
         let paint = LayoutPaint {
             background_color: style.background_color,
@@ -1819,6 +2083,8 @@ impl LayoutBuilder<'_> {
             overflow_clip_margin: norm.overflow_clip_margin,
             relative_offset,
             translate: norm.translate,
+            scale: norm.scale,
+            transform_origin,
             border_box,
             content_box,
             clip_rect,
@@ -1834,7 +2100,6 @@ impl LayoutBuilder<'_> {
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
             position: norm.position,
-            translate: norm.translate,
             top: norm.top,
             right: norm.right,
             bottom: norm.bottom,
@@ -2417,6 +2682,8 @@ mod tests {
             overflow_clip_margin: 0.0,
             relative_offset: Point::new(0.0, 0.0),
             translate: Point::new(0.0, 0.0),
+            scale: Point::new(1.0, 1.0),
+            transform_origin: Point::new(border_box.width / 2.0, border_box.height / 2.0),
             border_box,
             content_box: border_box,
             clip_rect: Rect::new(0.0, 0.0, 100.0, 100.0),
@@ -2445,6 +2712,36 @@ mod tests {
             applied_scroll_offsets: BTreeMap::new(),
             fixed_viewport_isolated: vec![false; 3],
         }
+    }
+
+    #[test]
+    fn axis_affine_composes_inner_then_outer_and_normalizes_endpoints() {
+        let inner = AxisAffine::scale_about(2.0, 10.0);
+        let outer = AxisAffine::scale_about(0.5, 4.0);
+        let composed = outer.after(inner);
+        assert!((composed.map(0.0) - (-3.0)).abs() <= 1e-6);
+
+        let reflected = AxisAffine::scale_about(-2.0, 20.0);
+        let (start, extent) = transform_axis_extent(10.0, 30.0, reflected);
+        assert_eq!(start, -20.0);
+        assert_eq!(extent, 60.0);
+
+        let collapsed = AxisAffine::scale_about(0.0, 20.0);
+        let (zero_start, zero_extent) = transform_axis_extent(10.0, 30.0, collapsed);
+        assert_eq!(zero_start, 20.0);
+        assert_eq!(zero_extent, 0.0);
+    }
+
+    #[test]
+    fn transform_chain_maps_scale_then_ancestor_translate_without_origin_for_translate() {
+        let scale = AxisAffine::scale_about(2.0, 50.0);
+        let translate = AxisAffine::translate(7.0);
+        let chain = TransformChain {
+            x: translate.after(scale),
+            y: AxisAffine::IDENTITY,
+        };
+        assert!((chain.x.map(50.0) - 57.0).abs() <= 1e-6);
+        assert!((chain.x.map(0.0) - (-43.0)).abs() <= 1e-6);
     }
 
     #[test]

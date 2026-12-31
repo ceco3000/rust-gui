@@ -5,115 +5,109 @@
 
 ## Requirements
 
-### Requirement: Transform 类型与 Style、LayoutNode 公开字段兼容
+### Requirement: Transform 类型与 Style、LayoutNode 公开字段兼容（版本 1.15）
+`rgui_lang` 根模块 SHALL 重导出 `Point` 并公开 `Transform::{Translate, Scale}`；`Style` SHALL 新增独立级联的 `transform_origin: Option<Point>`；`LayoutNode` SHALL 新增归一化 `translate: Point`、`scale: Point`、`transform_origin: Point`。既有 `Translate` 构造、`Style` 字段、布局入口、`Clip`、定位和溢出 API 保持兼容，`translate` 仅自身 Translate 贡献，`scale` 仅自身 Scale 贡献，原点为本地已解析坐标。
 
-系统 SHALL 在 `rgui_lang` 根模块公开并重导出 `Transform`，本轮定义为 `Transform::Translate { x: f32, y: f32 }`，并支持 `Debug + Clone + Copy + PartialEq`。`Style` SHALL 新增公开字段 `transform: Option<Transform>`，缺省为 `None`，并保持既有 `Default + Clone + PartialEq` 与全部既有样式字段语义。`Style::apply_over` SHALL 对 `transform` 独立执行 `other.transform.or(self.transform)`，不得重置或改写其他样式字段。`LayoutNode` SHALL 新增公开归一化 `translate: Point` 字段，缺省为 `(0, 0)`，只记录节点自身的平移贡献，不包含祖先累计、滚动、相对定位或粘性位移；既有公开布局字段与布局入口签名 SHALL 保持不变。
+#### Scenario: 新旧 API 同时可用
 
-#### Scenario: 从根模块构造并匹配 Transform
-- **WHEN** 调用方从 `rgui_lang` 根模块导入 `Transform` 并构造 `Transform::Translate { x: 12.0, y: -4.5 }`
-- **THEN** 该值可复制、比较、调试输出并按公开变体匹配，`Style::default()` 与缺省布局节点的 `transform` 为 `None`、`translate` 为 `(0.0, 0.0)`
+- **WHEN** 构造既有 `Transform::Translate` 与新增 `Transform::Scale`，并解析只声明 `transform-origin` 或 `scale` 的样式
+- **THEN** 默认值、字段级联与构造均可编译运行，`translate`/`scale` 互不污染，`transform_origin` 独立覆盖且缺省为中心
 
-#### Scenario: 样式字段独立级联
-- **WHEN** 基础样式设置 `transform: Some(Transform::Translate { x: 8.0, y: -2.0 })` 与其他非默认样式字段，覆盖规则只设置 `transform: Some(...)` 或 `transform: None`
-- **THEN** 显式 `Some` 覆盖旧 `transform`，`None` 保留旧值，其他样式字段不因 `transform` 级联而被重置或改写
+#### Scenario: 原点声明不伪装成 transform
 
-#### Scenario: 没有 translate 时保持旧布局与查询契约
-- **WHEN** 对既有缺省视图、显式 `Static`/`Relative`/`Absolute`/`Fixed`/`Sticky`、滚动与裁剪场景运行没有 `transform` 声明的布局
-- **THEN** 所有节点的 `translate` 为零，既有公开字段、节点关系、滚动、裁剪、显示列表、命中与像素基线保持不变
+- **WHEN** 样式仅设置 `transform_origin` 而未设置 `transform`
+- **THEN** `LayoutNode.transform_origin` 仍被解析，`translate=(0,0)`、`scale=(1,1)`，有效 transform 仍为 false
 
-### Requirement: style! 编译期接受受限 transform translate 语法
+### Requirement: style! 编译期接受受限 transform translate/scale 与 transform-origin 语法（版本 1.15）
+`style!` SHALL 保留 `translate(12px, -4.5px)`/`translate(12px)`，并接受 `scale(s)`/`scale(sx, sy)` 与 `transform-origin: <x> <y>`。缩放参数只允许无单位有限 `f32` 字面量，原点只允许两个 ASCII 空白分隔的裸数字或 `px`。重复声明取最后，`-0.0` 归零；MACRO MUST 拒绝单位、百分比、关键字、`calc()`、表达式、科学计数法、非有限值、错误大小写、非法空格、额外 token/参数和畸形括号，并给出含属性语境诊断。
 
-`style!` SHALL 在编译期大小写敏感地接受 `transform: translate(x)` 与 `transform: translate(x, y)`，单参数形式 SHALL 等价于 `y = 0`。每个参数 SHALL 允许可选前导 `+` 或 `-`、至少一个 ASCII 数字、至多一个小数点，并可选小写 `px` 后缀；无单位数字 SHALL 按像素解释。参数前后 SHALL 允许 ASCII 空白，两个参数之间 SHALL 使用逗号分隔；函数名必须精确为小写 `translate` 且函数名与 `(` 之间不得有空白。同规则内重复 `transform` 声明 SHALL 以最后一次为准，`-0.0` SHALL 归一化为 `0.0`，合法声明 SHALL 直接展开为 `Some(Transform::Translate { x, y })`，且不得引入运行期解析或运行期表达式求值。
+#### Scenario: 合法 translate/scale/origin 展开
 
-#### Scenario: 展开合法 translate 声明
-- **WHEN** 在 `style!` 中分别声明 `transform: translate(12px, -4.5px)`、`transform: translate(12px)`、`transform: translate(+2, .5)`、`transform: translate(007px, -0.0px)`，并在同一规则中重复声明 `transform`
-- **THEN** 宏成功展开为对应的 `Some(Transform::Translate { x, y })` 字面量，单参数设置 `y = 0.0`，裸数字按像素处理，零与负零归一化为 `0.0`，重复声明只保留最后一次，生成的代码不解析原始字符串
+- **WHEN** 规则声明 `transform: translate(12px, -4.5)`、`transform: scale(2, -0.5)` 与 `transform-origin: 10 -20px`
+- **THEN** 编译期展开为对应公开类型，无运行期解析调用
 
-#### Scenario: 拒绝未支持 transform 函数与表达
-- **WHEN** `style!` 收到 `transform: rotate(10deg)`、`transform: scale(2)`、`transform: skew(10deg)`、`transform-origin: center`、多函数 transform list、`transform: none`、百分比参数、`calc(...)`、表达式或科学计数法
-- **THEN** 编译失败并产生包含 `transform` 属性语境的诊断，不生成可执行样式规则
+#### Scenario: 非法缩放和原点被拒绝
 
-#### Scenario: 拒绝畸形参数、单位与空白
-- **WHEN** `style!` 收到空参数、额外逗号或 token、畸形括号、错误大小写、数字与 `px` 间空格、符号与数字间空格、`translate (10px)`、`NaN`、`infinite`、超 `f32` 数值或任意未支持的 transform 属性语法
-- **THEN** 编译失败并产生包含 `transform` 属性语境与具体错误的声明诊断，不生成可执行样式规则
+- **WHEN** 编译 `transform: scale(1em)`、`transform: scale(1,2,3)`、`transform-origin: 1px`、`transform-origin: 50% 50%` 或 `transform-origin: calc(1px + 2px)`
+- **THEN** 编译失败并在诊断中指出对应属性，不生成样式规则
 
-### Requirement: 有效 transform 进入最终视觉几何并保持布局与布局树不变量
-系统 SHALL 以 `Style.transform.is_some()` 判定有效 `transform`，包括显式 `Transform::Translate { x: 0.0, y: 0.0 }`。`translate` SHALL 继续只作文本节点自身的归一化最终视觉贡献并写入 `LayoutNode.translate`，但有效 `transform` SHALL 同时参与层叠上下文和绝对/固定定位包含块候选判定；不得用 `LayoutNode.translate == (0.0, 0.0)` 推断 `Style.transform` 缺省。有效 `transform` SHALL NOT 改变正常流、节点尺寸、兄弟分配、父尺寸、flex 布局、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、`z_index`、滚动范围、滚动偏移或粘性求解输入。
+### Requirement: 有效 transform 进入最终视觉几何并保持未缩放布局与布局树不变量（版本 1.15）
+系统 SHALL 以原始 `Style.transform.is_some()` 判定有效 transform，覆盖 Translate/Scale 零值与负值。Translate 与 Scale 只进入最终视觉阶段，SHALL NOT 改变正常流、尺寸、flex、margin、padding、`order`、节点 ID、树关系、`children` 顺序、`source_path`、`z_index`、滚动范围/偏移、粘性求解输入、绝对/固定未缩放包含块或布局入口；最终结果统一写入 `LayoutNode` 供查询。
 
-#### Scenario: 显式零平移与缺省 transform 可区分
+#### Scenario: 旋转互斥子集仍保持完整布局不变量
 
-- **WHEN** 对同一布局分别设置 `Style.transform = None` 与 `Style.transform = Some(Transform::Translate { x: 0.0, y: 0.0 })`
-- **THEN** 两者正常流与平移几何均为零，但显式零平移节点参与层叠上下文和包含块候选，缺省节点不参与，内部状态不能仅凭几何零值合并
+- **WHEN** 对同一布局分别应用缺省、Translate、Scale 或负/零 Scale，保持非 transform 样式不变
+- **THEN** 布局盒、节点身份、父子/兄弟顺序、源路径、滚动与粘性输入和未缩放包含块逐项相同，仅最终视觉字段按 transform 规则变化
 
-#### Scenario: 有效 transform 保持布局不变量
+#### Scenario: 原点不改变布局
 
-- **WHEN** 在同一视图上仅添加或移除有效 `transform`，保持尺寸、margin、padding、flex、定位、`order` 与 `z_index` 不变
-- **THEN** 节点数量、ID、父子和 `children` 顺序、`source_path`、正常流几何、滚动范围与偏移、粘性求解输入及 `z_index` 逐项保持不变
+- **WHEN** 对同一带 scale 的视图修改 `transform-origin` 从中心到任意有限本地坐标
+- **THEN** 正常流、布局盒、滚动与包含块完全不变，仅最终缩放位置与裁剪变化
 
-### Requirement: 祖先 translate 按路径传播并仅在无有效 transform 的固定边界重置
-祖先平移 SHALL 向非固定后代嵌套累计。固定节点 SHALL 仅在不存在有效 `transform` 祖先时重置祖先滚动、相对、粘性视觉位移、继承平移和裁剪基准；存在有效 `transform` 祖先时 SHALL 按普通路径累计祖先滚动、相对/粘性位移、`translate` 与祖先裁剪。根节点自身有效 `transform` SHALL 作为后代候选，固定节点自身有效 `transform` SHALL 作为其内部后代候选但不作为自身包含块。
+### Requirement: 祖先 translate 与 scale 按固定顺序传播并仅在无有效 transform 固定边界重置（版本 1.15）
+每个节点 SHALL 先以布局盒、祖先滚动、相对偏移与粘性视觉位移组成未缩放基准，再应用自身变换（Translate 不读原点，Scale 围绕自身解析原点），最后按父到根逆序应用祖先变换链。祖先 Scale SHALL 缩放后代最终位置、尺寸、自身平移/缩放、相对/粘性与滚动后位置；祖先 Translate 继续嵌套累计。固定节点仅在不存在有效 Transform/Scale 祖先时重置祖先滚动、相对/粘性位移、继承变换链与裁剪基准；存在候选祖先时沿普通链消费。
 
-#### Scenario: 非固定后代累计祖先 translate
+#### Scenario: Translate 与 Scale 祖先非交换组合
 
-- **WHEN** 多层嵌套的非固定祖先分别设置非零或显式零 `translate`，后代没有自身 `transform`
-- **THEN** 后代最终视觉几何按根到节点的路径累计所有有效祖先平移，`LayoutNode.translate` 仍只记录后代自身平移
+- **WHEN** 父节点声明 Scale、子节点声明 Translate（或祖先 Translate、后代 Scale），并与交换顺序的布局比较
+- **THEN** 最终边框遵循“子自身先、父后”的固定链；平移不受仅属于缩放的 `transform_origin` 影响，交换组合在缩放原点非退化时得到不同结果
 
-#### Scenario: 固定节点按祖先有效性决定是否累计
+#### Scenario: 固定边界清除或保留整条变换链
 
-- **WHEN** 同一固定节点分别位于无有效 `transform` 祖先路径和带有效 `transform` 祖先路径中
-- **THEN** 前者以目标视口为包含块并重置祖先滚动、相对、粘性、平移与裁剪；后者以最近有效 `transform` 祖先的 `content_box` 为包含块并累计该祖先及内部路径的视觉位移与裁剪
+- **WHEN** 固定节点分别位于无有效 transform 的滚动/相对/粘性祖先与带 `scale(2)` 和 `translate` 的有效 transform 祖先内
+- **THEN** 前者重置全部祖先位移、缩放链与裁剪，后者使用该祖先未缩放 `content_box` 求解并按普通链消费位移、缩放与裁剪
 
-### Requirement: 固定节点按有效 transform 候选选择包含块与视觉边界
-固定节点的包含块 SHALL 取最近具有有效 `Style.transform` 的祖先的 `content_box`；不存在候选时 SHALL 继续使用目标视口。候选祖先自身不被自己的 `transform` 视为包含块，根节点和固定节点自身可作为其后代的候选，嵌套固定 SHALL 按最近候选重复判定。包含块 SHALL 继续使用 `content_box`，不得迁移到 padding box。
+### Requirement: 固定节点按有效 transform 候选选择未缩放包含块与缩放后视觉边界（版本 1.15）
+固定节点 SHALL 在最近有效 Transform/Scale 祖先存在时以其未缩放 `content_box` 求解 inset，再按祖先滚动、相对/粘性、Translate/Scale 链生成缩放后最终边框与裁剪；不存在候选时以目标视口为包含块。固定节点自身有效 transform 不作为自身包含块，但成为内部后代候选；节点自身 Scale 只作用于自身与后代最终视觉，不写回固定求解输入。
 
-#### Scenario: 连续 transform 祖先与嵌套固定
+#### Scenario: 缩放祖先内的固定节点求解与显示
 
-- **WHEN** 固定节点路径上存在多个有效 `transform` 祖先，且固定节点自身也有有效 `transform` 并包含嵌套固定后代
-- **THEN** 外层固定节点采用最近有效 `transform` 祖先的 `content_box`，其嵌套固定后代采用外层固定节点自身的 `content_box`，不跳过候选祖先
+- **WHEN** 带 `scale(2, 0.5)` 的静态祖先作为固定包含块，内部固定节点使用左右/上下 inset 与自身 `translate`
+- **THEN** 固定节点按祖先未缩放内容盒求解，最终视觉框消费祖先缩放与自身平移，裁剪由缩放后祖先边界决定
 
-#### Scenario: 根节点自身有效 transform 作为固定后代候选
+#### Scenario: 缩放固定节点与嵌套固定
 
-- **WHEN** 根节点设置显式 `translate(0, 0)` 或非零有效 `transform`，其后代包含固定节点
-- **THEN** 固定后代将根节点纳入最近有效 `transform` 候选并使用根节点 `content_box`，而不是无条件回退视口
+- **WHEN** 固定节点自身声明 `scale(-1, 1)` 且内部包含嵌套固定节点
+- **THEN** 自身不作为自身包含块但成为嵌套固定候选；嵌套固定按最近候选条件隔离并消费最终缩放几何，不泄漏外层隔离链
 
-### Requirement: 裁剪、可见性、显示列表与命中统一消费最终几何和原子层叠顺序
-最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order` SHALL 作为显示列表和命中测试的唯一真值。`display_list` 与 `hit_test` SHALL NOT 重新读取原始样式或重算 `transform`、包含块、裁剪与层叠。有效 `transform` 且 `z-index: auto` 的节点 SHALL 作为原子上下文参与父级排序，其内部后代不得逃逸。固定节点存在有效 `transform` 祖先时 SHALL 受祖先路径最终裁剪约束；不存在候选时 SHALL 仍使用目标视口裁剪并保持旧隔离规则。
+### Requirement: 裁剪、可见性、显示列表与命中统一消费缩放后最终几何和原子层叠顺序（版本 1.15）
+最终 `border_box`、`content_box`、`clip_rect`、`visible`、`scale`、`transform_origin` 与 `stacking_order` SHALL 是显示列表、命中测试和无窗口交互运行时唯一真值。缩放后祖先边框逐轴求交生成唯一 `clip_rect`；`overflow-clip-margin` 先在本地 Clip 轴扩展再随节点/祖先缩放。`scale(0)` 轴使节点不可见且不可命中，负缩放按归一化覆盖区命中；显示与命中不得重新解析样式或重算链。
 
-#### Scenario: 显示列表与命中共享最终几何
+#### Scenario: 缩放后可见、显示和命中共享结果
 
-- **WHEN** 对包含缺省与显式零 `translate`、有效 `transform` 的 `Auto` 上下文、固定节点、重叠兄弟和裁剪祖先的布局树调用 `display_list` 与 `hit_test`
-- **THEN** 可见命令矩形等于最终 `border_box`、命令裁剪等于 `clip_rect`，显示与命中均服从最终 `stacking_order`，不可见节点无命令且不可命中，查询不重新累计平移
+- **WHEN** 布局包含缩放裁剪边距、负缩放重叠兄弟、零缩放节点和被裁剪后代
+- **THEN** 显示命令使用最终缩放边框/裁剪，零缩放节点无命令且不可命中，负缩放命中按镜像归一化区域，顺序与 `stacking_order` 完全一致
 
-#### Scenario: 固定节点按 transform 祖先条件裁剪
+#### Scenario: CPU 与 GPU 共享同一受限变换结果
 
-- **WHEN** 带 `overflow: clip` 的祖先分别不含和包含有效 `transform`，路径中均有固定后代
-- **THEN** 无有效 `transform` 祖先的固定子树逃逸祖先裁剪并按视口裁剪；存在有效 `transform` 祖先时固定节点保留祖先最终裁剪，而固定节点自身仍按其最终边框盒裁剪内部非隔离后代
+- **WHEN** 两后端消费包含 Translate、Scale、原点、固定条件隔离和缩放裁剪的同一 `DisplayList`
+- **THEN** 两者在既有容差内一致，且不引入后端独立 Affine 命令或样式重算
 
-### Requirement: translate 数值安全、1.14 确定性与双后端一致
-程序化 `Transform::Translate` 中的非有限分量 SHALL 按既有 `normalize_signed` 规则归零，有限极端值 SHALL 钳制到 `±MAX_LAYOUT_EXTENT`，累计 SHALL 使用 `f64` 中间精度并输出有限、负零归零且宽高非负的公开值。有效 `transform` 存在性、包含块候选、层叠上下文原子性与最终视觉累计 SHALL 在零视口、极端嵌套、重叠与裁剪组合下无 panic 且重复布局逐项确定。CPU 与 GPU 后端 SHALL 只消费同一 `DisplayList` 并在既有容差内一致，缺省无 `transform` 基线不得回归。
+### Requirement: translate 与 scale 数值安全、版本 1.15 确定性与双后端一致
+系统 SHALL 对 Translate 非有限分量继续按 `normalize_signed` 归零、有限极端值钳制到 `±MAX_LAYOUT_EXTENT`；对 Scale 非有限分量归 `1.0`、有限极端值钳制到安全上限；对 `transform_origin` 非有限分量归 `0.0`、有限极端值钳制到安全上限。变换链使用 `f64` 中间精度并检查有限性；公开坐标、尺寸、scale/origin 与裁剪有限、负零归零、宽高非负。重复布局逐项一致，CPU/GPU 共享 `DisplayList`，缺省/零平移基线不回归。
 
-#### Scenario: 零平移、非有限值与极端嵌套重复一致
+#### Scenario: 非有限与极端变换保持有限确定
 
-- **WHEN** 对包含缺省、显式零平移、非有限/极值 `translate`、`Auto` 原子上下文、有效 `transform` 包含块和嵌套固定的视图连续执行两次布局
-- **THEN** 两次存在性判定、包含块、最终几何、`clip_rect`、`visible`、`stacking_order` 与显示命令逐项相同，全部公开值有限且无 panic
+- **WHEN** 程序化输入包含 `NaN`/无穷/极大 Translate、Scale 与原点，视图含多层缩放和零视口，连续布局两次
+- **THEN** 输入按规则归一化/钳制，所有公开字段有限且负零归零，两次几何、裁剪、可见、层叠与显示命令逐项一致且无 panic
 
-#### Scenario: CPU 与 GPU 消费同一 1.14 显示列表
+#### Scenario: 旧基线与双后端不回归
 
-- **WHEN** 分别使用 CPU 与 GPU 后端渲染包含有效 `transform`、`Auto` 原子上下文、绝对/固定包含块与条件裁剪的同一 `DisplayList`
-- **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，缺省无 `transform` 场景基线不回归
+- **WHEN** 对缺省无 transform 与显式 `translate(0, 0)` 原有场景执行布局、命中与 CPU/GPU 渲染
+- **THEN** 除既有 1.14 有效 transform 语义外几何基线不变，两后端在既有容差内一致
 
-### Requirement: 文档与蓝图记录版本 1.14 的 translate 迭代边界
-实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录 `Style.transform.is_some()` 判定、缺省与显式零平移差异、`Auto` 原子层叠上下文、绝对/固定 `content_box` 候选、根/自身候选、固定条件隔离、最终裁剪/显示/命中与版本 `1.14` 的真实命令和结果。文档 SHALL 移除“`transform` 不改变包含块或层叠上下文”“固定始终视口隔离”等过期声明。
+### Requirement: 文档与蓝图记录版本 1.15 的 translate 与 scale 迭代边界
+实现完成后，系统 SHALL 更新语言、几何、架构、蓝图（6.1/6.4 与成熟度/版本表）和验证文档，准确记录 `translate`/`scale`/`transform-origin` 语法、中心原点、组合顺序、缩放传播、未缩放包含块、零/负缩放、裁剪/命中/交互与 `1.15` 真实验证结果。文档 SHALL 移除“scale 与 transform-origin 完全未实现”及旧静态平移上限的过期表述，保留本轮非目标。
 
-#### Scenario: 文档与 1.14 规格一致
+#### Scenario: 文档与 1.15 规格一致
 
-- **WHEN** 实现完成后核对语言、几何、架构、蓝图成熟度/版本表与验证文档
-- **THEN** 文档一致说明有效 `transform` 的全部 1.14 语义、版本 `1.14`、实际验证命令与双后端结果，且不再保留与之冲突的旧声明
+- **WHEN** 实现后核对语言、几何、架构、蓝图和验证文档
+- **THEN** 文档一致说明 1.15 的 translate/scale 组合边界与真实命令结果，版本为 `1.15` 且不存在冲突旧声明
 
-### Requirement: 文档保留未实现 transform 函数与平台非目标边界
-文档 SHALL 在记录受限静态 `translate` 已参与包含块与层叠上下文的同时，继续明确 `rotate`、`scale`、`skew`、`transform-origin`、多函数 transform list、百分比/`calc` 变换、三维变换、完整 CSS 包含块规则、`clip-path`、grid、文本测量、增量布局、运行期 CSS 解析器、原生窗口、IME、pointer capture 与完整无障碍仍属未实现边界。
+### Requirement: 文档保留未实现 transform 函数与平台非目标边界（版本 1.15）
+文档 SHALL 明确受限静态 `Translate` 与 `Scale`（含单原点）已经落地，同时继续把 `rotate`、`skew`、多函数 transform 列表、百分比/`calc`、三维变换、边框宽度/圆角/文本/描边各向异性缩放、`clip-path`、完整 CSS transform/包含块规则、grid、文本测量、增量布局、运行期 CSS 解析器、原生窗口、IME、pointer capture 与完整无障碍列为非目标。
 
 #### Scenario: 非目标边界不夸大
 
-- **WHEN** 开发者阅读语言、几何、架构与蓝图文档中的 transform 能力说明
-- **THEN** 可以区分已实现的受限静态平移包含块/层叠上下文语义与未实现的完整 CSS transform 函数、三维、布局和平台能力
+- **WHEN** 阅读语言、几何、架构与蓝图中的 transform 能力说明
+- **THEN** 可以区分已实现的 Translate/Scale/transform-origin 与仍未实现的函数、通用仿射、三维、绘制缩放和平台能力

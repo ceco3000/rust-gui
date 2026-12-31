@@ -1,0 +1,5 @@
+error: 非法 transform-origin 坐标 '1e2 2'
+ --> tests/ui/fail/style_transform_origin_exponent.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: 1e2 2; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

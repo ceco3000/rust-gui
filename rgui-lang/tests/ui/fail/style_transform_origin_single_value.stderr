@@ -1,0 +1,5 @@
+error: 非法 transform-origin 参数 '10px'
+ --> tests/ui/fail/style_transform_origin_single_value.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: 10px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

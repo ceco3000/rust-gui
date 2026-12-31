@@ -5,110 +5,88 @@
 
 ## Requirements
 
-### Requirement: 有效 transform 以原始 Style 存在性判定
+### Requirement: 有效 transform 以原始 Style 存在性判定并覆盖 Scale（版本 1.15）
+系统 SHALL 将有效 `transform` 定义为 `Style.transform.is_some()`，覆盖 `Transform::Translate`、`Transform::Scale`、显式零平移、零缩放和负缩放。布局内部 SHALL 从原始 `Style` 读取有效性，不得以 `LayoutNode.translate == (0, 0)`、`LayoutNode.scale == (1, 1)` 或最终几何非零推断缺省。单独声明 `Style.transform_origin` SHALL NOT 构成有效 transform；`LayoutNode.translate`、`scale`、`transform_origin` 只记录已归一化的自身贡献或解析原点。
 
-系统 SHALL 将有效 `transform` 定义为 `Style.transform.is_some()`，包括 `Transform::Translate { x: 0.0, y: 0.0 }`。布局内部 SHALL 从原始 `Style` 读取有效性，并在祖先到后代的遍历中传递最近有效 `transform` 祖先信息；SHALL NOT 仅凭 `LayoutNode.translate == (0.0, 0.0)` 判断没有 `transform`，也不得把显式零平移归一化为缺省。`LayoutNode.translate` SHALL 继续只表示节点自身归一化平移贡献，公开字段与既有查询入口保持兼容。
+#### Scenario: 零缩放与缺省可区分
 
-#### Scenario: 显式零平移仍是有效 transform
+- **WHEN** 同一非根节点分别使用缺省 `transform` 与 `Some(Transform::Scale { x: 0.0, y: 0.0 })`，其余样式和树相同
+- **THEN** 两者均无缩放可见面积，但零缩放节点仍进入有效 transform 的包含块与层叠上下文判定，缺省节点不进入
 
-- **WHEN** 对同一布局分别使用缺省 `Style.transform = None` 与 `Style.transform = Some(Transform::Translate { x: 0.0, y: 0.0 })`，其余样式与树结构相同
-- **THEN** 两次布局的平移几何为零且正常流相同，但有效 transform 的节点参与层叠上下文与包含块候选判定，二者不能因 `LayoutNode.translate` 都等于零而被当作同一内部状态
+#### Scenario: 仅 transform_origin 不产生有效 transform
 
-#### Scenario: 祖先有效性经原始样式传播
+- **WHEN** 一个静态节点只声明 `Style.transform_origin = Some(Point { x: 10.0, y: 20.0 })` 而没有 `Style.transform`
+- **THEN** 它不建立层叠上下文、不作为绝对/固定包含块候选，也不产生缩放或平移
 
-- **WHEN** 中间祖先仅声明显式 `translate(0, 0)`，其后代没有自身 `transform`，并包含绝对或固定后代
-- **THEN** 该中间祖先仍作为最近有效 `transform` 祖先被后继包含块和层叠上下文计算识别，后代不会因祖先平移值为零而丢失其包含块或原子上下文关系
+### Requirement: 有效 transform 与 Scale 建立层叠上下文并原子化 Auto 节点（版本 1.15）
+根节点 SHALL 始终建立根层叠上下文。非根节点 SHALL 在归一化 `z_index` 为 `ZIndex::Integer(_)` 或存在有效 `Style.transform`（`Translate` 或 `Scale`，包括零/负值）时建立上下文。仅由有效 transform 触发且 `ZIndex::Auto` 的上下文 SHALL 作为正常流组中的原子上下文；其后代不得逃逸到外层排序。`transform_origin`、溢出裁剪和 `Position::Sticky` 本身不额外建立上下文。
 
-### Requirement: 有效 transform 建立层叠上下文并原子化 Auto 节点
+#### Scenario: 负缩放或零缩放建立原子 Auto 上下文
 
-根节点 SHALL 始终建立根层叠上下文。非根节点 SHALL 在归一化 `z_index` 为 `ZIndex::Integer(_)` 或存在有效 `Style.transform` 时建立独立层叠上下文；仅由有效 `transform` 触发且 `z_index == ZIndex::Auto` 的上下文 SHALL 作为正常流组中的原子上下文参与父级排序，内部节点 SHALL NOT 逃逸到外层重新排序。`Position::Fixed`、`Position::Sticky` 本身不额外触发上下文，`overflow` 裁剪亦不创建上下文；层叠上下文与裁剪上下文保持独立。
+- **WHEN** 一个 `z-index: auto` 节点声明 `scale(-1, 2)` 或 `scale(0)`，内部包含负整数、正常流、正整数后代，外层存在重叠兄弟
+- **THEN** 节点 `stacking_context = true` 并整体作为正常流原子成员排序，内部后代不得逃逸到根上下文重新排序
 
-#### Scenario: Auto transform 上下文原子化
+#### Scenario: 原点不触发上下文
 
-- **WHEN** 一个 `z-index: auto` 且带有效 `transform` 的节点位于根下，内部包含负整数、正常流、正整数 `z-index` 后代，外层另有重叠兄弟节点
-- **THEN** 该节点 `stacking_context = true` 并作为正常流组中的原子成员整体排序；内部后代只在该上下文内部按负、正常、正顺序排列，不能逃逸到根上下文与外部兄弟重新排序
+- **WHEN** 一个非根节点无整数 z-index 与 `transform`，仅声明 `transform-origin: 10px 20px`
+- **THEN** 其 `stacking_context = false`，层叠顺序与缺省基线一致
 
-#### Scenario: 显式零平移改变上下文而缺省不改变
+### Requirement: 有效 transform 与 Scale 成为绝对定位包含块候选且使用未缩放 content_box（版本 1.15）
+绝对定位包含块 SHALL 取最近满足 `Position != Position::Static` 或具有有效 `Style.transform` 的祖先的未缩放 `content_box`。`Scale` 祖先与 `Translate` 祖先同等作为候选，节点自身有效 transform 不使自己成为自身包含块，`transform_origin` 单独不使节点成为候选。祖先或自身缩放 SHALL NOT 把包含块迁移到缩放后的 padding box，也不得改变 inset、百分比尺寸与自动尺寸求解输入。
 
-- **WHEN** 两个非根节点分别声明 `z-index: auto` 与缺省 `z-index`，其中一个使用显式 `translate(0, 0)`，另一个未声明 `transform`
-- **THEN** 显式零平移节点的 `stacking_context = true` 且成为原子上下文，未声明 `transform` 的节点保持 `stacking_context = false`，两者 `z_index` 均保持 `Auto`
+#### Scenario: 缩放祖先以未缩放内容盒定义包含块
 
-#### Scenario: transform 不改变整数上下文和外层顺序
+- **WHEN** 一个 `Position::Static` 祖先的未缩放 `content_box` 为 `(10, 20, 120, 80)` 并声明 `scale(2)`，绝对节点使用百分比 inset 与宽高
+- **THEN** 绝对节点按 `(10, 20, 120, 80)` 求解布局盒，仅最终视觉几何再消费祖先缩放链
 
-- **WHEN** 节点同时具有显式整数 `z-index` 与有效 `transform`，并与同 `z-index` 的兄弟重叠
-- **THEN** 它仍按该整数所在负、正常或正组排序，同值按源树先序决胜，`transform` 不改变 `z_index` 或同值决胜顺序
+#### Scenario: 最近候选顺序保持不变
 
-### Requirement: 有效 transform 成为绝对定位包含块候选
+- **WHEN** 绝对节点路径上同时存在最近定位祖先与更外层有效 `Scale` 祖先
+- **THEN** 仍选择距节点最近的满足定位或有效 transform 条件的祖先，且用其未缩放 `content_box`
 
-绝对定位节点的包含块 SHALL 取最近满足 `Position != Position::Static` 或具有有效 `Style.transform` 的祖先的 `content_box`；两类条件命中同一祖先时仍取该祖先 `content_box`。节点自身的有效 `transform` SHALL NOT 使其成为自己的包含块，`transform` SHALL NOT 把包含块从 `content_box` 迁移到 padding box。无候选祖先时继续使用目标视口。包含块选择 SHALL 只影响 inset、百分比尺寸和自动尺寸求解所参照的几何，不改变正常流求解和树关系。
+### Requirement: 固定定位按有效 transform 与 Scale 祖先选择未缩放包含块与隔离（版本 1.15）
+固定节点存在最近有效 `transform` 祖先（包括 `Scale` 与 `Translate`）时 SHALL 使用该祖先未缩放 `content_box` 作为 inset 求解包含块，并按普通路径消费祖先滚动、相对/粘性位移、平移/缩放链及继承裁剪；不存在有效 transform 祖先时 SHALL 回退目标视口并重置祖先滚动、视觉位移、继承变换链与继承裁剪基准。固定节点自身有效 transform 不成为自身包含块，但成为其内部后代的候选；嵌套固定按最近候选重复判定。
 
-#### Scenario: transform 祖先先于静态定位成为候选
+#### Scenario: Scale 祖先使固定节点使用其未缩放 content_box
 
-- **WHEN** 绝对节点位于一个 `Position::Static` 且带有效 `transform` 的祖先内，该祖先 `content_box` 为 `(10, 20, 120, 80)`，绝对节点使用百分比 inset 与百分比宽高
-- **THEN** 绝对节点以该有效 `transform` 祖先的 `content_box` 为包含块求解百分比与宽高，而不是跳过该祖先查找更外层定位祖先或视口
+- **WHEN** 一个静态 `Scale` 祖先 `content_box` 为 `(30, 40, 160, 100)`，内部固定节点使用 left/right 与 top/bottom
+- **THEN** 固定节点在 `(30, 40, 160, 100)` 内求解未缩放布局盒，再消费祖先缩放链得到最终视觉框与裁剪
 
-#### Scenario: 最近候选仍是最近定位祖先或 transform 祖先
+#### Scenario: 无有效 transform 祖先仍视口隔离
 
-- **WHEN** 绝对节点路径上先有 `Position::Relative` 祖先，后又有带有效 `transform` 的 `Position::Static` 祖先（从节点向根更近者为后者或前者）
-- **THEN** 选择从节点向根遇到的最近一个 `Position != Static` 或有效 `transform` 祖先的 `content_box`，不使用更远候选
+- **WHEN** 固定节点路径上不存在 Translate/Scale，只有滚动、相对、粘性祖先及祖先 `overflow: hidden`
+- **THEN** 固定节点以目标视口为包含块，重置祖先滚动/相对/粘性位移、继承 transform 链与裁剪基准
 
-#### Scenario: 节点自身 transform 不成为自身包含块
+### Requirement: 包含块与层叠扩展保持未缩放布局、缩放裁剪和查询不变量（版本 1.15）
+有效 transform（含 `Scale`）SHALL NOT 改变正常流、节点布局尺寸、兄弟分配、父尺寸、flex、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、`z_index`、滚动范围/偏移或粘性求解输入。包含块选择与缩放 SHALL 分层：包含块、inset 和布局求解读取未缩放几何，最终视觉阶段生成缩放后的 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order` 供显示和命中统一消费；显示/命中不得重新读取样式、重算包含块、缩放链或裁剪。
 
-- **WHEN** 一个绝对节点自身具有有效 `transform` 且其父级是没有定位语义的静态祖先
-- **THEN** 节点自身的 `transform` 不改变该绝对节点自己的包含块；只有其祖先或自身作为后代祖先时才参与后代包含块候选
+#### Scenario: Scale 不改变布局和滚动/粘性输入
 
-### Requirement: 固定定位按有效 transform 祖先选择包含块与隔离
+- **WHEN** 仅添加或移除祖先后代的有效 `Scale`，保持尺寸、定位、溢出、粘性和 flex 字段不变
+- **THEN** 所有节点布局尺寸、树关系、`source_path`、滚动范围/偏移、粘性求解输入和包含块几何逐项不变，仅最终视觉几何/裁剪按缩放规则变化
 
-固定定位节点存在最近有效 `Style.transform` 祖先时，SHALL 以该祖先的 `content_box` 作为包含块，并 SHALL NOT 无条件将祖先视觉累计和裁剪重置为目标视口基准；其视觉几何按路径累计允许的滚动、相对、粘性、`translate` 与祖先裁剪。不存在有效 `transform` 祖先时，SHALL 继续以目标视口为包含块并保持既有固定边界重置规则。根节点自身具有有效 `transform` 时也作为全部后代的候选；固定节点自身具有有效 `transform` 时作为其内部后代的候选，嵌套固定节点按最近候选祖先重复判定。
+#### Scenario: 缩放裁剪与显示命中一致
 
-#### Scenario: 有 transform 祖先时固定使用其内容盒
+- **WHEN** 一个带 `scale` 与 `overflow: clip` 的原子上下文包含裁剪边距和重叠后代，并调用显示列表与命中测试
+- **THEN** 命令矩形与裁剪采用同一最终缩放几何，命中顺序服从最终 `stacking_order`，不可见节点无命令且不可命中
 
-- **WHEN** 固定节点位于具有有效 `transform` 的静态祖先内，该祖先 `content_box` 为 `(8, 12, 200, 100)`，固定节点使用百分比 inset 与宽高，并同时处于滚动/相对/裁剪路径中
-- **THEN** 固定节点以该祖先 `content_box` 求解 inset、尺寸与百分比，不无条件切换为视口尺寸，且不重置该有效祖先及其内部路径的视觉累计和裁剪
+### Requirement: 有效 transform 层叠与包含块结果保持有限确定和双后端一致（版本 1.15）
+有效 transform 存在性、包含块、上下文、缩放/原点传播与裁剪 SHALL 有限、确定、无 panic。程序化 `Translate` 非有限值按 `normalize_signed` 归零、有限极端值钳制到 `±MAX_LAYOUT_EXTENT`；程序化 `Scale` 非有限分量归 `1.0`、有限极端值钳制到安全上限；`transform_origin` 非有限分量归 `0.0`、有限极端值钳制到安全上限。公开坐标、尺寸和裁剪有限、负零归零、宽高非负。重复布局逐项一致，CPU 与 GPU 只消费同一 `DisplayList` 并在既有容差内一致。
 
-#### Scenario: 无 transform 祖先时保持视口隔离
+#### Scenario: 零缩放/负缩放与极端值重复确定
 
-- **WHEN** 固定节点位于没有有效 `transform` 的滚动、相对、粘性或裁剪祖先内
-- **THEN** 固定节点继续以目标视口为包含块，重置祖先滚动、相对、粘性视觉位移、继承 `translate` 与裁剪基准，保持 `1.13` 的隔离结果
+- **WHEN** 对包含 `scale(0)`、负缩放、非有限/极端 `scale` 与原点、有效 transform 包含块和嵌套固定的视图连续布局两次
+- **THEN** 两次的上下文、包含块、最终几何、裁剪、可见性、层叠顺序和显示命令逐项一致，所有公开值有限且无 panic
 
-#### Scenario: 根节点自身有效 transform 成为后代候选
+#### Scenario: CPU/GPU 消费同一缩放后显示列表
 
-- **WHEN** 根节点设置显式 `translate(0, 0)` 或非零有效 `transform`，其后代包含绝对与固定节点
-- **THEN** 后代在向上查找最近候选时将根节点的有效 `transform` 与根身份纳入候选，固定后代使用根节点 `content_box` 而非无条件跳过根节点
+- **WHEN** CPU 与 GPU 后端渲染同一包含 Translate/Scale、原点、原子上下文和缩放裁剪的 `DisplayList`
+- **THEN** 两后端在既有容差内产生一致结果，无后端特异 transform 分支
 
-#### Scenario: 固定节点自身 transform 与嵌套固定
+### Requirement: 文档与验证证据记录版本 1.15 transform 包含块边界
+实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录 Translate/Scale 原始存在性、零缩放/负缩放、`transform_origin` 不触发有效 transform、未缩放 `content_box` 候选、条件固定、缩放裁剪/显示/命中、真实命令结果与版本 `1.15`；文档 SHALL 移除把 Scale/transform-origin 列为完全未实现或把缩放后几何作为包含块输入的过期表述，并保留完整 CSS transform 等剩余非目标。
 
-- **WHEN** 固定节点自身具有有效 `transform`，内部包含正常流、绝对与嵌套固定节点
-- **THEN** 该固定节点自身不作为自己的包含块，但成为内部绝对与嵌套固定后代的候选；嵌套固定节点继续按最近有效 `transform` 祖先的 `content_box` 判定，不泄漏外层平移
+#### Scenario: 文档与 1.15 规格一致
 
-### Requirement: 包含块与层叠扩展保持布局、裁剪和查询不变量
-
-有效 `transform` SHALL NOT 改变正常流、节点尺寸、兄弟分配、父尺寸、flex 布局、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、`z_index`、滚动范围、滚动偏移或粘性求解输入。包含块选择、上下文原子性、最终视觉累计与裁剪 SHALL 只通过布局树写入的最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order` 供显示列表和命中测试消费；`display_list`/`hit_test` 不得重新读取原始样式或重算包含块、裁剪与层叠。裁剪上下文与层叠上下文相互独立，`transform` 不创建裁剪区，引用 `overflow` 不创建层叠上下文。
-
-#### Scenario: transform 不改变正常流和树不变量
-
-- **WHEN** 对同一视图分别添加或移除有效 `transform`，保持尺寸、margin、padding、flex 属性、定位字段与 `z-index` 不变
-- **THEN** 节点数量、ID、父子关系、`children` 顺序、`source_path`、正常流几何、滚动范围与偏移、粘性求解输入和 `z_index` 逐项保持不变，仅上下文、包含块相关求解及最终视觉/裁剪结果按规则变化
-
-#### Scenario: Auto 上下文内显示与命中一致
-
-- **WHEN** 一个有效 `transform` 的 `Auto` 上下文包含正负 `z-index` 后代和裁剪后代，外部存在重叠兄弟，并调用 `display_list` 与 `hit_test`
-- **THEN** 上下文内显示与命中都遵循最终 `stacking_order` 和最终有效几何，不可见后代无命令且不可命中，外部兄弟不能穿透或抢占原子上下文内部的排序结果
-
-### Requirement: 有效 transform 层叠与包含块结果保持有限确定和双后端一致
-
-有效 `transform` 存在性、包含块选择、上下文原子性、最终视觉累计与裁剪 SHALL 使用有限、确定、无 panic 的算法。程序化非有限 `Translate` 继续按既有 `normalize_signed` 归零，有限极值按 `MAX_LAYOUT_EXTENT` 钳制，累计使用 `f64` 中间精度，公开坐标与裁剪有限且负零归零、宽高非负。相同输入重复布局 SHALL 逐项一致；CPU 与 GPU 后端 SHALL 消费同一 `DisplayList` 并在既有容差内一致，旧缺省无 transform 基线不得回归。
-
-#### Scenario: 零平移与极端值都保持确定性
-
-- **WHEN** 对包含显式 `translate(0, 0)`、非有限/极值 translate、transform 祖先包含块、Auto 上下文与嵌套固定的视图连续执行两次布局并分别使用 CPU/GPU 后端
-- **THEN** 两次布局的 `stacking_context`、包含块结果、最终几何、`clip_rect`、`visible`、`stacking_order` 与显示命令逐项相同，CPU/GPU 在既有容差内一致且全程无 panic
-
-### Requirement: 文档与验证证据记录 1.14 的 transform 包含块边界
-
-实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，记录有效 `Style.transform.is_some()`、零平移与缺省差异、`Auto` 上下文原子化、绝对/固定 `content_box` 候选、根/自身候选、固定条件隔离、最终裁剪/显示/命中及版本 `1.14` 的真实命令和结果。文档 SHALL 移除“完整 CSS transform 包含块或层叠上下文尚未实现”或“固定始终以视口为包含块”等与 1.14 冲突的笼统表述，并保留旋转、缩放、倾斜、`transform-origin`、多函数列表、百分比/`calc`、三维变换等剩余非目标。
-
-#### Scenario: 文档与规格一致记录 1.14
-
-- **WHEN** 实现完成后核对语言、几何、架构、蓝图、验证文档与本变更规格
-- **THEN** 文档一致说明有效 transform 的判定、层叠上下文/原子性、绝对与固定包含块条件、无 transform 祖先时的固定隔离、零平移差异、测试命令与双后端证据，版本为 `1.14` 且无过期未实现声明
+- **WHEN** 实现后核对语言、几何、架构、蓝图版本表与验证记录
+- **THEN** 文档一致说明有效 transform/Scale 的包含块、层叠、未缩放求解与缩放后消费边界，版本为 `1.15` 且命令和结果来自实际执行

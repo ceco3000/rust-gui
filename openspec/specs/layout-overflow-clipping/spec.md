@@ -5,209 +5,101 @@
 
 ## Requirements
 
-### Requirement: Overflow 类型与 Style 字段公开并逐字段级联
+### Requirement: Overflow 类型与 Style 字段公开并逐字段级联（版本 1.15）
+`rgui_lang` SHALL 公开五变体 `Overflow::{Visible, Clip, Hidden, Scroll, Auto}`、`Style.overflow/overflow_x/overflow_y/overflow_clip_margin` 与 `LayoutNode` 对应权威字段，保持既有 trait、缺省与布局入口兼容。`Style.transform` SHALL 扩展为 `Translate`/`Scale` 且原始 `Option` 存在性独立保留；`Style.transform_origin` SHALL 独立按 `other.transform_origin.or(self.transform_origin)` 级联。任何溢出、边距或原点声明 SHALL NOT 重置、归零或折叠 `Style.transform`，显式 `translate(0, 0)`、`scale(0)` 与负缩放仍是有效 transform，仅 `transform_origin` 不构成有效 transform。
 
-系统 SHALL 在 `rgui_lang` 公开 `Overflow::{Visible, Clip, Hidden, Scroll, Auto}` 并由根模块重导出，`Overflow` SHALL 支持 `Debug + Clone + Copy + PartialEq + Eq`。`Style` SHALL 保留 `overflow: Option<Overflow>`，并公开 `overflow_x: Option<Overflow>`、`overflow_y: Option<Overflow>` 与 `overflow_clip_margin: Option<f32>`，缺省均为 `None`。单条 `Style` 每轴 SHALL 按轴字段优先于 `overflow` 简写、简写优先于 `Visible` 解析。`Style::apply_over` SHALL 按规则顺序合并溢出，后规则轴字段只覆盖对应轴，后规则简写覆盖两轴并重置较早轴值，同条规则内轴字段优先。`overflow_clip_margin` SHALL 独立执行 `other.overflow_clip_margin.or(self.overflow_clip_margin)`，`overflow`、`overflow-x` 与 `overflow-y` 均不得重置或改写该字段。
+#### Scenario: 溢出与变换字段独立级联
 
-#### Scenario: 五变体与裁剪边距默认值
+- **WHEN** 基础样式设置 `overflow: hidden`、`overflow_clip_margin: 12px`、`transform: translate(0, 0)` 与 `transform-origin: 10px 20px`，后规则只更新逐轴溢出或 `scale(-1, 2)`
+- **THEN** 未声明溢出字段保持原值，边距与原点只在各自非 `None` 时覆盖，`translate(0, 0)` 与 `scale(-1, 2)` 均保持 `Some` 且不被溢出规则改写
 
-- **WHEN** 调用方从 `rgui_lang` 根模块构造并匹配 `Visible`、`Clip`、`Hidden`、`Scroll` 与 `Auto`，并查询 `Style::default()`
-- **THEN** 五个变体可复制、比较与匹配，`Style::default()` 的所有溢出与裁剪边距字段均为 `None`
+#### Scenario: 仅原点声明不改变溢出或上下文
 
-#### Scenario: 裁剪边距独立级联
+- **WHEN** 静态节点只设置 `transform_origin`，另一节点设置 `scale(0)`
+- **THEN** 两者溢出字段与缺省一致，仅原点节点不成为有效 transform 候选或上下文，零缩放节点保持有效 transform 语义
 
-- **WHEN** 基础样式设置 `overflow_clip_margin: Some(12.0)` 与 `overflow: Some(Overflow::Hidden)`，后规则只声明 `overflow: Some(Overflow::Visible)` 与 `overflow_x: Some(Overflow::Clip)`，另一规则只设置 `overflow_clip_margin: Some(4.0)`
-- **THEN** 溢出简写与轴字段只更新对应溢出结果，第一次合并后裁剪边距仍为 `12.0`，第二次合并后边距覆盖为 `4.0` 且溢出模式保持不变
+### Requirement: style! 编译期接受 overflow 与受限 transform 关键字（版本 1.15）
+`style!` SHALL 在编译期大小写敏感地解析五变体 `overflow`/`overflow-x`/`overflow-y`、受限 `overflow-clip-margin`、`transform: translate(...)`、`transform: scale(...)` 与 `transform-origin: <x> <y>`，并直接展开为公开 `Style` 字段与枚举字面量。溢出按源码顺序折叠，重复属性以最后一次为准，`-0.0` 归一化为 `0.0`，不得生成运行期解析。未知关键字、错误大小写、非法单位/百分比/表达式/科学计数法/非有限值、额外 token，以及本轮未支持的 `rotate`、`skew`、多函数、百分比 transform 等 SHALL 编译失败并给出属性语境诊断。
 
-#### Scenario: 从根模块构造与匹配 Overflow
+#### Scenario: overflow 与 scale/origin 一并展开
 
-- **WHEN** 调用方从 crate 根构造并匹配五变体 `Overflow` 与 `Style`
-- **THEN** 所有变体均支持 `Debug`、`Clone`、`Copy`、`PartialEq`、`Eq`，缺省溢出与边距为 `None`
+- **WHEN** `style!` 声明 `overflow: clip`、`overflow-x: hidden`、`overflow-clip-margin: 6px`、`transform: scale(2, 0.5)` 与 `transform-origin: 10px 20`
+- **THEN** 宏展开为对应 `Overflow`、边距、`Transform::Scale` 与原点字面量，重复声明取最后且无运行期解析代码
 
-#### Scenario: 显式溢出值覆盖而 None 保留旧值
+#### Scenario: 未支持变换与非法溢出均被拒绝
 
-- **WHEN** 对已有溢出字段的 `Style` 应用新的部分声明
-- **THEN** `Some` 覆盖旧值，`None` 保留原有轴字段与简写
+- **WHEN** `style!` 收到 `overflow: Clip`、负裁剪边距、`transform: rotate(10deg)`、`transform: scale(50%)` 或 `transform-origin: center`
+- **THEN** 编译失败并给出对应 `overflow`、`overflow-clip-margin`、`transform` 或 `transform-origin` 语境错误
 
-#### Scenario: 同位轴字段与简写解析顺序
+### Requirement: 嵌套隐藏祖先的有效裁剪区按缩放后最终边框逐层求交（版本 1.15）
+每个裁剪祖先 SHALL 先按 Translate/Scale 与原点解析生成归一化最终 `border_box`；`Hidden`、`Scroll`、`Auto` 在该轴使用最终边框区间，`Clip` 轴 SHALL 先在祖先本地未缩放裁剪几何上向两端扩展归一化 `overflow-clip-margin`，再随祖先自身与更外层缩放链变换。目标 `clip_rect` SHALL 是视口与全部有效祖先逐轴区间交集形成的单个有限 `Rect`；后代保留完整最终 `border_box`/`content_box`，任一轴无正长度时 `visible = false`。
 
-- **WHEN** 同一条样式同时声明 `overflow` 简写与逐轴字段
-- **THEN** 每个轴以逐轴字段优先于简写，未声明的轴回退到简写或 `Visible`
+#### Scenario: 缩放祖先逐层求交且保留完整几何
 
-#### Scenario: 后规则简写重置早期轴值
+- **WHEN** 多层带不同逐轴 `overflow` 与缩放/负缩放的祖先包裹部分越界后代
+- **THEN** 祖先最终缩放边框逐轴求交得到唯一 `clip_rect`，后代完整最终几何保留，越出交集部分不可见且不可命中
 
-- **WHEN** 较早规则只声明轴字段，较晚规则声明溢出简写
-- **THEN** 较晚简写覆盖并重置两轴，较早轴值不再保留
+#### Scenario: Clip 边距先本地扩展再缩放
 
-### Requirement: style! 编译期接受 overflow 可见与隐藏关键字
+- **WHEN** 节点设置 `overflow: clip`、`overflow-clip-margin: 10px` 与 `scale(2)`，其祖先再设置 `scale(0.5)`
+- **THEN** 10px 先在本地边框裁剪几何扩展，再按自身与祖先缩放消费，结果不同于在最终缩放边框上直接相加 10px
 
-`style!` SHALL 在编译期大小写敏感地接受 `overflow`、`overflow-x` 与 `overflow-y` 的 `visible`、`clip`、`hidden`、`scroll` 与 `auto`，并直接展开为公开 `Style` 字段与 `Some(Overflow::...)` 字面量。`overflow-clip-margin` SHALL 仅接受无符号有限非负像素值，即至少一个 ASCII 数字、至多一个小数点、可选小写 `px` 后缀，裸数字按像素解释，并展开为 `Some(f32)`。同一规则内溢出声明 SHALL 按源码顺序折叠，重复边距声明 SHALL 保留最后一次，且不得引入运行期解析。空值、大小写错误、额外 token、未知关键字、前导符号、负号、百分比、指数、非有限值、box 关键字与畸形输入 SHALL 编译失败，并给出对应属性语境诊断。
+### Requirement: overflow hidden 只裁剪符合条件的非固定后代且 overflow/transform_origin 不创建层叠上下文（版本 1.15）
+`Hidden` 轴 SHALL 仅裁剪沿普通路径受其约束的后代；存在有效 transform 祖先时固定节点按普通缩放路径受该祖先最终边框裁剪，不存在有效 transform 祖先时固定子树继续重置祖先隐藏与缩放裁剪基准。仅 `overflow`、`Position::Sticky` 或 `transform_origin` SHALL NOT 建立层叠上下文；根、整数 `z-index` 或有效 `Translate`/`Scale`（含零/负缩放）建立上下文，缩放不改变正常流、尺寸、滚动范围或粘性求解输入。
 
-#### Scenario: 展开 Clip 与裁剪边距
+#### Scenario: Scale 祖先裁剪固定节点而原点不建立上下文
 
-- **WHEN** 在 `style!` 中声明 `overflow: clip`、`overflow-x: clip`、`overflow-y: clip`、`overflow-clip-margin: 0`、`overflow-clip-margin: 4` 与 `overflow-clip-margin: 12.5px`
-- **THEN** 宏展开为对应的 `Some(Overflow::Clip)` 与 `Some(0.0)`、`Some(4.0)`、`Some(12.5)`，不生成运行期解析逻辑
+- **WHEN** 一个带 `overflow: hidden` 与 `scale(2)` 的祖先包含越界固定节点，另一个静态节点仅声明 `transform-origin`
+- **THEN** 固定节点受缩放后祖先边框裁剪，仅原点节点 `stacking_context = false`，缩放祖先本身按其原始有效 transform 规则参与上下文
 
-#### Scenario: 拒绝非法 Clip 与裁剪边距
+#### Scenario: 零缩放与负缩放建立上下文但不裁剪正常流
 
-- **WHEN** `style!` 收到 `overflow: Clip`、`overflow-x: CLIP`、`overflow-y: clip extra`、空边距值、`-1px`、`+4px`、`10%`、`1e2px`、`NaN`、`infinite`、`4PX`、`content-box`、`padding-box`、`10 px`、`1.2.3px` 或附带额外 token 的声明
-- **THEN** 编译失败并给出对应属性语境错误，不生成可执行样式规则
+- **WHEN** `z-index: auto` 节点声明 `scale(0)` 或 `scale(-1, 2)` 并带隐藏裁剪后代
+- **THEN** 节点建立原子上下文，布局与滚动/粘性求解输入不变，最终几何按归一化缩放与裁剪计算
 
-#### Scenario: 展开合法 overflow 声明
+### Requirement: 隐藏裁剪盒基于缩放后最终视觉边框盒并仅在无有效 transform 祖先时重置固定边界（版本 1.15）
+裁剪盒 SHALL 基于祖先缩放后最终视觉 `border_box`，不得回写正常流边框、滚动范围/偏移或未缩放包含块。固定节点存在最近有效 `Translate`/`Scale` 祖先时 SHALL 以该祖先未缩放 `content_box` 求解 box，再消费祖先滚动、相对/粘性视觉位移、缩放/平移链与缩放后隐藏裁剪；不存在任何有效 transform 祖先时 SHALL 以目标视口为裁剪与包含块基准，并重置祖先滚动、视觉位移、继承变换链和隐藏裁剪。`transform_origin` 单独声明不构成有效 transform 祖先。
 
-- **WHEN** `style!` 声明合法的五变体溢出与逐轴属性
-- **THEN** 宏直接展开为公开 `Style` 字段与 `Some(Overflow::...)`，不引入运行期解析
+#### Scenario: 有 Scale 候选祖先时固定节点消费缩放后裁剪
 
-#### Scenario: 非法 overflow 声明编译失败
+- **WHEN** 带 `scale(2)`、`overflow: hidden` 的祖先包含固定节点，固定节点位于视口内但缩放后祖先裁剪区外
+- **THEN** 固定节点按祖先未缩放内容盒求解布局，最终受缩放后隐藏裁剪约束且不可命中，不重置为视口
 
-- **WHEN** `style!` 收到未知关键字、错误大小写、空值与畸形溢出声明
-- **THEN** 编译失败并报告对应溢出属性错误
+#### Scenario: 无有效 transform 祖先时固定节点仍逃逸
 
-#### Scenario: 同规则逐轴声明按源码顺序折叠
+- **WHEN** 祖先只有滚动、隐藏裁剪、相对/粘性位移或仅 `transform-origin`，不存在 Translate/Scale
+- **THEN** 固定节点以视口边界求解与裁剪，重置祖先滚动、视觉位移、变换与隐藏裁剪
 
-- **WHEN** 同一 `style!` 规则依次声明简写与逐轴属性
-- **THEN** 按源码顺序折叠，轴字段覆盖同轴简写且不被较早声明反向覆盖
+### Requirement: 显示列表与命中测试共享缩放后有效裁剪几何与条件固定路径（版本 1.15）
+`display_list`、`hit_test` 与交互重放 SHALL 只消费最终 `border_box`、`content_box`、`clip_rect`、`visible`、`scale`、`transform_origin` 与 `stacking_order`。零缩放轴节点 SHALL `visible = false`、不生成显示命令且不可命中；负缩放 SHALL 按轴端点归一化覆盖区命中；`overflow-clip-margin` 按先本地扩展后缩放结果参与。显示与命中不得重新读取样式、重算裁剪、缩放链或层叠顺序，且不新增通用 `Affine` 命令。
 
-### Requirement: 嵌套隐藏祖先的有效裁剪区逐层求交
+#### Scenario: 缩放裁剪后的显示与命中一致
 
-嵌套裁剪祖先 SHALL 各自先按轴解析 `Clip`、`Hidden`、`Scroll`、`Auto` 与 `Visible`。祖先最终视觉 `border_box` SHALL 已按祖先滚动、相对、粘性及祖先与自身 `translate` 的固定顺序获得；对 `Clip` 轴，系统 SHALL 以该最终边框盒的该轴区间向起点与远端各扩展归一化 `overflow_clip_margin`，再以 `f64` 中间精度与当前继承区间求交。对其他非 `Visible` 轴，系统 SHALL 使用祖先最终边框盒原区间求交且不扩展边距。`Visible` 轴保持当前继承区间。任一轴无正面积时，最终交集 SHALL 归一化为确定空矩形且节点 `visible = false`。
+- **WHEN** 布局包含缩放隐藏裁剪、负缩放重叠兄弟、零缩放节点与固定条件隔离，调用显示列表、命中与交互重放
+- **THEN** 命令矩形和裁剪等于最终布局字段，命中按同一 `stacking_order` 选择最上层可见节点，零缩放无命令且不可命中
 
-#### Scenario: 嵌套 Clip 扩展后逐轴求交
+#### Scenario: 固定节点的条件裁剪路径一致
 
-- **WHEN** 外层 `Clip` 祖先边框盒为 `(0, 0, 100, 100)` 且边距为 `10.0`，内层 `Clip` 祖先边框盒为 `(80, 0, 100, 100)` 且边距为 `5.0`，目标视口为 `(0, 0, 320, 200)`
-- **THEN** 外层 x 区间扩展为 `[-10, 110]`，内层 x 区间扩展为 `[75, 185]`，逐层求交后后代 x 有效区间为 `[75, 110]`，y 区间为 `[-10, 110]` 与视口求交后的 `[0, 110]`
+- **WHEN** 两个固定按钮分别位于有、无有效 Scale 祖先的隐藏裁剪路径中，一个在祖先裁剪区外但视口内
+- **THEN** 有有效祖先者在缩放后裁剪外不命中，无有效祖先者按视口隔离命中；显示与重放使用同一结果
 
-#### Scenario: 扩展区间与继承区间无正面积交集
+### Requirement: 缺省可见兼容、条件固定、数值安全与双后端一致（版本 1.15）
+非有限/极端数值 SHALL 按统一规则归一化：`Translate` 非有限分量归零、有限极值钳制到 `±MAX_LAYOUT_EXTENT`；`Scale` 非有限分量归一化为 `1.0`、有限极值钳制到安全上限；`transform_origin` 非有限分量归零、有限极值钳制到安全上限；裁剪边距非有限或负值归零并钳制正极值。公开坐标、尺寸、缩放、原点与裁剪 SHALL 有限、负零归零、宽高非负，重复布局逐项一致且无 panic。缺省可见、无 transform、无缩放与零平移基线 SHALL 保持兼容；含缩放/原点裁剪、条件固定与原子层叠的场景 SHALL 消费同一 `DisplayList`，CPU/GPU 在既有容差内一致。工作区 SHALL 不新增依赖、不引入 `unsafe`、动态解析器、JIT 或 tracing GC。
 
-- **WHEN** 多个 `Clip`、`Hidden`、`Scroll` 与 `Auto` 祖先的边框盒或目标视口使某轴扩展后仍仅在边界接触或完全分离
-- **THEN** `clip_rect` 为确定的有限零宽高矩形，节点 `visible = false`，不生成绘制命令且不可命中
+#### Scenario: 极端缩放裁剪重复布局确定
 
-#### Scenario: 多层隐藏容器与视口共同裁剪
+- **WHEN** 对含零视口、非有限/极值 Translate/Scale/原点、负缩放、零缩放、嵌套裁剪与条件固定的视图连续布局两次
+- **THEN** 两次节点、几何、裁剪、可见性、层叠顺序与显示命令逐项相同，所有数值有限且无 panic
 
-- **WHEN** 非固定后代路径同时经过多个裁剪祖先与目标视口
-- **THEN** 有效裁剪为所有适用区间按轴逐层求交，`Clip` 轴先应用各自边距
+#### Scenario: CPU 与 GPU 共享缩放后显示列表
 
-#### Scenario: 无正面积交集产生确定空裁剪矩形
+- **WHEN** CPU 与 GPU 后端消费同一包含缩放、原点、隐藏裁剪、裁剪边距与条件固定的 `DisplayList`，并回归无 transform 基线
+- **THEN** 两后端在既有容差内一致，旧基线不回归，不存在后端特异的缩放/裁剪解释
 
-- **WHEN** 任一祖先或视口与继承裁剪在某轴零面积或不相交
-- **THEN** `clip_rect` 归一化为有限空矩形且节点不可见
+### Requirement: 文档与验证证据记录版本 1.15 溢出裁剪迭代边界
+实现完成后，系统 SHALL 更新语言、几何、架构、蓝图第 6.1/6.4 节与成熟度/版本表、验证文档至版本 `1.15`，准确记录 Translate/Scale/`transform_origin`、缩放后最终边框裁剪、先本地扩展再缩放的 Clip 边距、零/负缩放、固定条件隔离、显示/命中/双后端结果与实际验证命令。文档 SHALL 移除“Scale/transform-origin 未实现”和“裁剪边距在最终矩形上直接相加”等过期表述，保留 `rotate`、`skew`、多函数、百分比/calc、三维、通用仿射、绘制缩放等非目标。
 
-#### Scenario: 隐藏容器越出视口时仍与视口求交
+#### Scenario: 溢出裁剪文档与 1.15 实测一致
 
-- **WHEN** 裁剪容器自身部分或完全越出视口
-- **THEN** 其后代有效裁剪仍与目标视口求交，不能绘制到视口外
-
-#### Scenario: 固定节点重置多层祖先裁剪基准
-
-- **WHEN** 固定节点位于多层 `Clip`、`Hidden`、`Scroll` 或 `Auto` 祖先内部
-- **THEN** 固定节点同时重置两轴裁剪基准为目标视口并隔离全部祖先裁剪与边距
-
-#### Scenario: 固定子树内部隐藏祖先继续逐层求交
-
-- **WHEN** 固定子树内部再次出现裁剪祖先
-- **THEN** 该子树从目标视口开始，内部裁剪祖先继续按轴逐层求交与扩展 `Clip` 边距
-
-#### Scenario: 粘性节点持续受祖先隐藏裁剪且不重置基准
-
-- **WHEN** 粘性节点在裁剪祖先内部产生视觉位移
-- **THEN** 粘性节点仍受祖先裁剪与 `Clip` 边距约束，不重置裁剪基准
-
-#### Scenario: 滚动后裁剪与固定逃逸
-
-- **WHEN** 裁剪滚动祖先包含滚动后后代和固定节点
-- **THEN** 非固定后代使用滚动后最终几何受裁剪，固定节点逃逸祖先滚动与裁剪
-
-#### Scenario: 不同裁剪祖先分别约束两个轴
-
-- **WHEN** 一个祖先仅约束 x 轴，另一个祖先仅约束 y 轴
-- **THEN** 两轴分别计算交集并合成为单一 `clip_rect`
-
-#### Scenario: 单轴空交集归一化不影响另一轴记录
-
-- **WHEN** 某轴交集为空而另一轴仍有正面积区间
-- **THEN** 最终 `clip_rect` 为空且 `visible = false`，另一轴区间计算仍保持有限确定
-
-#### Scenario: 嵌套 translate 后各层最终边框裁剪逐轴求交
-
-- **WHEN** 外层与内层裁剪容器分别具有非零祖先或自身 `translate`、不同逐轴溢出模式与裁剪边距，后代再叠加自身 `translate` 并跨越两层最终边界
-- **THEN** 每层只按包含自身 `translate` 的最终视觉边框盒在对应裁剪轴求交，`Clip` 轴扩展、其他非 `Visible` 轴不扩展，结果与直接以这些最终边框盒计算的交集一致；任一轴无正面积时产生确定空 `clip_rect` 且 `visible = false`
-
-### Requirement: overflow hidden 只裁剪符合条件的非固定后代且 overflow 不创建层叠上下文
-逐轴解析后，`Clip`、`Hidden`、`Scroll` 与 `Auto` SHALL 只在对应非 `Visible` 轴裁剪符合条件后代，SHALL NOT 裁剪节点自身。固定节点及其固定子树仅在路径上不存在有效 `Style.transform` 祖先时逃逸祖先 `Hidden` 裁剪；存在有效 `Style.transform` 祖先时 SHALL 按普通累计路径受祖先 `Hidden` 裁剪。`Clip` 与 `Hidden` 该轴不施加滚动偏移，最大滚动范围为 `0`；`Scroll` 与 `Auto` 可施加有限、已钳制滚动偏移并按包含祖先与自身 `translate` 的最终边框盒裁剪。`overflow_clip_margin` SHALL 只对 `Clip` 轴生效，`Visible`、`Hidden`、`Scroll` 与 `Auto` 轴不得因该字段扩展裁剪区。`overflow` 本身 SHALL NOT 创建层叠上下文；非根节点仅在归一化 `z_index` 为 `ZIndex::Integer(_)` 或 `Style.transform.is_some()` 时建立层叠上下文，由有效 `transform` 触发且 `z-index: auto` 的上下文 SHALL 作为原子正常流上下文。祖先与自身 `translate` SHALL NOT 改变布局几何、溢出模式、滚动范围、滚动偏移或父子关系。
-
-#### Scenario: 固定节点在无有效 transform 祖先时逃逸祖先隐藏裁剪
-
-- **WHEN** 一个设置 `overflow: hidden` 的普通祖先包含固定节点，固定节点位于祖先裁剪区外但在目标视口内，且固定节点路径上不存在任何有效 `Style.transform` 祖先
-- **THEN** 固定节点以目标视口为包含块并重置两轴裁剪基准，不被祖先 `Hidden` 裁剪，视口内最终边框盒与 `clip_rect` 交集可见且可命中
-
-#### Scenario: 固定节点在有效 transform 祖先内时受祖先隐藏裁剪
-
-- **WHEN** 一个 `Position::Static` 且声明有效 `transform`（包括显式 `translate(0, 0)`）的祖先同时设置 `overflow: hidden`，其 `content_box` 为 `(20, 30, 100, 80)`，内部固定节点部分越出该隐藏裁剪区
-- **THEN** 固定节点以该祖先 `content_box` 为包含块并沿普通路径受祖先 `Hidden` 裁剪，越出部分不生成绘制命令且不可命中，不再无条件重置为目标视口
-
-#### Scenario: overflow 本身不建立层叠上下文而有效 transform 建立原子上下文
-
-- **WHEN** 两个非根节点均无整数 `z-index`，一个仅分别设置 `overflow: hidden|clip|scroll|auto` 且无 `transform`，另一个设置同样溢出并声明显式 `translate(0, 0)`
-- **THEN** 无 `transform` 节点的 `stacking_context = false`，有效 `transform` 节点 `stacking_context = true` 且作为正常流组中的原子层叠上下文，内部后代不逃逸到外层排序
-
-### Requirement: 隐藏裁剪盒基于最终视觉边框盒并仅在无有效 transform 祖先时重置固定边界
-`Clip`、`Hidden`、`Scroll` 与 `Auto` 的裁剪盒 SHALL 以祖先包含自身 `translate` 的最终视觉 `border_box` 为基准，`overflow_clip_margin` SHALL 仅扩展有效 `Clip` 轴的该基准区间，不改变边框盒、内容盒、正常流尺寸、兄弟分配、滚动范围、滚动偏移或父子关系。被祖先裁剪的节点 SHALL 保留完整最终布局几何，只有有效 `clip_rect` 与可见性反映裁剪结果。固定节点及其固定子树仅在路径上不存在有效 `Style.transform` 祖先时 SHALL 在不发生任何 `transform` 祖先候选的情况下将两轴裁剪基准重置为目标视口、隔离祖先 `Clip`、裁剪边距、其他裁剪、滚动与继承 `translate`，保留固定自身 `translate` 与逐轴溢出，并在内部继续应用自身 `Clip` 与边距，嵌套固定再次按最近候选判定。存在最近有效 `Style.transform` 祖先时，固定节点 SHALL 以该祖先 `content_box` 为包含块并沿普通路径累计祖先滚动、相对、粘性、`translate` 与祖先裁剪，不重置祖先裁剪基准。根节点或固定节点自身的有效 `transform` SHALL 作为内部后代的包含块候选，但 SHALL NOT 使节点成为自己的包含块；有效 `transform` 严格由 `Style.transform.is_some()` 判定，包括显式 `translate(0, 0)`，不得由 `LayoutNode.translate == (0.0, 0.0)` 推断。
-
-#### Scenario: 无有效 transform 祖先时固定子树逃逸祖先 Clip 与裁剪边距
-
-- **WHEN** 具有 `overflow: clip`、非零 `overflow-clip-margin`、`Scroll` 与受限 `translate` 的祖先包含带自身 `translate` 的固定节点，固定节点位于祖先裁剪区和滚动内容区外但在目标视口内，且路径上没有有效 `Style.transform` 祖先
-- **THEN** 固定节点及其固定子树不累计祖先滚动或平移、不继承祖先 `Clip` 与裁剪边距，保留自身 `translate` 并以目标视口裁剪，固定子树内部自有 `Clip` 与边距仍独立生效
-
-#### Scenario: 有有效 transform 祖先时固定子树受祖先 Clip 与裁剪边距约束
-
-- **WHEN** 一个声明显式 `translate(0, 0)` 的静态祖先设置 `overflow_x: clip` 与非零裁剪边距，其 `content_box` 为 `(10, 20, 120, 80)`，内部固定节点部分位于扩展裁剪区之外
-- **THEN** 固定节点以最近有效 `transform` 祖先的 `content_box` 为包含块并沿普通路径受祖先 `Clip` 扩展区间裁剪，不重置为目标视口裁剪，越出有效 `clip_rect` 的部分不可见且不可命中
-
-#### Scenario: 固定节点自身有效 transform 作为后代候选但不作为自身包含块
-
-- **WHEN** 固定节点自身声明显式 `translate(0, 0)` 或非零有效 `transform`，内部包含正常流、绝对与嵌套固定节点，且外层还存在有效 `transform` 祖先
-- **THEN** 该固定节点自身不作为自己的包含块，但其有效 `transform` 成为内部绝对与嵌套固定后代的较近候选，并在 `z-index: auto` 时建立原子上下文；显式零平移与缺省 `transform` 的几何相同但包含块/上下文判定不同
-
-### Requirement: 显示列表与命中测试共享有效裁剪几何与条件固定路径
-系统 SHALL 将逐轴裁剪与边距扩展后的交集合成为公开唯一的 `Rect` 型 `clip_rect`。节点 SHALL 仅在包含祖先与自身 `translate` 的最终视觉 `border_box` 与有效 `clip_rect` 在 x、y 两轴均有正面积交集时 `visible = true`。`LayoutTree::display_list` SHALL 按最终 `stacking_order` 升序为可见节点输出命令，命令矩形使用最终 `border_box` 且裁剪等于节点 `clip_rect`。`LayoutTree::hit_test` SHALL 按最终 `stacking_order` 降序仅检查 `visible = true` 且查询点同时位于最终 `border_box` 与 `clip_rect` 内的节点。显示与命中 SHALL 共享条件固定路径、有效 `transform` 祖先裁剪与 `Auto` 原子上下文结果，且 SHALL NOT 重新读取原始样式、重新解析 `Clip`、重新扩展边距、重新累计 `translate`、重新选择包含块或再次执行定位和层叠求解。
-
-#### Scenario: 固定节点逃逸祖先裁剪后的显示与命中一致
-
-- **WHEN** 路径上没有有效 `Style.transform` 祖先，一个 `Hidden` 或带裁剪边距的 `Clip` 祖先包含固定节点，固定节点在祖先裁剪区外但在目标视口内，随后调用 `display_list` 与 `hit_test`
-- **THEN** 固定节点命令矩形等于其最终 `border_box`、裁剪等于其目标视口约束的 `clip_rect`，查询固定节点内部视口点时命中该节点，查询视口外点不命中，显示与命中完全一致
-
-#### Scenario: 固定节点在有效 transform 祖先内时裁剪后显示与命中一致
-
-- **WHEN** 一个有效 `transform` 祖先设置 `Clip` 与裁剪边距并包含部分越界的固定节点，调用 `display_list` 与 `hit_test` 分别查询扩展裁剪区内、外点
-- **THEN** 命令矩形与命中均使用同一最终视觉 `border_box`、`clip_rect` 与 `visible`，扩展裁剪区内可见且可命中，区外无命令且不可命中
-
-#### Scenario: Auto 原子上下文内嵌套裁剪的显示与命中一致
-
-- **WHEN** 一个 `z-index: auto` 且带显式 `translate(0, 0)` 的原子上下文内部包含负整数、正整数、裁剪与不可见后代，外层另有重叠兄弟，并调用 `display_list` 与 `hit_test`
-- **THEN** 显示顺序与命中优先级共同遵循最终 `stacking_order` 与最终有效几何，原子上下文内部排序不逃逸到外层，不可见后代无命令且不可命中
-
-### Requirement: 缺省可见兼容、条件固定与双后端一致（版本 1.14）
-缺省 `overflow`、显式 `Visible`、既有 `Hidden`、`Scroll`、`Auto`、零滚动偏移、零裁剪边距与零 `translate` 且不存在有效 `transform` 祖先的固定场景 SHALL 保持既有布局坐标、视口裁剪、显示列表、命中与 CPU/GPU 像素基线。含五变体混合轴、嵌套 `Clip` 与边距、有效 `transform` 包含块、显式零平移、`Auto` 原子上下文、条件固定隔离和固定祖先裁剪的布局 SHALL 生成单一 `DisplayList` 并由 CPU 与 GPU 后端共同消费，在既有容差内一致。系统 SHALL 对负值、非有限或极大裁剪边距完成归一化与安全钳制，程序化 `Transform::Translate` 的非有限分量 SHALL 通过 `normalize_signed` 归零、有限极值钳制到 `±MAX_LAYOUT_EXTENT`，全部公开几何、平移与裁剪保持有限、负零归零、宽高非负且无 panic。工作区 SHALL NOT 引入新 crate、第三方依赖、反向边、循环依赖、`unsafe`、运行期动态引擎、JIT 或 tracing GC。
-
-#### Scenario: 缺省与无 transform 固定基线不回归
-
-- **WHEN** 分别以缺省溢出、显式 `Visible`、既有 `Hidden`/`Scroll`/`Auto` 零偏移、零边距、零 `translate` 及无有效 `transform` 祖先的固定逃逸场景执行布局、显示、命中与 CPU/GPU 渲染
-- **THEN** 几何、裁剪、可见性、命令、命中与像素输出与 `1.13` 基线一致
-
-#### Scenario: 有效 transform 裁剪与条件固定场景双后端一致
-
-- **WHEN** 使用 CPU 与 GPU 后端渲染含有效 `transform` 祖先、显式 `translate(0, 0)`、`Auto` 原子上下文、嵌套 `Clip` 与边距、滚动及条件固定裁剪的同一 `DisplayList`
-- **THEN** 两后端在既有容差内产生一致的矩形、裁剪与像素结果，条件固定路径与层叠结果一致且全部公开数值有限
-
-#### Scenario: 极端裁剪边距与零平移保持确定有限
-
-- **WHEN** 对包含零视口、负值/非有限/极大裁剪边距、显式零平移、非有限/极值 `translate`、有效 `transform` 祖先与条件固定的视图连续执行两次布局
-- **THEN** 边距与平移按既有规则归一化钳制，两次 `clip_rect`、`visible`、`stacking_order` 与显示命令逐项相同，全部数值有限且无 panic
-
-### Requirement: 文档与验证证据记录版本 1.14 溢出裁剪迭代边界
-实现完成后，系统 SHALL 更新 `docs/layout-geometry.md`、`docs/language-subset.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录五变体 `Overflow`、`Clip` 静态非滚动身份、`overflow-clip-margin` 基础语法与级联、仅 `Clip` 轴扩展、五变体聚合优先级、有效 `Style.transform.is_some()` 判定与显式零平移差异、`Auto` 原子上下文、有效 `transform` 祖先 `content_box`、固定条件裁剪隔离、包含受限 `translate` 的最终边框盒裁剪、版本 `1.14`、实际验证命令与结果。文档 SHALL 移除固定始终逃逸祖先裁剪以及 `transform` 不参与包含块或层叠上下文的过期声明，不得把本轮描述为完整 CSS 溢出或 transform 系统，并保留 `clip-path`、圆角精确裁剪、滚动条、惯性/吸附、滚动事件、完整 CSS `overflow-clip-margin`、scroll coupling、`rotate`、`scale`、`skew`、`transform-origin`、多函数 transform list、百分比/`calc` 平移、完整 CSS transform、grid 或增量布局等非目标。
-
-#### Scenario: 文档与真实验证一致
-
-- **WHEN** 实现完成后核对语言、几何、架构、蓝图成熟度/版本表与验证记录
-- **THEN** 文档一致说明五变体、静态裁剪与非滚动身份、裁剪边距子集、有效 `transform` 包含块与 `Auto` 原子上下文、条件固定裁剪、混合轴规则与受限 `translate` 最终裁剪契约，版本为 `1.14`，所有测试数字、双后端结果与命令均来自实际运行结果且无过期声明
+- **WHEN** 实现后核对语言、几何、架构、蓝图、验证文档与变更规格
+- **THEN** 文档一致说明 1.15 缩放裁剪语义、真实测试结果和剩余非目标，版本记录为 `1.15`

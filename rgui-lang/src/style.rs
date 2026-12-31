@@ -1,4 +1,4 @@
-use rgui_graphics_core::Color;
+use rgui_graphics_core::{Color, Point};
 
 use crate::{FlexDirection, StyleQuery, Tag};
 
@@ -112,6 +112,7 @@ pub enum Inset {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Transform {
     Translate { x: f32, y: f32 },
+    Scale { x: f32, y: f32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +156,7 @@ pub struct Style {
     pub bottom: Option<Inset>,
     pub left: Option<Inset>,
     pub transform: Option<Transform>,
+    pub transform_origin: Option<Point>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,
@@ -243,6 +245,7 @@ impl Style {
         self.bottom = other.bottom.or(self.bottom);
         self.left = other.left.or(self.left);
         self.transform = other.transform.or(self.transform);
+        self.transform_origin = other.transform_origin.or(self.transform_origin);
         self.background_color = other.background_color.or(self.background_color);
         self.border_color = other.border_color.or(self.border_color);
         self.border_width = other.border_width.or(self.border_width);

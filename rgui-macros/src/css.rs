@@ -38,6 +38,7 @@ struct StyleSpec {
     bottom: Option<InsetSpec>,
     left: Option<InsetSpec>,
     transform: Option<TransformSpec>,
+    transform_origin: Option<TransformOriginSpec>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
     border_width: Option<f32>,
@@ -145,7 +146,13 @@ enum InsetSpec {
 }
 
 #[derive(Clone, Copy)]
-struct TransformSpec {
+enum TransformSpec {
+    Translate { x: f32, y: f32 },
+    Scale { x: f32, y: f32 },
+}
+
+#[derive(Clone, Copy)]
+struct TransformOriginSpec {
     x: f32,
     y: f32,
 }
@@ -434,6 +441,9 @@ impl<'a> CssParser<'a> {
             "bottom" => style.bottom = Some(self.parse_inset(value, property)?),
             "left" => style.left = Some(self.parse_inset(value, property)?),
             "transform" => style.transform = Some(self.parse_transform(value)?),
+            "transform-origin" => {
+                style.transform_origin = Some(self.parse_transform_origin(value)?);
+            }
             "background-color" => style.background_color = Some(self.parse_color(value)?),
             "border-color" => style.border_color = Some(self.parse_color(value)?),
             "border-width" => style.border_width = Some(self.parse_pixel_length(value, property)?),
@@ -634,6 +644,24 @@ impl<'a> CssParser<'a> {
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
         let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if let Some(rest) = trimmed.strip_prefix("scale(") {
+            let Some(body) = rest.strip_suffix(')') else {
+                return Err(self.error(format!("非法 transform 语法 '{value}'")));
+            };
+            if body.contains('(') || body.contains(')') {
+                return Err(self.error(format!("非法 transform 语法 '{value}'")));
+            }
+            let arguments: Vec<&str> = body.split(',').collect();
+            if arguments.is_empty() || arguments.len() > 2 {
+                return Err(self.error(format!("非法 transform 参数数量 '{value}'")));
+            }
+            let x = self.parse_plain_decimal(arguments[0], "transform")?;
+            let y = match arguments.get(1) {
+                Some(argument) => self.parse_plain_decimal(argument, "transform")?,
+                None => x,
+            };
+            return Ok(TransformSpec::Scale { x, y });
+        }
         let Some(rest) = trimmed.strip_prefix("translate(") else {
             return Err(self.error(format!("不支持的 transform 值 '{value}'")));
         };
@@ -652,7 +680,50 @@ impl<'a> CssParser<'a> {
             Some(argument) => self.parse_translate_coordinate(argument, value)?,
             None => 0.0,
         };
-        Ok(TransformSpec { x, y })
+        Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn parse_transform_origin(&self, value: &str) -> syn::Result<TransformOriginSpec> {
+        let arguments: Vec<&str> = value.split_ascii_whitespace().collect();
+        if arguments.len() != 2 {
+            return Err(self.error(format!("非法 transform-origin 参数 '{value}'")));
+        }
+        Ok(TransformOriginSpec {
+            x: self.parse_origin_coordinate(arguments[0], value)?,
+            y: self.parse_origin_coordinate(arguments[1], value)?,
+        })
+    }
+
+    fn parse_origin_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
+        let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        let numeric = trimmed.strip_suffix("px").unwrap_or(trimmed);
+        self.parse_plain_decimal(numeric, "transform-origin")
+            .map_err(|_| self.error(format!("非法 transform-origin 坐标 '{full_value}'")))
+    }
+
+    fn parse_plain_decimal(&self, raw: &str, property: &str) -> syn::Result<f32> {
+        let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        let unsigned = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+        let valid = !unsigned.is_empty()
+            && unsigned
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && unsigned
+                .chars()
+                .filter(|character| *character == '.')
+                .count()
+                <= 1
+            && unsigned.chars().any(|character| character.is_ascii_digit());
+        if !valid {
+            return Err(self.error(format!("非法 {property} 数值 '{trimmed}'")));
+        }
+        let parsed = trimmed
+            .parse::<f32>()
+            .map_err(|_| self.error(format!("非法 {property} 数值 '{trimmed}'")))?;
+        if !parsed.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        Ok(if parsed == 0.0 { 0.0 } else { parsed })
     }
 
     fn parse_translate_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
@@ -873,10 +944,22 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let right = expand_optional(style.right.map(expand_inset));
     let bottom = expand_optional(style.bottom.map(expand_inset));
     let left = expand_optional(style.left.map(expand_inset));
-    let transform = expand_optional(style.transform.map(|transform| {
-        let x = expand_float(transform.x);
-        let y = expand_float(transform.y);
-        quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
+    let transform = expand_optional(style.transform.map(|transform| match transform {
+        TransformSpec::Translate { x, y } => {
+            let x = expand_float(x);
+            let y = expand_float(y);
+            quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
+        }
+        TransformSpec::Scale { x, y } => {
+            let x = expand_float(x);
+            let y = expand_float(y);
+            quote! { rgui_lang::Transform::Scale { x: #x, y: #y } }
+        }
+    }));
+    let transform_origin = expand_optional(style.transform_origin.map(|origin| {
+        let x = expand_float(origin.x);
+        let y = expand_float(origin.y);
+        quote! { rgui_lang::Point::new(#x, #y) }
     }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));
@@ -918,6 +1001,7 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
             bottom: #bottom,
             left: #left,
             transform: #transform,
+            transform_origin: #transform_origin,
             background_color: #background_color,
             border_color: #border_color,
             border_width: #border_width,

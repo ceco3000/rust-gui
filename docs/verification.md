@@ -950,6 +950,79 @@ git diff --check
 - 本轮完成的是受限静态 `transform: translate(...)` 之上的有效 `transform` 包含块与层叠上下文基础，不代表完整 CSS transform 或完整 CSS 层叠/包含块模型；`rotate`/`scale`/`skew`/`transform-origin`/百分比/`calc()`/多函数/三维变换、动画与矩阵组合、`filter`/`contain`/完整滚动容器等其余固定包含块条件、`opacity`/`filter`/`isolation` 等完整层叠条件、grid、增量布局、文本测量、原生窗口/IME/pointer capture 与完整无障碍仍未实现。
 - 第 1–26 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前交付判断以第 27 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 28. 2026-12-31：静态 scale 与 transform-origin 基础迭代
+
+### 28.1 完整质量门禁命令与结果
+
+以下命令均在 `layout-transform-scale-origin-foundation` 实现完成、交付审批前真实执行；原始日志位于 `/tmp/rgui-transform-scale-origin-verify-20261231-212558/`，18 条命令退出码均为 `0`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-lang --test style_scale_origin
+cargo test -p rgui-lang --test style_transform_scale_macro
+cargo test -p rgui-lang --test compile_fail
+cargo test -p rgui-lang --test layout_transform_scale
+cargo test -p rgui-lang --test layout_transform_scale_clipping
+cargo test -p rgui-lang --test layout_transform_scale_containment
+cargo test -p rgui-lang --test layout_transform_scale_numeric
+cargo test -p rgui-lang --test layout_transform_scale_queries
+cargo test -p rgui-runtime --test transform_scale
+cargo test -p rgui-vertical-slice --test transform_scale
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+openspec validate layout-transform-scale-origin-foundation --strict --no-interactive
+git diff --check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异（`01-fmt.log`）。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示（`02-clippy.log`）。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `89` 个 test-result 分组，`486 passed / 0 failed / 0 ignored`，日志无 `GpuUnavailable`（`03-workspace-test.log`）。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，合计 `9 passed / 0 failed`，依赖方向、CPU/GPU 渲染约束与运行期依赖约束均通过（`04-workspace-checks.log`）。
+- `cargo test -p rgui-lang --test style_scale_origin`：退出码 `0`，`2 passed / 0 failed`，覆盖 `Point`/`Scale` 公开导出、`Transform` trait、`transform`/`transform-origin` 独立级联与 `LayoutNode` 公开字段（`05-style-scale-origin.log`）。
+- `cargo test -p rgui-lang --test style_transform_scale_macro`：退出码 `0`，`1 passed / 0 failed`，覆盖 `scale(...)` 单/双参数与 `transform-origin` 编译期展开（`06-style-transform-scale-macro.log`）。
+- `cargo test -p rgui-lang --test compile_fail`：退出码 `0`，trybuild 驱动 `1 passed / 0 failed`，合法夹具与全部非法语法夹具通过（`07-compile-fail.log`）。
+- `cargo test -p rgui-lang --test layout_transform_scale`：退出码 `0`，`6 passed / 0 failed`，覆盖中心原点、显式原点、自身先于祖先链、多祖先缩放、平移/缩放归一化字段、粘性位移进入缩放链（`08-layout-transform-scale.log`）。
+- `cargo test -p rgui-lang --test layout_transform_scale_clipping`：退出码 `0`，`6 passed / 0 failed`，覆盖 `overflow-clip-margin` 本地先扩展再缩放、缩放祖先裁剪、逐轴裁剪、负/零缩放覆盖、条件固定裁剪隔离与多级缩放乘积（`09-layout-transform-scale-clipping.log`）。
+- `cargo test -p rgui-lang --test layout_transform_scale_containment`：退出码 `0`，`4 passed / 0 failed`，覆盖正常流/滚动/粘性/源树不变量、未缩放包含块、单设原点不建立上下文、固定节点条件祖先链（`10-layout-transform-scale-containment.log`）。
+- `cargo test -p rgui-lang --test layout_transform_scale_numeric`：退出码 `0`，`4 passed / 0 failed`，覆盖非有限/极值/负零、零视口与 16 层混合变换链确定性（`11-layout-transform-scale-numeric.log`）。
+- `cargo test -p rgui-lang --test layout_transform_scale_queries`：退出码 `0`，`4 passed / 0 failed`，覆盖缩放后显示列表与命中统一消费最终几何、负缩放反射、空裁剪/零尺寸、祖先零缩放隐藏后代（`12-layout-transform-scale-queries.log`）。
+- `cargo test -p rgui-runtime --test transform_scale`：退出码 `0`，`2 passed / 0 failed`，覆盖缩放/裁剪后命中、焦点、`click` 冒泡、同步重放与负/零缩放输入归一化（`13-runtime-transform-scale.log`）。
+- `cargo test -p rgui-vertical-slice --test transform_scale`：退出码 `0`，`1 passed / 0 failed`，对最终缩放场景执行 CPU/GPU 像素断言并验证测试内通道差阈值为 `<= 3`；日志未记录具体最大通道差（`14-vertical-slice-transform-scale.log`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`（`15-vertical-slice-both.log`）。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，`11 packages / 11 workspace members`（`16-cargo-metadata.log`）。
+- `openspec validate layout-transform-scale-origin-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-scale-origin-foundation' is valid`（`17-openspec-strict.log`）。
+- `git diff --check`：在本轮全部文档与审查报告完成后重新执行，退出码 `0`，无空白错误（`18-git-diff-check.log`）。
+
+### 28.2 实现语义、安全红线与一致性摘要
+
+- **公开 API 与编译期语法**：`Transform::{Translate { x, y }, Scale { x, y }}`、`Style.transform_origin: Option<Point>`、`LayoutNode.translate`/`scale`/`transform_origin` 与 `rgui_lang::Point` 根重导出已落地；`transform` 与 `transform_origin` 在 `Style::apply_over` 中独立执行 `other.or(self)`。`style!` 精确、大小写敏感地接受 `scale(s)`、`scale(sx, sy)` 与 `<x> <y>` 原点，并在编译期拒绝单位、百分比、关键字、表达式、科学计数法、非有限值、越界值与错误 token；无运行期 CSS 解析器。
+- **有效身份与原点**：有效 `transform` 严格依据原始 `Style.transform.is_some()`，显式 `translate(0, 0)`、`scale(0)`、负缩放、`scale(1, 1)` 与非有限归一化后仍保留身份，仅设置 `transform_origin` 不产生有效 `transform`。`translate`/`scale` 只记录自身贡献；`transform_origin` 位于未缩放本地边框盒坐标，缺省为 `(width / 2.0, height / 2.0)`。
+- **受限轴对齐视觉链**：未缩放基准包含正常流、祖先滚动、相对偏移与粘性位移；随后应用节点自身 `translate` 或围绕原点缩放，再按最近祖先到根祖先顺序应用变换，多祖先缩放逐轴相乘。负缩放按端点 `min/max` 归一化，零缩放轴最终不可见且不可命中；缩放不回写正常流、尺寸、flex、滚动范围/偏移、粘性求解、包含块或布局树关系。
+- **裁剪、包含块与层叠**：`overflow-clip-margin` 仅在有效 `Clip` 轴先按未缩放本地边框扩展，再随自身与祖先缩放链缩放；最终 `clip_rect`、`visible`、`display_list`、`hit_test` 统一消费最终视觉几何。包含块、层叠上下文资格、`Auto` 原子上下文和固定隔离继续使用未缩放数据；无有效 `transform` 祖先的固定节点保持视口隔离，有有效祖先时继续消费祖先缩放链与裁剪。
+- **双后端与运行时**：CPU/GPU 继续共同消费同一份 `DisplayList`，不新增通用 `Affine` 绘制命令或后端分支；无窗口运行时消费最终命中与 `stacking_order`。相关测试与双后端命令均退出码 `0` 且日志无 `GpuUnavailable`，但本轮日志未记录具体 CPU/GPU 最大通道差，因此不声称通道差为 `0`。
+- **数值安全与确定性**：`MAX_TRANSFORM_SCALE = 1_000_000.0`、`MAX_CHAIN_SCALE = 1_000_000_000_000.0`、`MAX_CHAIN_OFFSET = MAX_LAYOUT_EXTENT as f64 * 16.0`；`Scale` 非有限分量归 `1.0`，`transform_origin` 非有限分量归 `0.0`，有限值按各自界限钳制，`-0.0` 归 `0.0`；零视口、极值、负缩放、零缩放与 16 层混合链保持有限、确定、无 panic。
+- **安全与依赖红线**：工作区 `unsafe_code = "deny"` 保持；未新增 `unsafe`、crate、第三方依赖、反向 DAG 边、运行期 CSS 解析器、JIT/VM/GC 或通用 `Affine` 绘制命令；`rgui-workspace-checks` `9 passed` 与元数据 `11/11` 共同验证依赖及渲染约束。
+
+### 28.3 OpenSpec、任务、计划与一致性说明
+
+- 活动变更 `openspec/changes/layout-transform-scale-origin-foundation/` 包含 `15` 份 delta specs，合计 `247 Requirements / 281 Scenarios`；已批准且冻结的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 正文保持可审批状态未修改。
+- `openspec validate layout-transform-scale-origin-foundation --strict --no-interactive` 退出码 `0`，输出 `Change 'layout-transform-scale-origin-foundation' is valid`。
+- `openspec/changes/layout-transform-scale-origin-foundation/tasks.md` 全部 `21/21` 项已勾选；Superpowers 计划 `docs/superpowers/plans/2026-12-31-layout-transform-scale-origin-foundation.md` 全部 `33/33` 个步骤已勾选。
+- ECC 审查报告 `docs/superpowers/reviews/2026-12-31-layout-transform-scale-origin-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2026-12-31-layout-transform-scale-origin-foundation-consistency.md` 均记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（当前版本 `1.15`）与本节已同步 `scale`、`transform-origin`、数值限制、最终轴对齐变换链与剩余完整 CSS transform 边界；蓝图历史行保留对应历史时点语义。
+- 本轮尚未同步主规格、尚未归档 `layout-transform-scale-origin-foundation`、尚未创建分支、尚未提交或推送；交付审批仍需用户明确批准。
+
+### 28.4 环境提示与能力边界
+
+- 外部依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有第三方依赖链提示，不影响编译、Clippy 或测试退出码。
+- 本轮 `design_change = false`、`ui = false`，未启用 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍检查（`a11y_checked = false`）。
+- 第 14 条垂直切片测试与第 15 条双后端命令均无 `GpuUnavailable`，但未使用 `--nocapture` 记录具体 CPU/GPU 最大通道差；交付证据不包含“通道差为 `0`”的结论。
+- 本轮完成的是受限静态 `scale`、`transform-origin` 与轴对齐变换链基础，不代表完整 CSS transform；`rotate`、`skew`、多函数、百分比/`calc()`、三维变换、通用 `Affine` 与完整 CSS transform 仍属后续，动画、完整固定包含块条件、其余层叠上下文、grid、增量布局与完整无障碍亦未实现。
+- 第 1–27 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前交付判断以第 28 节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

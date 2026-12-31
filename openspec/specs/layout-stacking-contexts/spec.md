@@ -47,24 +47,6 @@
 - **WHEN** 执行工作区依赖策略、元数据检查与源码静态检查
 - **THEN** 依赖拓扑仍向下无环，组件直接依赖集合未扩张，不出现 `unsafe`、动态解释器、JIT 或 GC 依赖
 
-### Requirement: 根节点、显式整数或有效 transform 节点建立层叠上下文
-根节点 SHALL 始终建立根层叠上下文，且自身 `z-index` 不参与父级排序。非根节点 SHALL 在归一化 `z_index` 为 `ZIndex::Integer(_)` 或 `Style.transform.is_some()` 时建立独立层叠上下文；`ZIndex::Auto`、缺省 `z-index` 且无有效 `transform` 的节点 SHALL NOT 仅因定位或溢出裁剪建立上下文。`Position::Fixed` 与 `Position::Sticky` 本身不创建上下文，`overflow` 也不创建上下文；由有效 `transform` 触发且 `z_index == ZIndex::Auto` 的上下文 SHALL 留在正常流组并作为原子成员参与父级排序。`LayoutNode.stacking_context` SHALL 公开反映该归一化判定。
-
-#### Scenario: 根节点与显式整数保持上下文
-
-- **WHEN** 根节点分别使用缺省 `z-index`、`auto` 与显式整数，非根节点设置不同显式整数 `z-index`
-- **THEN** 根节点 `stacking_context` 始终为 `true` 且自身值不改变子级排序；每个显式整数非根节点建立独立上下文并按其整数分组
-
-#### Scenario: Auto transform 建立原子上下文
-
-- **WHEN** 两个非根节点均使用 `z-index: auto`，其中一个使用显式 `translate(0, 0)` 或非零有效 `transform`，另一个未声明 `transform`
-- **THEN** 有效 `transform` 节点 `stacking_context = true` 且成为正常流组中的原子上下文，缺省节点保持 `stacking_context = false`
-
-#### Scenario: 固定、粘性与 overflow 本身不建上下文
-
-- **WHEN** 非根节点仅设置 `position: fixed`、`position: sticky` 或 `overflow: clip|hidden|scroll|auto`，且没有显式整数 `z-index` 或有效 `transform`
-- **THEN** 其 `stacking_context` 为 `false`，不因定位或溢出模式额外创建层叠上下文
-
 ### Requirement: 层叠上下文内部按负、正常、正三组稳定排序与 Auto 原子化
 每个层叠上下文 SHALL 在内部按负整数 `z-index`、正常流组、正整数 `z-index` 的顺序排列后代。同组同值成员 SHALL 按源树先序稳定决胜；有效 `transform` 的 `Auto` 上下文 SHALL 作为正常流组中的单个原子成员参与父上下文排序。显式整数子上下文 SHALL 按其整数所属组参与父级排序，内部成员顺序不泄漏到父级。
 
@@ -91,49 +73,62 @@
 - **WHEN** 父子节点均具有显式整数 `z-index`，子上下文包含与父级兄弟冲突的内部负数或正数后代
 - **THEN** 子上下文整体按父级可见的整数排序，内部后代不参与父级层叠分布，`stacking_order` 与旧基线一致
 
-### Requirement: z-index 与有效 transform 不改变布局、滚动、粘性、裁剪和树关系
-`z-index`、有效 `transform` 及其触发的层叠上下文 SHALL NOT 改变正常流、节点尺寸、flex 分配、margin、padding、`order`、节点 ID、父子关系、`children` 顺序、`source_path`、滚动范围、滚动偏移或粘性求解输入。有效 `transform` 可改变包含块候选、祖先视觉累计、裁剪与层叠元数据，但 SHALL 继续通过最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order` 表达结果；裁剪上下文与层叠上下文保持独立。
+### Requirement: 根节点、显式整数或有效 transform/Scale 节点建立层叠上下文（版本 1.15）
+根节点 SHALL 始终建立层叠上下文。非根节点在归一化 `z_index == ZIndex::Integer(_)` 或原始 `Style.transform.is_some()` 时建立上下文，后者包含 `Translate`、`Scale`、显式零值、负缩放和零缩放。仅设置 `Style.transform_origin`、`Position::Sticky` 或任意 `overflow` 不建立层叠上下文；缩放是否可见不改变上下文判定。
 
-#### Scenario: 层叠与 transform 保持布局和滚动不变量
+#### Scenario: 零缩放和负缩放建立上下文
 
-- **WHEN** 对同一视图分别调整 `z-index`、添加有效 `transform` 或显式零平移，并包含滚动、粘性与 flex 布局
-- **THEN** 除允许的包含块/最终视觉/裁剪/层叠结果外，正常流几何、树关系、`source_path`、`z_index`、滚动范围与偏移和粘性求解输入逐项保持不变
+- **WHEN** 两个 `z-index: auto` 非根节点分别声明 `scale(0)` 与 `scale(-2, 1)`，另一个只声明 `transform-origin`
+- **THEN** 前两者 `stacking_context = true`，后者 `stacking_context = false`；三者 `z_index` 均保持 `Auto`
 
-#### Scenario: 裁剪上下文不替代层叠上下文
+#### Scenario: 有效 Scale 与整数 z-index 组合
 
-- **WHEN** 节点仅设置 `overflow: hidden|clip|scroll|auto` 与有效 `transform` 但没有整数 `z-index`
-- **THEN** 其层叠上下文仅由有效 `transform` 触发，裁剪规则独立计算，不因 `overflow` 生成额外层叠边界
+- **WHEN** 缩放节点同时声明整数 `z-index` 并与同值兄弟重叠
+- **THEN** 上下文按该整数进入负/正常/正组，同值按源树先序，缩放不改变组别或决胜顺序
 
-### Requirement: 显示列表与命中测试共享最终 stacking_order 与最终几何
-`display_list` 与 `hit_test` SHALL 仅消费布局树已确定的最终 `border_box`、`content_box`、`clip_rect`、`visible` 与 `stacking_order`，不得重新读取样式或重算层叠上下文、包含块、裁剪与平移。显示命令顺序与命中优先级 SHALL 共同遵循最终 `stacking_order`；被裁剪或不可见的节点 SHALL 无命令且不可命中，同层叠优先级命中规则与既有契约一致。
+### Requirement: z-index 与有效 transform/Scale 不改变未缩放布局求解（版本 1.15）
+`z_index` 与有效 Translate/Scale SHALL NOT 改变正常流、尺寸、flex、margin、padding、节点关系、`children` 顺序、`source_path`、滚动范围/偏移、粘性求解输入、绝对/固定未缩放包含块或布局入口。缩放只改变最终视觉几何与裁剪，包含块仍取未缩放 `content_box`；`transform_origin` 单独存在不得改变层叠或布局。
 
-#### Scenario: 原子上下文显示与命中一致
+#### Scenario: 缩放与层叠变化不扰动未缩放输入
 
-- **WHEN** 一个有效 `transform` 的 `Auto` 原子上下文包含重叠的正负整数后代与裁剪后代，外部存在重叠兄弟，并调用 `display_list` 与 `hit_test`
-- **THEN** 显示与命中均遵循最终 `stacking_order` 与最终有效几何，外部兄弟不能抢占原子上下文内部顺序，不可见后代无命令且不可命中
+- **WHEN** 仅修改节点的 `z-index`、`transform` 为 Scale 或改变 `transform_origin`
+- **THEN** 正常流、布局尺寸、滚动/粘性求解输入和包含块逐项不变，层叠与最终缩放结果按规则更新
 
-#### Scenario: 视觉移动不改变层叠决策
+#### Scenario: 原点声明基线保持普通流
 
-- **WHEN** 节点通过显式零平移、非零平移、固定定位或粘性视觉位移改变最终视觉位置，但没有改变 `z-index` 或上下文身份
-- **THEN** 显示列表与命中只按布局树写入的最终顺序和几何消费，不根据视觉位置重新排序或重新累计位移
+- **WHEN** 非根节点只添加 `transform-origin` 且无其他层叠上下文条件
+- **THEN** 上下文、布局、滚动、粘性和树关系均与缺省一致
 
-### Requirement: 缺省 transform 与显式零平移保持可区分的先序基线
-在中性 `z-index` 且无定位隔离场景下，缺省 `Style.transform = None` SHALL 保持既有源树先序与渲染基线。显式 `Transform::Translate { x: 0.0, y: 0.0 }` SHALL 保持正常流与最终视觉位置不变，但因 `Style.transform.is_some()` 建立原子层叠上下文并改变组合排序边界。缺省 `z-index` 与显式 `ZIndex::Auto` 在相同 `transform` 状态下 SHALL 保持等价。
+### Requirement: 显示列表与命中测试共享缩放后最终 stacking_order 与最终几何（版本 1.15）
+`display_list` 与 `hit_test` SHALL 只消费最终 `stacking_order`、缩放/原点归一化后的 `border_box`/`content_box`、缩放祖先求交后的 `clip_rect` 与 `visible`。零缩放轴节点不可见且不可命中；负缩放按归一化覆盖区参与；裁剪边距按先本地扩展再缩放消费。两查询不得重新解析 transform/origin 或重算祖先链。
 
-#### Scenario: 缺省与显式 Auto 等价
+#### Scenario: 负缩放原子上下文内显示与命中一致
 
-- **WHEN** 在无有效 `transform` 的既有垂直切片中分别使用缺省 `z-index` 与显式 `z-index: auto`
-- **THEN** 两次布局的 `stacking_context`、`stacking_order`、裁剪、可见性、显示、命中与 CPU/GPU 像素基线完全一致
+- **WHEN** 一个负缩放 `Auto` 原子上下文包含正负 z-index 后代与裁剪区，外层有重叠兄弟
+- **THEN** 显示顺序与命中优先级共同遵循最终 `stacking_order`，覆盖区使用归一化缩放几何，内部后代不逃逸
 
-#### Scenario: 零平移保持几何但改变原子边界
+#### Scenario: 零缩放节点不参与显示和命中
 
-- **WHEN** 对比缺省 `transform` 与显式 `translate(0, 0)` 的节点及其负/正后代，节点视觉几何不变
-- **THEN** 缺省节点保持非上下文并按旧先序参与排序；显式零平移节点作为原子正常流上下文保护内部后代不逃逸，二者上下文与组合排序结果明确不同
+- **WHEN** 后代节点自身或父级具有零缩放轴
+- **THEN** 对应节点最终 `visible = false`、无可见显示命令且命中测试跳过，不因零面积产生 panic 或错误命中
 
-### Requirement: 文档与蓝图记录版本 1.14 层叠上下文迭代边界
-实现完成后，系统 SHALL 更新 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 第 6.1/6.4 节与成熟度/版本表、`docs/verification.md`，准确记录根节点、显式整数与有效 `transform` 的上下文条件、`Auto` 原子化、负/正常/正三组排序、缺省与零平移差异、固定/粘性定位自身不建上下文、`overflow` 不建上下文、显示/命中共用、版本 `1.14` 及真实命令结果。文档 SHALL 移除“`translate` 不创建层叠上下文”“完整 transform 触发层叠上下文尚未实现”等过期条款，并保留完整 CSS 绘制阶段、`opacity`/`isolation`/`filter`/`contain`、完整 `transform` 与平台能力等非目标。
+### Requirement: 缺省 transform 与显式零平移/零缩放保持可区分基线（版本 1.15）
+`Style.transform = None` 与显式 `Translate { x: 0.0, y: 0.0 }`、`Scale { x: 0.0, y: 0.0 }`、负缩放及非单位缩放 SHALL 保持可区分内部语义；仅前者的 `z-index: auto` 不触发上下文，后四者按有效 transform 处理。缺省节点源码先序与既有负/正常/正稳定排序不得回归。
 
-#### Scenario: 文档与 1.14 层叠证据一致
+#### Scenario: 显式零缩放区别于缺省
 
-- **WHEN** 实现完成后核对语言、几何、架构、蓝图、成熟度/版本表与验证记录
-- **THEN** 文档一致说明有效 `transform` 上下文、`Auto` 原子性、整数排序、固定/粘性与溢出边界、版本 `1.14` 和真实双后端证据，且无过期未实现声明
+- **WHEN** 两个重叠兄弟结构相同，其中一方 `scale(0)`，另一方 `transform: None`
+- **THEN** 二者正常流相同，但零缩放节点建立原子上下文、无可见面积且不命中，缺省节点保持普通先序基线
+
+#### Scenario: 负缩放改变覆盖区但不改变先序决胜
+
+- **WHEN** 两个同 z-index 兄弟分别缺省与负缩放并重叠
+- **THEN** 排序决胜仍依据源树先序，命中仅在缩放后有效覆盖区按该顺序返回最上层可见节点
+
+### Requirement: 文档与蓝图记录版本 1.15 层叠上下文迭代边界
+实现完成后，系统 SHALL 更新语言、几何、架构、蓝图（6.1/6.4 与成熟度/版本表）和验证文档，记录 Scale 与零/负缩放进入层叠上下文、`transform_origin` 不触发上下文、缺省与显式零值差异、缩放后显示/命中一致与版本 `1.15` 的真实结果，并保留完整 CSS transform 等非目标。
+
+#### Scenario: 文档与 1.15 规格一致
+
+- **WHEN** 实现后核对层叠、几何与验证文档
+- **THEN** 文档一致说明 1.15 上下文判定、缩放查询与实测结果，无过期的“Scale 未实现”声明
