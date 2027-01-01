@@ -686,9 +686,22 @@ impl<'a> CssParser<'a> {
             let after_name = &rest[name_end..];
             let supported_name = matches!(
                 name,
-                "translate" | "scale" | "rotate" | "skew" | "skewX" | "skewY" | "matrix"
+                "translate"
+                    | "translateX"
+                    | "translateY"
+                    | "scale"
+                    | "scaleX"
+                    | "scaleY"
+                    | "rotate"
+                    | "skew"
+                    | "skewX"
+                    | "skewY"
+                    | "matrix"
             );
             if !supported_name || !after_name.starts_with('(') {
+                if let Some(error) = self.transform_axis_name_error(value) {
+                    return Err(error);
+                }
                 let lower_name = name.to_ascii_lowercase();
                 if lower_name == "matrix"
                     && after_name
@@ -711,7 +724,7 @@ impl<'a> CssParser<'a> {
                     return Ok(vec![self.parse_transform(value)?]);
                 }
                 return Err(self.error(format!(
-                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号"
+                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/translateX/translateY/scale/scaleX/scaleY/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号"
                 )));
             }
 
@@ -777,6 +790,9 @@ impl<'a> CssParser<'a> {
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
         let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if let Some(error) = self.transform_axis_name_error(trimmed) {
+            return Err(error);
+        }
         if let Some(rest) = trimmed.strip_prefix("matrix(") {
             let (a, b, c, d, tx, ty) = self.parse_transform_matrix(rest, value)?;
             return Ok(TransformSpec::Matrix { a, b, c, d, tx, ty });
@@ -867,6 +883,32 @@ impl<'a> CssParser<'a> {
                 )));
             }
         }
+        if let Some(rest) = trimmed.strip_prefix("translateX(") {
+            let x =
+                self.parse_transform_axis_argument(rest, value, "translateX", |raw, full| {
+                    self.parse_translate_coordinate(raw, full)
+                })?;
+            return Ok(TransformSpec::Translate { x, y: 0.0 });
+        }
+        if let Some(rest) = trimmed.strip_prefix("translateY(") {
+            let y =
+                self.parse_transform_axis_argument(rest, value, "translateY", |raw, full| {
+                    self.parse_translate_coordinate(raw, full)
+                })?;
+            return Ok(TransformSpec::Translate { x: 0.0, y });
+        }
+        if let Some(rest) = trimmed.strip_prefix("scaleX(") {
+            let x = self.parse_transform_axis_argument(rest, value, "scaleX", |raw, _| {
+                self.parse_plain_decimal(raw, "transform scaleX")
+            })?;
+            return Ok(TransformSpec::Scale { x, y: 1.0 });
+        }
+        if let Some(rest) = trimmed.strip_prefix("scaleY(") {
+            let y = self.parse_transform_axis_argument(rest, value, "scaleY", |raw, _| {
+                self.parse_plain_decimal(raw, "transform scaleY")
+            })?;
+            return Ok(TransformSpec::Scale { x: 1.0, y });
+        }
         if let Some(rest) = trimmed.strip_prefix("scale(") {
             let Some(body) = rest.strip_suffix(')') else {
                 return Err(self.error(format!("非法 transform 语法 '{value}'")));
@@ -904,6 +946,74 @@ impl<'a> CssParser<'a> {
             None => 0.0,
         };
         Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn transform_axis_name_error(&self, value: &str) -> Option<syn::Error> {
+        const AXIS_FUNCTIONS: [&str; 4] = ["translateX", "translateY", "scaleX", "scaleY"];
+        let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        AXIS_FUNCTIONS.iter().find_map(|axis| {
+            let prefix = trimmed.get(..axis.len())?;
+            if !prefix.eq_ignore_ascii_case(axis) {
+                return None;
+            }
+            let suffix = &trimmed[axis.len()..];
+            if trimmed.starts_with(axis) && suffix.starts_with('(') {
+                return None;
+            }
+            let message = if !trimmed.starts_with(axis) {
+                format!(
+                    "非法 transform {axis} 函数语法 '{value}'，函数名必须严格区分大小写并仅支持小写 {axis}(...)"
+                )
+            } else if suffix.starts_with(|character: char| character.is_ascii_whitespace())
+                && suffix
+                    .trim_start_matches(|character: char| character.is_ascii_whitespace())
+                    .starts_with('(')
+            {
+                format!(
+                    "非法 transform {axis} 函数语法 '{value}'，函数名必须紧邻左括号 \"(\"，不能有空白"
+                )
+            } else {
+                format!(
+                    "非法 transform {axis} 函数语法 '{value}'，必须为小写 {axis}(...)，函数名必须紧邻左括号且严格区分大小写"
+                )
+            };
+            Some(self.error(message))
+        })
+    }
+
+    fn parse_transform_axis_argument(
+        &self,
+        rest: &str,
+        full_value: &str,
+        axis: &str,
+        parser: impl FnOnce(&str, &str) -> syn::Result<f32>,
+    ) -> syn::Result<f32> {
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!(
+                "非法 transform {axis} 语法 '{full_value}'，缺少右括号、括号或额外 token"
+            )));
+        };
+        if body.contains('(') || body.contains(')') {
+            return Err(self.error(format!(
+                "非法 transform {axis} 语法 '{full_value}'，不允许嵌套括号、表达式或额外 token"
+            )));
+        }
+        if body.contains(',') {
+            return Err(self.error(format!(
+                "非法 transform {axis} 参数数量 '{full_value}'，只接受恰好 1 个无逗号参数"
+            )));
+        }
+        let trimmed_body = body.trim_matches(|character: char| character.is_ascii_whitespace());
+        if trimmed_body.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform {axis} 参数为空 '{full_value}'，必须提供恰好 1 个参数"
+            )));
+        }
+        parser(trimmed_body, full_value).map_err(|error| {
+            self.error(format!(
+                "非法 transform {axis} 参数 '{full_value}'：{error}"
+            ))
+        })
     }
 
     fn parse_transform_skew_axis(

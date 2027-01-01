@@ -1,0 +1,59 @@
+error: 非法 transform translateX 参数为空 'translateX()'，必须提供恰好 1 个参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translateX(); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateY 参数为空 'translateY( )'，必须提供恰好 1 个参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: translateY( ); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 参数数量 'translateX(10px, 0px)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px, 0px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateY 参数数量 'translateY(0px, 10px)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: translateY(0px, 10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleX 参数数量 'scaleX(2, 1)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2, 1); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleY 参数数量 'scaleY(1, 2)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(1, 2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 参数数量 'translateX(10px,)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px,); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleX 参数数量 'scaleX(2,)'，只接受恰好 1 个无逗号参数
+ --> tests/ui/fail/style_transform_axis_functions_arguments.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2,); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateY 参数数量 'translateY(,,)'，只接受恰好 1 个无逗号参数
+  --> tests/ui/fail/style_transform_axis_functions_arguments.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform: translateY(,,); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleY 参数数量 'scaleY(,2)'，只接受恰好 1 个无逗号参数
+  --> tests/ui/fail/style_transform_axis_functions_arguments.rs:11:33
+   |
+11 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(,2); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

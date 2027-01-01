@@ -34,7 +34,7 @@ error: 非法 transform 单轴函数 'skewY(20deg)' 不能作为独立 CSS 属�
 7 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10deg); skewY(20deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform 列表函数 'skewX(10deg) skewY(20deg) extra'，仅支持小写 translate/scale/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号
+error: 非法 transform 列表函数 'skewX(10deg) skewY(20deg) extra'，仅支持小写 translate/translateX/translateY/scale/scaleX/scaleY/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号
  --> tests/ui/fail/style_transform_skew_axis_syntax.rs:8:33
   |
 8 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10deg) skewY(20deg) extra; }" };

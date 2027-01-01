@@ -1,0 +1,38 @@
+error: 非法 transform 列表分隔 'translateX(10px)scaleY(2)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px)scaleY(2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'scaleX(2)translateY(10px)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2)translateY(10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'translateX(10px), scaleY(2)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px), scaleY(2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'translateX(10px)  ,  scaleY(2)'，禁止逗号、空项或尾随逗号
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px)  ,  scaleY(2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表函数 'translateX(10px) scaleY(2) extra'，仅支持小写 translate/translateX/translateY/scale/scaleX/scaleY/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10px) scaleY(2) extra; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表数量 'translate(1px, 0px) translateX(2px) translateY(3px) scale(2) scaleX(3) scaleY(4) rotate(5deg) matrix(1, 0, 0, 1, 0, 0) scaleX(1)'，最多支持 8 个函数
+ --> tests/ui/fail/style_transform_axis_functions_list.rs:7:33
+  |
+7 |       let _ = rgui_lang::style! { "
+  |  _________________________________^
+8 | |         .bad { transform: translate(1px, 0px) translateX(2px) translateY(3px) scale(2) scaleX(3) scaleY(4) rotate(5deg) matrix(1, 0...
+9 | |     " };
+  | |_____^

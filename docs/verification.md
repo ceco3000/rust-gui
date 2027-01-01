@@ -1344,6 +1344,63 @@ scripts/check-target-size.sh
 - 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
 - 第 1–32 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 34. 2027-01-01：受限静态二维 translateX/translateY/scaleX/scaleY 单轴函数（1.21）
+
+### 34.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾后于最终门禁真实执行；原始命令输出与退出码位于 `/tmp/rgui-transform-axis-functions-verify-20270101-delivery/`，文档尾部去重后的复跑日志为同目录 `*.rerun.log`：
+
+```bash
+openspec validate layout-transform-axis-functions-foundation --strict --no-interactive
+openspec validate --specs --strict --json --no-interactive
+openspec validate --specs --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-graphics-cpu --test transform_axis_functions
+cargo test -p rgui-graphics-gpu --test transform_axis_functions -- --nocapture
+cargo test -p rgui-runtime --test transform_axis_functions
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `openspec validate layout-transform-axis-functions-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-axis-functions-foundation' is valid`；活动变更包含 `6` 份 delta specs。
+- `openspec validate --specs --strict --json --no-interactive`：退出码 `1`，`26/27` 项通过；唯一失败是既有历史规格 `layout-flex-wrap` 的 `requirements[8]`、`requirements[11]` 超过 500 字符的 `WARNING`，本轮未改写历史规格。
+- `openspec validate --specs --no-interactive`：退出码 `0`，输出 `Totals: 27 passed, 0 failed (27 items)`，历史 `layout-flex-wrap` 仍显示两条 `WARNING`。
+- `cargo fmt --all -- --check`：最终退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint；仅保留既有第三方依赖 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：最终退出码 `0`，`165` 个 test-result 分组、`726 passed / 0 failed / 0 ignored`；trybuild 夹具 `17 pass / 223 fail`，`compile_fail` 驱动测试 `1 passed / 0 failed`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`11` 个 test-result 分组、`22 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-graphics-cpu --test transform_axis_functions`：退出码 `0`，`5 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-graphics-gpu --test transform_axis_functions -- --nocapture`：退出码 `0`，`5 passed / 0 failed / 0 ignored`，日志无 `SKIP`/`GpuUnavailable`，真实执行 GPU 渲染断言。
+- `cargo test -p rgui-runtime --test transform_axis_functions`：退出码 `0`，`2 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`；该入口不打印像素通道差，不据此声称通道差。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`，`Cargo.toml` 与 `Cargo.lock` 无变化。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `scripts/check-target-size.sh`：退出码 `0`，首次最终门禁为 `2.00 GiB（2142965760 bytes）`、文档去重后复跑为 `2.00 GiB（2143129600 bytes）`，均不超过限额 `4.66 GiB（5000000000 bytes）`。
+
+### 34.2 失败、修复与最终复跑事实
+
+- 首轮 `cargo fmt --all -- --check` 退出码 `1`，新增测试与 `rgui-macros/src/css.rs` 存在格式差异；执行 `cargo fmt --all` 后复跑退出码 `0`，未改动无关文件。
+- 首轮 `cargo test --workspace --all-features` 退出码 `101`，`rgui-workspace-checks::transform_rotate_docs` 断言 `docs/language-subset.md` 缺少历史版本标记 `1.16`；在版本历史中补回 `1.16` 旋转仿射及精确凸裁剪基线后，`cargo test -p rgui-workspace-checks` 与全量测试均复跑退出码 `0`，上述最终统计以复跑结果为准。
+- `cargo test --workspace --all-features` 日志中本轮新增专项全部通过：宏 `2` 项、语义 `4` 项、元数据 `3` 项、数值 `3` 项、几何 `2` 项、奇异 `2` 项、文档守卫 `3` 项；CPU `5` 项、GPU `5` 项、runtime `2` 项；新增 trybuild pass `1` 个与 fail `6` 组全部为 `ok`，旧列表/切变夹具仅同步诊断白名单 `.stderr`。
+- `openspec validate --specs --strict --json --no-interactive` 的历史严格警告保留在 34.1，不将严格校验伪报为通过；活动变更严格校验与全量非严格规格校验通过。
+- GPU 专项测试仅在真实 `RenderError::GpuUnavailable(reason)` 时可显式输出 `SKIP`，其他初始化错误不得视为通过；本轮最终日志未出现 `SKIP`/`GpuUnavailable`，真实执行 GPU 渲染断言。
+- 删除第 34 节尾部重复的旧骨架标题后，按序复跑全量工作区测试、`rgui-workspace-checks`、五组历史文档守卫、GPU 专项、垂直切片、`cargo fmt --all -- --check`、Clippy、`git diff --check` 与 `scripts/check-target-size.sh`，退出码均为 `0`，统计与上文一致（`726 passed`、`22 passed`、GPU `5 passed`）。
+
+### 34.3 实现、兼容与安全边界
+
+- **编译期语法与映射**：`style!` 严格区分大小写并紧邻 `(` 解析 `translateX(a)`/`translateY(b)`/`scaleX(a)`/`scaleY(b)`，恰好接受一个无逗号有限参数；分别映射到既有 `Transform::Translate { x: a, y: 0.0 }`、`Transform::Translate { x: 0.0, y: b }`、`Transform::Scale { x: a, y: 1.0 }`、`Transform::Scale { x: 1.0, y: b }`，列表项生成既有 `TransformFunction::Translate`/`TransformFunction::Scale`；保持 `translateX(a) == translate(a) == translate(a, 0)`、`translateY(b) == translate(0, b)`、`scaleX(a) == scale(a, 1)`、`scaleY(b) == scale(1, b)`，单参数 `scale(a)` 仍为 `(a, a)`，不新增公开变体、字段或运行期 CSS 解析器。
+- **列表、原点、祖先与元数据**：1 至 8 项列表继续按 `F1 ∘ ... ∘ Fn`（`acc.after`）保序，整表只应用一次 `T(origin) ∘ M ∘ T(-origin)`，祖先传播保持 `parent ∘ own`；显式 `translateX(0px)`、`translateY(0px)`、`scaleX(0)`、`scaleY(0)`、`scaleX(1)`、`scaleY(1)` 保持 `Some` 与有效 transform 身份，单函数兼容字段投影、多函数回退及正常流/flex/滚动/定位输入不变均按既有规则验证。
+- **数值、几何与交互**：平移归一保持非有限归 `0.0`、有限钳制 `f32::MAX / 4.0`、负零归 `+0.0`；缩放归一保持非有限归 `1.0`、有限钳制 `±1_000_000.0`、负零归 `+0.0`。非奇异节点生成精确 `border_polygon`/`content_polygon`/`clip_polygon` 与保守 AABB，显示命令保持局部矩形与单一最终仿射，圆角/描边使用局部逆仿射 SDF，命中按精确裁剪后逆仿射到本地半开边框盒；`scaleX(0)`/`scaleY(0)`、任意项或祖先组合奇异、近奇异、映射溢出或退化时公开几何有限确定、`inverse()` 为 `None`、不可见、无显示命令、不可命中且无 panic。
+- **后端与安全红线**：CPU/GPU 与无窗口运行时消费同一显示契约，无 GPU 专用 `translateX`/`translateY`/`scaleX`/`scaleY` 分支、无 uniform/storage 布局变化，`UNIFORM_SIZE = 112` 不变；无新增第三方依赖、无依赖清单或锁文件变化、无 `unsafe`、无运行期 CSS/几何解析器、无 JIT/VM/GC。成熟库评估覆盖 `cssparser`、`lightningcss`、`euclid` 与 `kurbo`，结论均为“不引入”，自研边界仅为复用既有过程宏、坐标/十进制解析、`Affine2D` 与凸裁剪并新增四个编译期单参数分派。
+- **夹具与文档**：新增 `style_transform_axis_functions_valid` pass 样例与六组 `style_transform_axis_functions_{arguments,case,list,numeric,syntax,units}` fail 矩阵；旧 `style_transform_list_extra_token`、`style_transform_list_invalid_function` 与 `style_transform_skew_axis_syntax` 仅同步诊断合法白名单，未删除或放宽旧边界；`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节统一到 `1.21`，保留错误大小写、函数名空白、其他单位、百分比、`calc()`、`matrix3d`、三维变换、独立 perspective、`clip-path`、动画与过渡、完整 CSS transform、运行期 CSS 解析器、新依赖、`unsafe` 与 JIT/GC 剩余非目标。
+- 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
+- 第 1–33 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果
