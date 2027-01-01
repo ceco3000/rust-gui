@@ -1,0 +1,5 @@
+error: 非法 transform matrix 函数语法 'Matrix(1, 0, 0, 1, 0, 0)'，函数名必须为小写 matrix(...)
+ --> tests/ui/fail/style_transform_matrix_uppercase.rs:3:9
+  |
+3 |         ".bad { transform: Matrix(1, 0, 0, 1, 0, 0); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

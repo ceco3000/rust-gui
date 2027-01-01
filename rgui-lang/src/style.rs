@@ -23,6 +23,22 @@ pub(crate) fn normalize_transform_translate_component(value: f32) -> f32 {
     }
 }
 
+pub(crate) fn normalize_transform_matrix_component(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        let clamped = value.clamp(
+            -MAX_TRANSFORM_TRANSLATE_COMPONENT,
+            MAX_TRANSFORM_TRANSLATE_COMPONENT,
+        );
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else {
+        fallback
+    }
+}
+
 pub(crate) fn normalize_transform_scale_component(value: f32) -> f32 {
     if value.is_finite() {
         let clamped = value.clamp(
@@ -169,20 +185,59 @@ pub enum Inset {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Transform {
-    Translate { x: f32, y: f32 },
-    Scale { x: f32, y: f32 },
-    Rotate { degrees: f32 },
-    Skew { x_degrees: f32, y_degrees: f32 },
+    Translate {
+        x: f32,
+        y: f32,
+    },
+    Scale {
+        x: f32,
+        y: f32,
+    },
+    Rotate {
+        degrees: f32,
+    },
+    Skew {
+        x_degrees: f32,
+        y_degrees: f32,
+    },
+    Matrix {
+        a: f32,
+        b: f32,
+        c: f32,
+        d: f32,
+        tx: f32,
+        ty: f32,
+    },
     List(TransformList),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TransformFunction {
-    Translate { x: f32, y: f32 },
-    Scale { x: f32, y: f32 },
-    Rotate { degrees: f32 },
-    Skew { x_degrees: f32, y_degrees: f32 },
+    Translate {
+        x: f32,
+        y: f32,
+    },
+    Scale {
+        x: f32,
+        y: f32,
+    },
+    Rotate {
+        degrees: f32,
+    },
+    Skew {
+        x_degrees: f32,
+        y_degrees: f32,
+    },
+    Matrix {
+        a: f32,
+        b: f32,
+        c: f32,
+        d: f32,
+        tx: f32,
+        ty: f32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -218,6 +273,14 @@ fn normalize_transform_function(function: TransformFunction) -> TransformFunctio
         } => TransformFunction::Skew {
             x_degrees: normalize_transform_skew_degrees(x_degrees),
             y_degrees: normalize_transform_skew_degrees(y_degrees),
+        },
+        TransformFunction::Matrix { a, b, c, d, tx, ty } => TransformFunction::Matrix {
+            a: normalize_transform_matrix_component(a, 1.0),
+            b: normalize_transform_matrix_component(b, 0.0),
+            c: normalize_transform_matrix_component(c, 0.0),
+            d: normalize_transform_matrix_component(d, 1.0),
+            tx: normalize_transform_matrix_component(tx, 0.0),
+            ty: normalize_transform_matrix_component(ty, 0.0),
         },
     }
 }

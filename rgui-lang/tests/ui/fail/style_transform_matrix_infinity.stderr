@@ -1,0 +1,5 @@
+error: 非法 transform matrix 数值 'infinity'
+ --> tests/ui/fail/style_transform_matrix_infinity.rs:3:9
+  |
+3 |         ".bad { transform: matrix(infinity, 0, 0, 1, 0, 0); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

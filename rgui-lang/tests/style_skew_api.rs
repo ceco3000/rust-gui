@@ -32,6 +32,7 @@ fn transform_skew_surface_keeps_traits_and_explicit_zero_identity() {
         Transform::Translate { .. }
         | Transform::Scale { .. }
         | Transform::Rotate { .. }
+        | Transform::Matrix { .. }
         | Transform::List(_) => {
             panic!("expected skew transform")
         }

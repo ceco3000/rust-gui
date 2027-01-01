@@ -55,7 +55,7 @@ fn absent_transform_and_origin_only_publish_none() {
 }
 
 #[test]
-fn single_functions_and_programmatic_singleton_publish_one_item_and_legacy_values() {
+fn single_functions_publish_legacy_values_and_programmatic_singleton_defaults_them() {
     let sheet = style! { "
         .root { width: 260px; height: 180px; align-items: flex-start; }
         .translate_node { position: absolute; left: 10px; top: 10px; width: 40px; height: 30px; transform: translate(7px, -3px); }
@@ -127,7 +127,7 @@ fn single_functions_and_programmatic_singleton_publish_one_item_and_legacy_value
 
     let programmatic = node_by_id(&tree, "programmatic");
     assert_eq!(programmatic.transform_list, Some(singleton));
-    assert_eq!(programmatic.translate, Point::new(4.0, 6.0));
+    assert_legacy_defaults(programmatic);
     assert_eq!(programmatic.transform_origin, Point::new(3.0, 5.0));
     assert_eq!(programmatic.local_to_final, Affine2D::translation(4.0, 6.0));
 }

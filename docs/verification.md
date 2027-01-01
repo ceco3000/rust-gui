@@ -1232,6 +1232,68 @@ scripts/check-target-size.sh
 - 变更仍为活动状态；`tasks.md` `5.5` 与计划最终步骤的勾选表示实现、验证、审查与一致性证据闭环已就绪，其所述主规格同步与归档动作仍受后续交付门禁约束，尚未执行。
 - 第 1–30 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 32. 2027-01-01：受限静态二维 matrix 仿射矩阵基础迭代
+
+### 32.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾后于最终门禁真实执行；原始命令、日志与退出码位于 `/tmp/rgui-transform-matrix-verify-20270101-final-gate-3/`：
+
+```bash
+openspec validate layout-transform-matrix-foundation --strict --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-workspace-checks --test transform_matrix_docs --test transform_list_docs
+cargo test -p rgui-workspace-checks --test transform_rotate_docs --test transform_skew_docs
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+cargo test -p rgui-lang --test compile_fail -- --nocapture
+cargo test -p rgui-workspace-checks --test render_consistency -- --nocapture
+cargo audit --no-fetch --stale
+cargo deny check
+```
+
+- `openspec validate layout-transform-matrix-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-matrix-foundation' is valid`。
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示，不是本轮源码告警。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `145` 个 test-result 分组、`667 passed / 0 failed / 0 ignored`，包含文档守卫与 `trybuild` 驱动。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `9` 个 test-result 分组、`16 passed / 0 failed`。
+- `cargo test -p rgui-workspace-checks --test transform_matrix_docs --test transform_list_docs`：退出码 `0`，`transform_matrix_docs` `3 passed / 0 failed`、`transform_list_docs` `1 passed / 0 failed`。
+- `cargo test -p rgui-workspace-checks --test transform_rotate_docs --test transform_skew_docs`：退出码 `0`，各 `1 passed / 0 failed`；1.16/1.17 历史文档守卫在 1.19 文档收尾后保持通过。
+- `rgui-lang/tests/compile_fail.rs`：`compile_fail` 驱动 `1 passed / 0 failed`；`trybuild` 夹具共 `226` 个，实测 `15 pass / 211 fail`，全部符合预期，其中 1.19 新增 3 个 pass 夹具与 22 个 fail 夹具。
+- 矩阵专项测试共 `14` 条，全部退出码 `0`，合计 `45 passed / 0 failed / 0 ignored`：`style_transform_matrix_api` `1`、`style_transform_matrix_macro` `2`、`layout_transform_matrix_affine` `4`、`layout_transform_matrix_containment` `5`、`layout_transform_matrix_geometry` `3`、`layout_transform_matrix_hit` `3`、`layout_transform_matrix_isolation` `2`、`layout_transform_matrix_metadata` `6`、`layout_transform_matrix_numeric` `4`、`layout_transform_matrix_singular` `3`、`rgui-graphics-cpu --test transform_matrix` `2`、`rgui-graphics-gpu --test transform_matrix` `3`、`rgui-runtime --test transform_matrix` `5`、`rgui-vertical-slice --test transform_matrix_render` `2`。
+- GPU 状态：全量测试、专项 GPU 测试与垂直切片日志均未出现 `GpuUnavailable`，GPU 后端实际执行。
+- 实际像素差：`cargo test -p rgui-workspace-checks --test render_consistency -- --nocapture` 退出码 `0`，`2 passed / 0 failed`，打印 `render_consistency max channel difference: 0` 与 `transform matrix render consistency max channel difference: 0`；`rgui-vertical-slice --test transform_matrix_render` 退出码 `0`，`2 passed / 0 failed`，打印 `transform matrix render max channel difference: 1`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`；该入口本身不打印具体最大通道差，因此不作“通道差为 `0`”的断言。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`，无新增依赖、workspace 成员或反向 DAG 边。
+- `git diff --check`：退出码 `0`，无空白错误或冲突标记。
+- `scripts/check-target-size.sh`：退出码 `0`，记录为 `target 正常：1.88 GiB（2018156544 bytes）<= 限额 4.66 GiB（5000000000 bytes）`。
+- `cargo audit --no-fetch --stale`：退出码 `0`，扫描 `166` 个 crate 依赖，输出 `warning: 1 allowed warning found`；既有传递依赖 `paste 1.0.15` 存在未维护警告 `RUSTSEC-2024-0436`，无新增漏洞告警。
+- `cargo deny check`：退出码 `5`，**未通过**；仓库无项目 `deny.toml`，回退默认配置后 `advisories FAILED, bans ok, licenses FAILED, sources ok`，其中许可证失败来自默认配置不接受现有依赖许可证，且包含既有 `paste 1.0.15` 未维护通告。本轮未新增依赖，不将该项记录为通过证据。
+
+### 32.2 实现语义、安全红线与一致性摘要
+
+- **公开 API 与编译期语法**：`rgui-lang` 为 `Transform` 与 `TransformFunction` 新增 `Matrix { a, b, c, d, tx, ty }`，既有变体、字段、重导出与 `Debug + Clone + Copy + PartialEq` 保持；`style!` 在编译期只接受严格小写 `matrix(a, b, c, d, tx, ty)`，恰好六个有限十进制参数，允许可选符号、小数与参数外围 ASCII 空白，拒绝单位、百分比、`calc()`、指数、非有限值、错误逗号/括号、额外 token、大写、`matrix3d` 与列表第 9 项；单矩阵展开 `Transform::Matrix`，列表中的矩阵项展开 `TransformFunction::Matrix`，不引入运行期 CSS 解析器。
+- **归一化与映射**：`rgui-lang` 共享分量归一将有限值钳制到 `±(f32::MAX / 4.0)`，`a`/`d` 非有限回退 `1.0`、`b`/`c`/`tx`/`ty` 非有限回退 `0.0`，负零归正零；`TransformList::new` 与布局直接构造共享同一归一，保持 1–8 项容量与顺序，保留显式单位/零矩阵，不折叠、不去重、不删除。布局将矩阵映射为 `Affine2D { a, b, c, d, tx, ty }`，精确执行 `x' = a*x + c*y + tx`、`y' = b*x + d*y + ty` 并使用 `f64` 中间精度。
+- **顺序、原点与传播**：列表继续按 `acc = acc.after(function)` 从 `Affine2D::IDENTITY` 保序折叠为 `F1 ∘ ... ∘ Fn`，最右函数先作用于点；单个 `Transform::Matrix` 与全部 `Transform::List`（含程序化单项列表）只应用一次 `T(origin) ∘ M ∘ T(-origin)`，仅单个 `Translate` 保留直接平移路径；最终视觉沿祖先链严格按 `parent ∘ own` 生成 `local_to_final`。
+- **元数据与布局隔离**：`LayoutNode.transform_list` 保留单矩阵与列表中矩阵项的顺序；单个 `Transform::Matrix` 及所有 `Transform::List` 的旧标量字段 `translate`/`scale`/`rotate`/`skew_x_degrees`/`skew_y_degrees` 回退默认投影 `(0,0)`/`(1,1)`/`0`/`0`/`0`，不从矩阵分量反推。有效 `transform`、非根原子层叠上下文与包含块候选严格由原始 `Style.transform.is_some()` 决定，覆盖显式单位矩阵与零矩阵；矩阵不写回正常流、尺寸、flex、滚动、粘性、相对偏移与未缩放包含块。
+- **精确几何、奇异降级与命中**：非奇异矩阵产生有限精确 `border_polygon`/`content_polygon`/`clip_polygon` 与保守 AABB；`overflow-clip-margin` 先本地扩展再随矩阵与祖先仿射变换；`visible` 继续依据精确正面积交集、正本地尺寸与非奇异最终仿射。零行列式、近奇异、极端映射溢出以及与列表/祖先组合后不可逆时，公开几何保持有限确定、`inverse()` 为 `None`、`visible = false`、无 panic，显示列表跳过且 `hit_test` 不命中。命中按 `stacking_order` 逆序执行精确 `clip_polygon` → 逆仿射 → 本地边框盒，覆盖反射、切变、非均匀缩放、AABB 角外区域与精确边界。
+- **双后端与安全红线**：CPU/GPU、无窗口运行时与垂直切片继续消费同一显示列表、单一最终仿射与局部圆角/描边 SDF，无 GPU 专用矩阵分支、无新增 uniform/storage 字段或 shader 布局变化，`UNIFORM_SIZE = 112` 不变；未新增 `unsafe`、第三方 crate、依赖清单变化、反向 DAG 边、运行期 CSS/几何解析器、JIT/VM/GC 或动态解释器。
+- **成熟库评估与自研边界**：实现前评估了 `euclid`（MPL-2.0）、`kurbo`（Apache-2.0 OR MIT）、`glam`（MIT OR Apache-2.0 OR Zlib）、`nalgebra`（Apache-2.0）与 `cssparser`（MPL-2.0）：前四者虽活跃成熟，但通用矩阵/曲线 API 与现有 `Affine2D` 的 `f64` 中间精度、有限钳制、相对奇异阈值、精确凸裁剪及 `LayoutNode` 契约不匹配，引入会扩大 API 与依赖；`cssparser` 仅解决字符串解析且需要运行期解析器与令牌化，违背编译期展开红线。结论是复用现有 `Affine2D`、精确凸裁剪与 `rgui-macros` 过程宏，在现有组合层自研，并已将评估写入 `docs/layout-geometry.md`。
+- **夹具迁移与文档**：`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节已更新至 `1.19`；保留 1.18 旧四函数与列表 pass/fail 基线，新增 `style_transform_matrix_single`、`style_transform_matrix_list`、`style_transform_matrix_eight` 三个 pass 样例与 `style_transform_matrix_*`、`style_transform_list_matrix_{comma,ninth,no_whitespace}` 共 22 个 fail 夹具，未删除或放宽旧拒绝用例。仍不支持 `skewX`/`skewY`、百分比参数、`calc()`、三维变换与 `matrix3d`、独立 perspective、`clip-path`、变换栈、动画与过渡及完整 CSS transform 语义。
+
+### 32.3 OpenSpec、任务、审查与门禁状态
+
+- 活动变更 `openspec/changes/layout-transform-matrix-foundation/` 包含 `9` 份 delta specs，合计 `92 Requirements / 100 Scenarios`：`compile-time-language` `10 / 11`、`layout-transform-containment` `8 / 8`、`layout-transform-list-foundation` `12 / 12`、`layout-transform-matrix-foundation` `6 / 13`、`layout-transform-rotate-affine` `14 / 14`、`layout-transform-scale-origin` `8 / 8`、`layout-transform-skew-foundation` `12 / 12`、`layout-transform-translate` `10 / 10`、`layout-tree-foundation` `12 / 12`。已批准且冻结的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 正文未改写。
+- `openspec/changes/layout-transform-matrix-foundation/tasks.md` 的 `21/21` 项与 `docs/superpowers/plans/2027-01-01-layout-transform-matrix-foundation.md` 的 `29/29` 个步骤复选框已按真实完成状态勾选，计划执行状态为“实现、验证、审查与一致性复核已完成；规格同步、归档、提交与推送仍受后续交付门禁约束。”；计划中说明性文字提及的复选框示例保持不变。
+- ECC 审查报告 `docs/superpowers/reviews/2027-01-01-layout-transform-matrix-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2027-01-01-layout-transform-matrix-foundation-consistency.md` 记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- **回归发现与修复**：实现后的 1.18 全量回归中，`rgui-lang/tests/layout_box_model.rs:239` 的 `oversized_percentages_content_box_clamping_and_extreme_gaps_are_bounded_and_deterministic` 失败，`huge.local_to_final.tx` 由期望 `8.0` 变为 `0.0`。根因是 `map_local_geometry` 以变换后 `border_polygon.vertices().is_empty()` 判断仿射溢出，而有限但退化的边框多边形顶点被误判为溢出并把最终仿射降级为零缩放。修复为直接检查本地边框与内容多边形顶点，仅当任一顶点 `affine.map_point` 返回 `None` 时才降级；复跑 `layout_box_model` 为 `16 passed / 0 failed`，矩阵专项与最终全量门禁通过。初轮失败记录见 `/tmp/rgui-transform-matrix-verify-20270101-gate-final/04_workspace_tests.log`，修复后探查日志见 `/tmp/rgui-transform-matrix-verify-20270101-probe/workspace_tests.log`。
+- 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
+- 第 1–31 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

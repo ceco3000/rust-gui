@@ -26,6 +26,7 @@ fn transform_is_public_reexported_and_has_required_traits() {
         Transform::Scale { .. }
         | Transform::Rotate { .. }
         | Transform::Skew { .. }
+        | Transform::Matrix { .. }
         | Transform::List(_) => {
             panic!("expected translate transform")
         }

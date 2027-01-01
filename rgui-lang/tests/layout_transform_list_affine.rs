@@ -45,6 +45,7 @@ fn list_function_affine(function: TransformFunction) -> Affine2D {
             x_degrees,
             y_degrees,
         } => Affine2D::skew_degrees(x_degrees, y_degrees),
+        TransformFunction::Matrix { a, b, c, d, tx, ty } => Affine2D { a, b, c, d, tx, ty },
     }
 }
 
@@ -380,11 +381,12 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
     assert_eq!(singleton.local_to_final, Affine2D::translation(67.0, 12.0));
     assert_eq!(single.transform_origin, Point::new(15.0, 5.0));
     assert_eq!(singleton.transform_origin, Point::new(42.0, 17.0));
+    assert_eq!(single.local_to_final, Affine2D::translation(17.0, 17.0));
+    let singleton_list =
+        TransformList::new(&[TransformFunction::Translate { x: 7.0, y: -3.0 }]).unwrap();
     assert_eq!(
-        single.local_to_final,
-        singleton
-            .local_to_final
-            .after(Affine2D::translation(-50.0, 5.0))
+        singleton.local_to_final,
+        Affine2D::translation(60.0, 15.0).after(own_affine(singleton_list, Point::new(42.0, 17.0)))
     );
 
     let negative_list = TransformList::new(&[

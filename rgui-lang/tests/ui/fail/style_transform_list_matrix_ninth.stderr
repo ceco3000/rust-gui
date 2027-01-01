@@ -1,0 +1,5 @@
+error: 非法 transform 列表数量 'matrix(1, 0, 0, 1, 0, 0) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px)'，最多支持 8 个函数
+ --> tests/ui/fail/style_transform_list_matrix_ninth.rs:3:9
+  |
+3 | ...   ".bad { transform: matrix(1, 0, 0, 1, 0, 0) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px) translate(0px, 0px); }"
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

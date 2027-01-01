@@ -1,0 +1,5 @@
+error: 非法 transform 列表分隔 'matrix(1, 0, 0, 1, 0, 0)translate(10px, 0px)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_list_matrix_no_whitespace.rs:3:9
+  |
+3 |         ".bad { transform: matrix(1, 0, 0, 1, 0, 0)translate(10px, 0px); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

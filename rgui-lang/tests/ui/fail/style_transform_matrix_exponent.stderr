@@ -1,0 +1,5 @@
+error: 非法 transform matrix 数值 '1e3'
+ --> tests/ui/fail/style_transform_matrix_exponent.rs:3:9
+  |
+3 |         ".bad { transform: matrix(1e3, 0, 0, 1, 0, 0); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

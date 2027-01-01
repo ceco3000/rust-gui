@@ -1,0 +1,5 @@
+error: 非法 transform matrix 语法 'matrix(calc(1), 0, 0, 1, 0, 0)'，不允许嵌套括号/表达式或额外 token
+ --> tests/ui/fail/style_transform_matrix_calc.rs:3:9
+  |
+3 |         ".bad { transform: matrix(calc(1), 0, 0, 1, 0, 0); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

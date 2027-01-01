@@ -74,39 +74,50 @@ fn normalized_transform_list(value: Option<Transform>) -> Option<TransformList> 
             y_degrees,
         }])
         .ok(),
+        Some(Transform::Matrix { a, b, c, d, tx, ty }) => {
+            TransformList::new(&[TransformFunction::Matrix { a, b, c, d, tx, ty }]).ok()
+        }
     }
 }
 
-fn legacy_transform_fields(transform: Option<TransformList>) -> (Point, Point, f32, f32, f32) {
+fn single_transform_function(transform: Option<Transform>) -> Option<TransformFunction> {
+    match transform? {
+        Transform::List(_) | Transform::Matrix { .. } => None,
+        single => normalized_transform_list(Some(single))
+            .and_then(|list| list.as_slice().first().copied()),
+    }
+}
+
+fn legacy_transform_fields(transform: Option<Transform>) -> (Point, Point, f32, f32, f32) {
     let defaults = (Point::new(0.0, 0.0), Point::new(1.0, 1.0), 0.0, 0.0, 0.0);
-    let Some(list) = transform else {
+    let Some(function) = single_transform_function(transform) else {
         return defaults;
     };
-    match list.as_slice() {
-        [TransformFunction::Translate { x, y }] => {
-            (Point::new(*x, *y), Point::new(1.0, 1.0), 0.0, 0.0, 0.0)
+    match function {
+        TransformFunction::Translate { x, y } => {
+            (Point::new(x, y), Point::new(1.0, 1.0), 0.0, 0.0, 0.0)
         }
-        [TransformFunction::Scale { x, y }] => {
-            (Point::new(0.0, 0.0), Point::new(*x, *y), 0.0, 0.0, 0.0)
+        TransformFunction::Scale { x, y } => {
+            (Point::new(0.0, 0.0), Point::new(x, y), 0.0, 0.0, 0.0)
         }
-        [TransformFunction::Rotate { degrees }] => (
+        TransformFunction::Rotate { degrees } => (
             Point::new(0.0, 0.0),
             Point::new(1.0, 1.0),
-            *degrees,
+            degrees,
             0.0,
             0.0,
         ),
-        [TransformFunction::Skew {
+        TransformFunction::Skew {
             x_degrees,
             y_degrees,
-        }] => (
+        } => (
             Point::new(0.0, 0.0),
             Point::new(1.0, 1.0),
             0.0,
-            *x_degrees,
-            *y_degrees,
+            x_degrees,
+            y_degrees,
         ),
-        _ => defaults,
+        TransformFunction::Matrix { .. } => defaults,
     }
 }
 
@@ -119,6 +130,7 @@ fn transform_function_affine(function: TransformFunction) -> Affine2D {
             x_degrees,
             y_degrees,
         } => Affine2D::skew_degrees(x_degrees, y_degrees),
+        TransformFunction::Matrix { a, b, c, d, tx, ty } => Affine2D { a, b, c, d, tx, ty },
     }
 }
 
@@ -144,15 +156,18 @@ fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Po
     }
 }
 
-fn own_visual_affine(transform: Option<TransformList>, origin: Point) -> Affine2D {
+fn own_visual_affine(transform: Option<Transform>, origin: Point) -> Affine2D {
     match transform {
         None => Affine2D::IDENTITY,
-        Some(list) => match list.as_slice() {
-            [TransformFunction::Translate { x, y }] => Affine2D::translation(*x, *y),
-            _ => Affine2D::translation(origin.x, origin.y)
-                .after(transform_list_affine(list))
-                .after(Affine2D::translation(-origin.x, -origin.y)),
-        },
+        Some(Transform::Translate { .. }) => single_transform_function(transform)
+            .map_or(Affine2D::IDENTITY, transform_function_affine),
+        Some(transform) => {
+            normalized_transform_list(Some(transform)).map_or(Affine2D::IDENTITY, |list| {
+                Affine2D::translation(origin.x, origin.y)
+                    .after(transform_list_affine(list))
+                    .after(Affine2D::translation(-origin.x, -origin.y))
+            })
+        }
     }
 }
 
@@ -600,6 +615,7 @@ struct NormalizedStyle {
     bottom: Option<Inset>,
     left: Option<Inset>,
     transform: Option<TransformList>,
+    transform_source: Option<Transform>,
     transform_origin: Option<Point>,
     has_transform: bool,
 }
@@ -607,6 +623,7 @@ struct NormalizedStyle {
 impl NormalizedStyle {
     fn from_style(style: &Style) -> Self {
         let transform = normalized_transform_list(style.transform);
+        let transform_source = style.transform;
         Self {
             padding: normalized_length(style.padding),
             gap: normalize_optional_length(style.gap),
@@ -650,6 +667,7 @@ impl NormalizedStyle {
             bottom: normalize_inset(style.bottom),
             left: normalize_inset(style.left),
             transform,
+            transform_source,
             transform_origin: style.transform_origin,
             has_transform: style.transform.is_some(),
         }
@@ -1671,7 +1689,7 @@ struct NodeVisualMeta {
     overflow_x: Overflow,
     overflow_y: Overflow,
     overflow_clip_margin: f32,
-    transform: Option<TransformList>,
+    transform: Option<Transform>,
     position: Position,
     top: Option<Inset>,
     right: Option<Inset>,
@@ -1745,6 +1763,28 @@ fn node_is_visibly_intersecting(node: &LayoutNode) -> bool {
         && node.local_content_box.width.is_finite()
         && node.local_content_box.height.is_finite()
         && node.border_polygon.intersection(&node.clip_polygon).area() > 0.0
+}
+
+fn map_local_geometry(
+    local_border_box: Rect,
+    local_content_box: Rect,
+    affine: Affine2D,
+) -> (Affine2D, ConvexPolygon, ConvexPolygon) {
+    let local_border_polygon = ConvexPolygon::from_rect(local_border_box);
+    let local_content_polygon = ConvexPolygon::from_rect(local_content_box);
+    let border_polygon = local_border_polygon.transformed(affine);
+    let content_polygon = local_content_polygon.transformed(affine);
+    let mapping_overflow = local_border_polygon
+        .vertices()
+        .iter()
+        .chain(local_content_polygon.vertices())
+        .any(|&point| affine.map_point(point).is_none());
+    let affine = if mapping_overflow {
+        Affine2D::scaling(0.0, 0.0)
+    } else {
+        affine
+    };
+    (affine, border_polygon, content_polygon)
 }
 
 fn aggregate_overflow(overflow_x: Overflow, overflow_y: Overflow) -> Overflow {
@@ -1832,7 +1872,7 @@ fn apply_visual_geometry(
             ),
         );
         let own_affine = own_visual_affine(meta.transform, node.transform_origin);
-        let local_to_final = parent_affine
+        let candidate_affine = parent_affine
             .after(Affine2D::translation(
                 base_translation.x,
                 base_translation.y,
@@ -1840,9 +1880,8 @@ fn apply_visual_geometry(
             .after(own_affine);
         let local_border_box = node.local_border_box;
         let local_content_box = clamped_content_box(local_border_box, meta.padding);
-        let border_polygon = ConvexPolygon::from_rect(local_border_box).transformed(local_to_final);
-        let content_polygon =
-            ConvexPolygon::from_rect(local_content_box).transformed(local_to_final);
+        let (local_to_final, border_polygon, content_polygon) =
+            map_local_geometry(local_border_box, local_content_box, candidate_affine);
         let border_box = border_polygon.bounds();
         let content_box = content_polygon.bounds();
         let clip_polygon = effective_clip.clone();
@@ -2080,7 +2119,7 @@ impl LayoutBuilder<'_> {
         let stacking_context =
             parent.is_none() || matches!(z_index, ZIndex::Integer(_)) || norm.has_transform;
         let (translate, scale, rotate, skew_x_degrees, skew_y_degrees) =
-            legacy_transform_fields(norm.transform);
+            legacy_transform_fields(norm.transform_source);
         self.nodes.push(LayoutNode {
             id,
             parent,
@@ -2121,7 +2160,7 @@ impl LayoutBuilder<'_> {
             overflow_x: norm.overflow_x,
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
-            transform: norm.transform,
+            transform: norm.transform_source,
             position: norm.position,
             top: norm.top,
             right: norm.right,

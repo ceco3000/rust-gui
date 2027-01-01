@@ -1,0 +1,5 @@
+error: 非法 transform matrix 参数数量 'matrix(1, 0, 0, 1, 0, 0,)'，必须恰好 6 个逗号分隔参数，禁止缺失逗号、空项或尾随逗号
+ --> tests/ui/fail/style_transform_matrix_trailing_comma.rs:3:9
+  |
+3 |         ".bad { transform: matrix(1, 0, 0, 1, 0, 0,); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

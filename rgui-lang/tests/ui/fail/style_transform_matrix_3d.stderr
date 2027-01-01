@@ -1,0 +1,5 @@
+error: 不支持的 transform matrix3d 值 'matrix3d(1, 0, 0, 0, 0, 1)'，仅支持小写 matrix(a, b, c, d, tx, ty)
+ --> tests/ui/fail/style_transform_matrix_3d.rs:3:9
+  |
+3 |         ".bad { transform: matrix3d(1, 0, 0, 0, 0, 1); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

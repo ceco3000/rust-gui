@@ -19,6 +19,7 @@ fn function_affine(function: TransformFunction) -> Affine2D {
             x_degrees,
             y_degrees,
         } => Affine2D::skew_degrees(x_degrees, y_degrees),
+        TransformFunction::Matrix { a, b, c, d, tx, ty } => Affine2D { a, b, c, d, tx, ty },
     }
 }
 

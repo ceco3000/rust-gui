@@ -147,10 +147,29 @@ enum InsetSpec {
 
 #[derive(Clone, Copy)]
 enum TransformSpec {
-    Translate { x: f32, y: f32 },
-    Scale { x: f32, y: f32 },
-    Rotate { degrees: f32 },
-    Skew { x_degrees: f32, y_degrees: f32 },
+    Translate {
+        x: f32,
+        y: f32,
+    },
+    Scale {
+        x: f32,
+        y: f32,
+    },
+    Rotate {
+        degrees: f32,
+    },
+    Skew {
+        x_degrees: f32,
+        y_degrees: f32,
+    },
+    Matrix {
+        a: f32,
+        b: f32,
+        c: f32,
+        d: f32,
+        tx: f32,
+        ty: f32,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -660,17 +679,32 @@ impl<'a> CssParser<'a> {
                 .unwrap_or(rest.len());
             let name = &rest[..name_end];
             let after_name = &rest[name_end..];
-            let supported_name = matches!(name, "translate" | "scale" | "rotate" | "skew");
+            let supported_name =
+                matches!(name, "translate" | "scale" | "rotate" | "skew" | "matrix");
             if !supported_name || !after_name.starts_with('(') {
                 let lower_name = name.to_ascii_lowercase();
-                let transform_like = ["translate", "scale", "rotate", "skew"]
+                if lower_name == "matrix"
+                    && after_name
+                        .get(..2)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("3d"))
+                {
+                    return Err(self.error(format!(
+                        "不支持的 transform matrix3d 值 '{trimmed}'，仅支持小写 matrix(a, b, c, d, tx, ty)"
+                    )));
+                }
+                if name.eq_ignore_ascii_case("matrix") && after_name.starts_with('(') {
+                    return Err(self.error(format!(
+                        "非法 transform matrix 函数语法 '{value}'，函数名必须为小写 matrix(...)"
+                    )));
+                }
+                let transform_like = ["translate", "scale", "rotate", "skew", "matrix"]
                     .iter()
                     .any(|function| lower_name.starts_with(function));
                 if calls.is_empty() || (calls.len() == 1 && !transform_like) {
                     return Ok(vec![self.parse_transform(value)?]);
                 }
                 return Err(self.error(format!(
-                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew 调用且函数名必须紧跟左括号"
+                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew/matrix 调用且函数名必须紧跟左括号"
                 )));
             }
 
@@ -736,6 +770,34 @@ impl<'a> CssParser<'a> {
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
         let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if let Some(rest) = trimmed.strip_prefix("matrix(") {
+            let (a, b, c, d, tx, ty) = self.parse_transform_matrix(rest, value)?;
+            return Ok(TransformSpec::Matrix { a, b, c, d, tx, ty });
+        }
+        if trimmed
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("matrix"))
+        {
+            let suffix = &trimmed[6..];
+            if suffix
+                .get(..2)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("3d"))
+            {
+                return Err(self.error(format!(
+                    "不支持的 transform matrix3d 值 '{value}'，仅支持小写 matrix(a, b, c, d, tx, ty)"
+                )));
+            }
+            if suffix.starts_with('(') {
+                return Err(self.error(format!(
+                    "非法 transform matrix 函数语法 '{value}'，函数名必须为小写 matrix(...)"
+                )));
+            }
+            if suffix.starts_with(|character: char| character.is_ascii_whitespace()) {
+                return Err(self.error(format!(
+                    "非法 transform matrix 函数语法 '{value}'，函数名与左括号之间不能有空白"
+                )));
+            }
+        }
         if let Some(rest) = trimmed.strip_prefix("skew(") {
             let (x_degrees, y_degrees) = self.parse_transform_skew(rest, value)?;
             return Ok(TransformSpec::Skew {
@@ -823,6 +885,51 @@ impl<'a> CssParser<'a> {
             None => 0.0,
         };
         Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn parse_transform_matrix(
+        &self,
+        rest: &str,
+        full_value: &str,
+    ) -> syn::Result<(f32, f32, f32, f32, f32, f32)> {
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!(
+                "非法 transform matrix 语法 '{full_value}'，缺少右括号、括号或额外 token"
+            )));
+        };
+        if body.contains('(') || body.contains(')') {
+            return Err(self.error(format!(
+                "非法 transform matrix 语法 '{full_value}'，不允许嵌套括号/表达式或额外 token"
+            )));
+        }
+        let trimmed_body = body.trim_matches(|character: char| character.is_ascii_whitespace());
+        if trimmed_body.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform matrix 参数数量 '{full_value}'，必须恰好 6 个逗号分隔参数"
+            )));
+        }
+        let arguments: Vec<&str> = body.split(',').collect();
+        if arguments.len() != 6 {
+            return Err(self.error(format!(
+                "非法 transform matrix 参数数量 '{full_value}'，必须恰好 6 个逗号分隔参数，禁止缺失逗号、空项或尾随逗号"
+            )));
+        }
+        if arguments.iter().any(|argument| {
+            argument
+                .trim_matches(|character: char| character.is_ascii_whitespace())
+                .is_empty()
+        }) {
+            return Err(self.error(format!(
+                "非法 transform matrix 参数为空 '{full_value}'，六个参数均不能为空"
+            )));
+        }
+        let a = self.parse_plain_decimal(arguments[0], "transform matrix")?;
+        let b = self.parse_plain_decimal(arguments[1], "transform matrix")?;
+        let c = self.parse_plain_decimal(arguments[2], "transform matrix")?;
+        let d = self.parse_plain_decimal(arguments[3], "transform matrix")?;
+        let tx = self.parse_plain_decimal(arguments[4], "transform matrix")?;
+        let ty = self.parse_plain_decimal(arguments[5], "transform matrix")?;
+        Ok((a, b, c, d, tx, ty))
     }
 
     fn parse_transform_skew(&self, rest: &str, full_value: &str) -> syn::Result<(f32, f32)> {
@@ -1290,6 +1397,24 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
                         }
                     }
                 }
+                TransformSpec::Matrix { a, b, c, d, tx, ty } => {
+                    let a = expand_float(a);
+                    let b = expand_float(b);
+                    let c = expand_float(c);
+                    let d = expand_float(d);
+                    let tx = expand_float(tx);
+                    let ty = expand_float(ty);
+                    quote! {
+                        rgui_lang::Transform::Matrix {
+                            a: #a,
+                            b: #b,
+                            c: #c,
+                            d: #d,
+                            tx: #tx,
+                            ty: #ty,
+                        }
+                    }
+                }
             };
         }
         let functions = transforms.iter().copied().map(|transform| match transform {
@@ -1317,6 +1442,24 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
                     rgui_lang::TransformFunction::Skew {
                         x_degrees: #x_degrees,
                         y_degrees: #y_degrees,
+                    }
+                }
+            }
+            TransformSpec::Matrix { a, b, c, d, tx, ty } => {
+                let a = expand_float(a);
+                let b = expand_float(b);
+                let c = expand_float(c);
+                let d = expand_float(d);
+                let tx = expand_float(tx);
+                let ty = expand_float(ty);
+                quote! {
+                    rgui_lang::TransformFunction::Matrix {
+                        a: #a,
+                        b: #b,
+                        c: #c,
+                        d: #d,
+                        tx: #tx,
+                        ty: #ty,
                     }
                 }
             }

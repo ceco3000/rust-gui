@@ -1,0 +1,5 @@
+error: 非法 transform matrix 数值 'NaN'
+ --> tests/ui/fail/style_transform_matrix_nan.rs:3:9
+  |
+3 |         ".bad { transform: matrix(NaN, 0, 0, 1, 0, 0); }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

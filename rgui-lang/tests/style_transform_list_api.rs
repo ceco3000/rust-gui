@@ -133,6 +133,11 @@ fn new_normalizes_every_function_without_collapsing() {
                 x_degrees,
                 y_degrees,
             } => x_degrees.is_sign_positive() && y_degrees.is_sign_positive(),
+            TransformFunction::Matrix { a, b, c, d, tx, ty } => {
+                [*a, *b, *c, *d, *tx, *ty]
+                    .iter()
+                    .all(|component| *component != 0.0 || component.is_sign_positive())
+            }
         }));
 
     let preserved = TransformList::new(&[scale(1.0, 1.0), rotate(0.0), translate(0.0, 0.0)])
@@ -161,6 +166,14 @@ fn single_variants_and_programmatic_singleton_remain_compatible() {
             x_degrees: 10.0,
             y_degrees: -5.0,
         },
+        Transform::Matrix {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx: 4.0,
+            ty: -5.0,
+        },
     ];
     for value in variants {
         let copied = value;
@@ -170,6 +183,7 @@ fn single_variants_and_programmatic_singleton_remain_compatible() {
             | Transform::Scale { .. }
             | Transform::Rotate { .. }
             | Transform::Skew { .. }
+            | Transform::Matrix { .. }
             | Transform::List(_) => {}
         }
     }

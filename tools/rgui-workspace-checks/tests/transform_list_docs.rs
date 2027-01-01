@@ -50,7 +50,10 @@ fn version_1_18_documents_transform_list_api_semantics_and_verification() {
     assert!(GEOMETRY.contains("`style_transform_rotate_multi_function`"));
     assert!(GEOMETRY.contains("`style_transform_skew_multi_function`"));
     assert!(GEOMETRY.contains("1.18 已覆盖单节点 1–8 项受限静态列表"));
-    assert!(GEOMETRY.contains("`matrix`/`matrix3d`"));
+    assert!(!GEOMETRY.contains("`matrix`/`matrix3d`"));
+    assert!(GEOMETRY.contains("matrix3d"));
+    assert!(GEOMETRY.contains("1.19"));
+    assert!(GEOMETRY.contains("matrix(a, b, c, d, tx, ty)"));
     assert!(GEOMETRY.contains("`clip-path`"));
     assert!(!GEOMETRY.contains("完整 CSS transform（`skewX`/`skewY`/多函数/"));
 

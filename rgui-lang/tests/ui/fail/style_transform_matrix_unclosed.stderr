@@ -1,0 +1,5 @@
+error: 非法 transform matrix 语法 'matrix(1, 0, 0, 1, 0, 0'，缺少右括号、括号或额外 token
+ --> tests/ui/fail/style_transform_matrix_unclosed.rs:3:9
+  |
+3 |         ".bad { transform: matrix(1, 0, 0, 1, 0, 0; }"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
