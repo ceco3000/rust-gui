@@ -22,20 +22,14 @@ error: 非法 transform scaleX 参数 'scaleX(2px)'：非法 transform scaleX �
 5 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform scaleY 参数 'scaleY(50%)'：非法 transform scaleY 数值 '50%'
+error: 非法 transform scaleX 参数 'scaleX(2em)'：非法 transform scaleX 数值 '2em'
  --> tests/ui/fail/style_transform_axis_functions_units.rs:6:33
   |
-6 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50%); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform scaleX 参数 'scaleX(2em)'：非法 transform scaleX 数值 '2em'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:7:33
-  |
-7 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2em); }" };
+6 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2em); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform scaleY 参数 'scaleY(-1.5deg)'：非法 transform scaleY 数值 '-1.5deg'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:8:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:7:33
   |
-8 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(-1.5deg); }" };
+7 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(-1.5deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

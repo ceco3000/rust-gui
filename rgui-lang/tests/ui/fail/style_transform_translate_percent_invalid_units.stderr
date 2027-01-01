@@ -16,20 +16,8 @@ error: 非法 transform translateY 参数 'translateY(3pt)'：非法 transform �
 4 |     let _ = rgui_lang::style! { ".bad { transform: translateY(3pt); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform 数值 '50%'
+error: 非法 transform scaleX 参数 'scaleX(2px)'：非法 transform scaleX 数值 '2px'
  --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:5:33
   |
-5 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform scaleX 参数 'scaleX(2px)'：非法 transform scaleX 数值 '2px'
- --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:6:33
-  |
-6 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform scaleY 参数 'scaleY(50%)'：非法 transform scaleY 数值 '50%'
- --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:7:33
-  |
-7 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50%); }" };
+5 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

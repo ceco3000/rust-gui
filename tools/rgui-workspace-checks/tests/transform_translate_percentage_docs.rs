@@ -56,8 +56,10 @@ fn version_1_22_documents_library_evaluation_and_retires_old_top_status() {
     assert!(!GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.21` 在 `1.20`"));
     assert!(!LANGUAGE.contains("版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
     assert!(!GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
-    assert!(LANGUAGE.contains("版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
-    assert!(GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
+    assert!(!LANGUAGE.contains("版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
+    assert!(!GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
+    assert!(LANGUAGE.contains("版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
+    assert!(GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
 }
 
 #[test]
@@ -92,4 +94,37 @@ fn version_1_23_documents_transform_origin_percentage_syntax_model_and_geometry(
     assert!(ARCHITECTURE.contains("UNIFORM_SIZE = 112"));
     assert!(BLUEPRINT.contains("| 1.23 | 2027-01-02 |"));
     assert!(VERIFICATION.contains("## 36. 2027-01-02"));
+}
+
+#[test]
+fn version_1_24_documents_transform_scale_percentage_syntax_model_and_geometry() {
+    for document in [LANGUAGE, GEOMETRY, ARCHITECTURE, BLUEPRINT, VERIFICATION] {
+        assert!(document.contains("1.24"));
+        assert!(document.contains("scale(50%)"));
+        assert!(document.contains("f64"));
+        assert!(document.contains("f32"));
+        assert!(document.contains("Transform::Scale"));
+        assert!(document.contains("TransformFunction::Scale"));
+        assert!(document.contains("编译期折算"));
+        assert!(document.contains("公开模型不变"));
+        assert!(document.contains("不保留源码词法身份"));
+        assert!(document.contains("归一"));
+    }
+
+    for document in [LANGUAGE, GEOMETRY, BLUEPRINT, VERIFICATION] {
+        assert!(document.contains("成熟库评估"));
+        for candidate in ["cssparser", "lightningcss", "euclid", "kurbo"] {
+            assert!(document.contains(candidate), "missing {candidate}");
+        }
+        assert!(document.contains("不引入"));
+    }
+
+    assert!(LANGUAGE.contains("scaleX(-25%)"));
+    assert!(LANGUAGE.contains("scaleY(-100%)"));
+    assert!(GEOMETRY.contains("夹具迁移"));
+    assert!(GEOMETRY.contains("剩余非目标"));
+    assert!(ARCHITECTURE.contains("无 GPU 专用缩放百分比分支"));
+    assert!(ARCHITECTURE.contains("UNIFORM_SIZE = 112"));
+    assert!(BLUEPRINT.contains("| 1.24 | 2027-01-02 |"));
+    assert!(VERIFICATION.contains("## 37. 2027-01-02"));
 }

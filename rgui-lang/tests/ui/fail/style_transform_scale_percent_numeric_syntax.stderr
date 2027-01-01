@@ -1,0 +1,65 @@
+error: 非法 transform 数值 '1e2'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: scale(1e2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '1e2%'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scale(1e2%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 语法 'scale(calc(50%))'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: scale(calc(50%)); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 'NaN'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: scale(NaN); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 'inf'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: scale(inf); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 'NaN%'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: scale(NaN%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 'inf%'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: scale(inf%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '1.2.3%'
+ --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform: scale(1.2.3%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '++1%'
+  --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform: scale(++1%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '1 2%'
+  --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:11:33
+   |
+11 |     let _ = rgui_lang::style! { ".bad { transform: scale(1 2%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 非有限值 '999999999999999999999999999999999999999999%'
+  --> tests/ui/fail/style_transform_scale_percent_numeric_syntax.rs:12:33
+   |
+12 |     let _ = rgui_lang::style! { ".bad { transform: scale(999999999999999999999999999999999999999999%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

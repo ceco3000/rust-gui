@@ -1,0 +1,29 @@
+error: 非法 transform 数值 '50 %'
+ --> tests/ui/fail/style_transform_scale_percent_invalid_spacing.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: scale(50 %); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '50 %'
+ --> tests/ui/fail/style_transform_scale_percent_invalid_spacing.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scale(50 % ); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleX 参数 'scaleX(50 %)'：非法 transform scaleX 数值 '50 %'
+ --> tests/ui/fail/style_transform_scale_percent_invalid_spacing.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(50 %); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleY 参数 'scaleY(50 %)'：非法 transform scaleY 数值 '50 %'
+ --> tests/ui/fail/style_transform_scale_percent_invalid_spacing.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50 %); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '2 %'
+ --> tests/ui/fail/style_transform_scale_percent_invalid_spacing.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%, 2 %); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

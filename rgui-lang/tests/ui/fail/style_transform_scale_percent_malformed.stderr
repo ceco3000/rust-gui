@@ -1,0 +1,29 @@
+error: 非法 transform 数值 '%50'
+ --> tests/ui/fail/style_transform_scale_percent_malformed.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: scale(%50); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '50%%'
+ --> tests/ui/fail/style_transform_scale_percent_malformed.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '50%px'
+ --> tests/ui/fail/style_transform_scale_percent_malformed.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '50%deg'
+ --> tests/ui/fail/style_transform_scale_percent_malformed.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '%'
+ --> tests/ui/fail/style_transform_scale_percent_malformed.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: scale(%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

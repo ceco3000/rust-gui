@@ -905,13 +905,13 @@ impl<'a> CssParser<'a> {
         }
         if let Some(rest) = trimmed.strip_prefix("scaleX(") {
             let x = self.parse_transform_axis_argument(rest, value, "scaleX", |raw, _| {
-                self.parse_plain_decimal(raw, "transform scaleX")
+                self.parse_scale_argument(raw, "transform scaleX")
             })?;
             return Ok(TransformSpec::Scale { x, y: 1.0 });
         }
         if let Some(rest) = trimmed.strip_prefix("scaleY(") {
             let y = self.parse_transform_axis_argument(rest, value, "scaleY", |raw, _| {
-                self.parse_plain_decimal(raw, "transform scaleY")
+                self.parse_scale_argument(raw, "transform scaleY")
             })?;
             return Ok(TransformSpec::Scale { x: 1.0, y });
         }
@@ -926,9 +926,9 @@ impl<'a> CssParser<'a> {
             if arguments.is_empty() || arguments.len() > 2 {
                 return Err(self.error(format!("非法 transform 参数数量 '{value}'")));
             }
-            let x = self.parse_plain_decimal(arguments[0], "transform")?;
+            let x = self.parse_scale_argument(arguments[0], "transform")?;
             let y = match arguments.get(1) {
-                Some(argument) => self.parse_plain_decimal(argument, "transform")?,
+                Some(argument) => self.parse_scale_argument(argument, "transform")?,
                 None => x,
             };
             return Ok(TransformSpec::Scale { x, y });
@@ -1301,6 +1301,43 @@ impl<'a> CssParser<'a> {
         } else {
             LengthSpec::Px(parsed)
         })
+    }
+
+    fn parse_scale_argument(&self, raw: &str, property: &str) -> syn::Result<f32> {
+        let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        let Some(number) = trimmed.strip_suffix('%') else {
+            return self.parse_plain_decimal(trimmed, property);
+        };
+        let invalid_number = || self.error(format!("非法 {property} 数值 '{trimmed}'"));
+        if number
+            .chars()
+            .any(|character| character.is_ascii_whitespace())
+        {
+            return Err(invalid_number());
+        }
+        let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
+        let valid = !unsigned.is_empty()
+            && unsigned
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && unsigned
+                .chars()
+                .filter(|character| *character == '.')
+                .count()
+                <= 1
+            && unsigned.chars().any(|character| character.is_ascii_digit());
+        if !valid {
+            return Err(invalid_number());
+        }
+        let percent = number.parse::<f64>().map_err(|_| invalid_number())?;
+        if !percent.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        let parsed = (percent / 100.0) as f32;
+        if !parsed.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        Ok(if parsed == 0.0 { 0.0 } else { parsed })
     }
 
     fn parse_plain_decimal(&self, raw: &str, property: &str) -> syn::Result<f32> {

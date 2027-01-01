@@ -1,0 +1,23 @@
+error: 非法 transform 列表分隔 'scale(50%)scale(0.5)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_scale_percent_list_and_adjacent.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%)scale(0.5); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'scale(50%), scale(0.5)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_scale_percent_list_and_adjacent.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%), scale(0.5); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'scale(50%) ,scale(0.5)'，禁止逗号、空项或尾随逗号
+ --> tests/ui/fail/style_transform_scale_percent_list_and_adjacent.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%) ,scale(0.5); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表数量 'scale(50%) scale(0.5) scaleX(50%) scaleY(-100%) translate(1px, 2px) rotate(10deg) skewX(5deg) matrix(1, 0, 0, 1, 0, 0) scale(2)'，最多支持 8 个函数
+ --> tests/ui/fail/style_transform_scale_percent_list_and_adjacent.rs:5:33
+  |
+5 | ... { ".bad { transform: scale(50%) scale(0.5) scaleX(50%) scaleY(-100%) translate(1px, 2px) rotate(10deg) skewX(5deg) matrix(1, 0, 0, 1, 0, 0) scale(2); }" };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
