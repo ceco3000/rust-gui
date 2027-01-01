@@ -1,0 +1,5 @@
+error: 非法 transform skew 角度 'skew(10)'，必须带紧邻的小写 deg 单位
+ --> tests/ui/fail/style_transform_skew_bare_number.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

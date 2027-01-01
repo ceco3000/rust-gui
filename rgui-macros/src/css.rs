@@ -150,6 +150,7 @@ enum TransformSpec {
     Translate { x: f32, y: f32 },
     Scale { x: f32, y: f32 },
     Rotate { degrees: f32 },
+    Skew { x_degrees: f32, y_degrees: f32 },
 }
 
 #[derive(Clone, Copy)]
@@ -645,6 +646,38 @@ impl<'a> CssParser<'a> {
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
         let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if let Some(rest) = trimmed.strip_prefix("skew(") {
+            let (x_degrees, y_degrees) = self.parse_transform_skew(rest, value)?;
+            return Ok(TransformSpec::Skew {
+                x_degrees,
+                y_degrees,
+            });
+        }
+        if trimmed
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("skew"))
+        {
+            let suffix = &trimmed[4..];
+            if suffix.starts_with('(') {
+                return Err(self.error(format!(
+                    "非法 transform skew 函数语法 '{value}'，函数名必须为小写 skew(...)"
+                )));
+            }
+            if suffix.starts_with(|character: char| character.is_ascii_whitespace()) {
+                return Err(self.error(format!(
+                    "非法 transform skew 函数语法 '{value}'，函数名与左括号之间不能有空白"
+                )));
+            }
+            if suffix
+                .chars()
+                .next()
+                .is_some_and(|character| matches!(character, 'x' | 'X' | 'y' | 'Y'))
+            {
+                return Err(self.error(format!(
+                    "非法 transform skew 别名 '{value}'，不支持 skewX/skewY，仅支持小写 skew(...)"
+                )));
+            }
+        }
         if let Some(rest) = trimmed.strip_prefix("rotate(") {
             let degrees = self.parse_transform_rotate(rest, value)?;
             return Ok(TransformSpec::Rotate { degrees });
@@ -700,6 +733,103 @@ impl<'a> CssParser<'a> {
             None => 0.0,
         };
         Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn parse_transform_skew(&self, rest: &str, full_value: &str) -> syn::Result<(f32, f32)> {
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!(
+                "非法 transform skew 语法 '{full_value}'，缺少右括号、括号或额外 token"
+            )));
+        };
+        if body.contains('(') || body.contains(')') {
+            return Err(self.error(format!(
+                "非法 transform skew 语法 '{full_value}'，不允许嵌套括号/表达式或额外 token"
+            )));
+        }
+        let arguments: Vec<&str> = body.split(',').collect();
+        if arguments.iter().any(|argument| {
+            argument
+                .trim_matches(|c: char| c.is_ascii_whitespace())
+                .is_empty()
+        }) {
+            return Err(self.error(format!(
+                "非法 transform skew 参数为空 '{full_value}'，仅支持 1 或 2 个角度"
+            )));
+        }
+        if arguments.len() > 2 {
+            return Err(self.error(format!(
+                "非法 transform skew 参数数量 '{full_value}'，仅支持 1 或 2 个角度"
+            )));
+        }
+        let x_degrees = self.parse_transform_skew_angle(arguments[0], full_value)?;
+        let y_degrees = match arguments.get(1) {
+            Some(argument) => self.parse_transform_skew_angle(argument, full_value)?,
+            None => 0.0,
+        };
+        Ok((x_degrees, y_degrees))
+    }
+
+    fn parse_transform_skew_angle(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
+        let body = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        if body.is_empty() {
+            return Err(self.error(format!("非法 transform skew 参数为空 '{full_value}'")));
+        }
+        let Some(numeric_raw) = body.strip_suffix("deg") else {
+            return Err(self.skew_suffix_error(body, full_value));
+        };
+        if numeric_raw.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform skew 角度 '{full_value}'，deg 前缺少数值"
+            )));
+        }
+        if numeric_raw
+            .chars()
+            .last()
+            .is_some_and(|character| character.is_ascii_whitespace())
+        {
+            return Err(self.error(format!(
+                "非法 transform skew 角度 '{full_value}'，数值与 deg 必须紧邻，不能有空白"
+            )));
+        }
+        let lower = numeric_raw.to_ascii_lowercase();
+        let unsigned_lower = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
+        if matches!(unsigned_lower, "nan" | "inf" | "infinity") {
+            return Err(self.error(format!("非法 transform skew 非有限值 '{body}'")));
+        }
+        if numeric_raw
+            .chars()
+            .any(|character| character.is_ascii_whitespace())
+            || unsigned_lower
+                .chars()
+                .any(|character| character.is_ascii_alphabetic())
+        {
+            return Err(self.error(format!(
+                "非法 transform skew 数值/表达式 '{body}'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法"
+            )));
+        }
+        self.parse_plain_decimal(numeric_raw, "transform skew")
+    }
+
+    fn skew_suffix_error(&self, body: &str, full_value: &str) -> syn::Error {
+        let lower = body.to_ascii_lowercase();
+        let unsigned = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
+        if matches!(unsigned, "nan" | "inf" | "infinity") {
+            return self.error(format!("非法 transform skew 非有限值 '{body}'"));
+        }
+        if lower.ends_with("deg") {
+            return self.error(format!(
+                "非法 transform skew 单位 '{body}'，单位必须为小写 deg"
+            ));
+        }
+        if ["rad", "turn", "grad", "%"]
+            .iter()
+            .any(|unit| lower.ends_with(unit))
+        {
+            return self.error(format!("非法 transform skew 单位 '{body}'，仅支持小写 deg"));
+        }
+        self.error(format!(
+            "非法 transform skew 角度 '{full_value}'，必须带紧邻的小写 deg 单位"
+        ))
     }
 
     fn parse_transform_rotate(&self, rest: &str, full_value: &str) -> syn::Result<f32> {
@@ -1054,6 +1184,19 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         TransformSpec::Rotate { degrees } => {
             let degrees = expand_float(degrees);
             quote! { rgui_lang::Transform::Rotate { degrees: #degrees } }
+        }
+        TransformSpec::Skew {
+            x_degrees,
+            y_degrees,
+        } => {
+            let x_degrees = expand_float(x_degrees);
+            let y_degrees = expand_float(y_degrees);
+            quote! {
+                rgui_lang::Transform::Skew {
+                    x_degrees: #x_degrees,
+                    y_degrees: #y_degrees,
+                }
+            }
         }
     }));
     let transform_origin = expand_optional(style.transform_origin.map(|origin| {

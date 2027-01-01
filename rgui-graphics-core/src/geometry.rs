@@ -112,7 +112,7 @@ impl Rect {
     }
 }
 
-const SINGULAR_REL_EPSILON: f64 = 1e-12;
+const SINGULAR_REL_EPSILON: f64 = f32::EPSILON as f64;
 const POLYGON_REL_EPSILON: f64 = 1e-7;
 const MAX_AFFINE_COMPONENT: f64 = (f32::MAX / 4.0) as f64;
 
@@ -146,6 +146,21 @@ fn checked_f64_to_f32(value: f64) -> Option<f32> {
         return None;
     }
     Some(normalize_zero(value as f32))
+}
+
+fn skew_component(degrees: f32) -> f32 {
+    if !degrees.is_finite() {
+        return 0.0;
+    }
+    let remaining = f64::from(degrees).rem_euclid(180.0);
+    let tangent = match remaining {
+        0.0 => 0.0,
+        45.0 => 1.0,
+        90.0 => MAX_AFFINE_COMPONENT,
+        135.0 => -1.0,
+        value => value.to_radians().tan(),
+    };
+    clamp_f64(tangent, MAX_AFFINE_COMPONENT).unwrap_or(0.0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -205,6 +220,18 @@ impl Affine2D {
             b: clamp_f64(sin, MAX_AFFINE_COMPONENT).unwrap_or(0.0),
             c: clamp_f64(-sin, MAX_AFFINE_COMPONENT).unwrap_or(0.0),
             d: clamp_f64(cos, MAX_AFFINE_COMPONENT).unwrap_or(1.0),
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    #[must_use]
+    pub fn skew_degrees(x_degrees: f32, y_degrees: f32) -> Self {
+        Self {
+            a: 1.0,
+            b: skew_component(y_degrees),
+            c: skew_component(x_degrees),
+            d: 1.0,
             tx: 0.0,
             ty: 0.0,
         }

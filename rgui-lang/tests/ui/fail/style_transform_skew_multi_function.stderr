@@ -1,0 +1,5 @@
+error: 非法 transform skew 语法 'skew(10deg) rotate(10deg)'，不允许嵌套括号/表达式或额外 token
+ --> tests/ui/fail/style_transform_skew_multi_function.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10deg) rotate(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

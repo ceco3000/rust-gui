@@ -1,5 +1,0 @@
-error: 不支持的 transform 值 'skew(10deg)'
- --> tests/ui/fail/style_transform_skew.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10deg); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

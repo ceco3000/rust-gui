@@ -86,3 +86,38 @@ fn gpu_undersized_clip_rect_is_expanded_to_polygon_bounds() {
         Err(other) => panic!("unexpected GPU initialization error: {other}"),
     }
 }
+
+#[test]
+fn gpu_renders_skew_parallelogram_exact_clip_and_skips_singular() {
+    let target = RenderTarget::new(32, 32);
+    let mut list = DisplayList::new(target, Color::TRANSPARENT);
+    let affine = Affine2D::translation(4.0, 4.0).after(Affine2D::skew_degrees(30.0, -10.0));
+    let clip_polygon =
+        ConvexPolygon::from_rect(Rect::new(0.0, 0.0, 20.0, 16.0)).transformed(affine);
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 20.0, 16.0),
+        Color::rgb(0, 255, 0),
+        0.0,
+        Some(Clip::from_polygon(clip_polygon.bounds(), clip_polygon)),
+        affine,
+    );
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 32.0, 32.0),
+        Color::rgb(255, 0, 0),
+        0.0,
+        None,
+        Affine2D::skew_degrees(45.0, 45.0),
+    );
+    match GpuRenderer::new() {
+        Ok(mut renderer) => {
+            let frame = renderer.render(&list).unwrap();
+            assert_eq!(frame.pixel(12, 10), Some([0, 255, 0, 255]));
+            assert_eq!(frame.pixel(2, 2), Some([0, 0, 0, 0]));
+        }
+        Err(RenderError::GpuUnavailable(reason)) => {
+            assert!(!reason.trim().is_empty());
+            eprintln!("SKIP GPU skew render: explicit GpuUnavailable: {reason}");
+        }
+        Err(other) => panic!("unexpected GPU initialization error: {other}"),
+    }
+}

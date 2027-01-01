@@ -255,3 +255,62 @@ fn non_finite_rect_origin_is_skipped_without_drawing() {
     let frame = CpuRenderer::new().render(&list).unwrap();
     assert!(frame.rgba8.iter().all(|channel| *channel == 0));
 }
+
+#[test]
+fn cpu_skew_draws_parallelogram_and_skips_conservative_aabb_corner() {
+    let mut list = DisplayList::new(RenderTarget::new(48, 40), Color::TRANSPARENT);
+    let affine = Affine2D::translation(4.0, 4.0).after(Affine2D::skew_degrees(45.0, 0.0));
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 20.0, 20.0),
+        Color::rgb(0, 255, 0),
+        0.0,
+        None,
+        affine,
+    );
+    let frame = CpuRenderer::new().render(&list).unwrap();
+    assert_eq!(frame.pixel(24, 14), Some([0, 255, 0, 255]));
+    assert_eq!(frame.pixel(5, 6), Some([0, 0, 0, 0]));
+}
+
+#[test]
+fn cpu_skew_deforms_local_radius_and_stroke_with_affine() {
+    let mut fill_list = DisplayList::new(RenderTarget::new(48, 40), Color::TRANSPARENT);
+    let affine = Affine2D::translation(4.0, 4.0).after(Affine2D::skew_degrees(45.0, 0.0));
+    fill_list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 20.0, 20.0),
+        Color::rgb(0, 255, 0),
+        6.0,
+        None,
+        affine,
+    );
+    let fill_frame = CpuRenderer::new().render(&fill_list).unwrap();
+    assert_eq!(fill_frame.pixel(24, 20), Some([0, 255, 0, 255]));
+    assert_eq!(fill_frame.pixel(5, 4), Some([0, 0, 0, 0]));
+
+    let mut stroke_list = DisplayList::new(RenderTarget::new(48, 40), Color::TRANSPARENT);
+    stroke_list.stroke_rect_with_affine(
+        Rect::new(0.0, 0.0, 20.0, 20.0),
+        Color::rgb(0, 0, 255),
+        4.0,
+        0.0,
+        None,
+        affine,
+    );
+    let stroke_frame = CpuRenderer::new().render(&stroke_list).unwrap();
+    assert_eq!(stroke_frame.pixel(16, 14), Some([0, 0, 255, 255]));
+    assert_eq!(stroke_frame.pixel(24, 14), Some([0, 0, 0, 0]));
+}
+
+#[test]
+fn cpu_singular_skew_is_skipped_without_panicking_or_drawing() {
+    let mut list = DisplayList::new(RenderTarget::new(24, 24), Color::TRANSPARENT);
+    list.fill_rect_with_affine(
+        Rect::new(0.0, 0.0, 24.0, 24.0),
+        Color::rgb(255, 0, 0),
+        0.0,
+        None,
+        Affine2D::skew_degrees(45.0, 45.0),
+    );
+    let frame = CpuRenderer::new().render(&list).unwrap();
+    assert!(frame.rgba8.iter().all(|channel| *channel == 0));
+}

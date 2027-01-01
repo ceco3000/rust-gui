@@ -1,0 +1,5 @@
+error: 非法 transform skew 参数数量 'skew(10deg, 20deg, 30deg)'，仅支持 1 或 2 个角度
+ --> tests/ui/fail/style_transform_skew_too_many.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10deg, 20deg, 30deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

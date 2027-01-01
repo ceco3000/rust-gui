@@ -1,0 +1,5 @@
+error: 非法 transform skew 函数语法 'skew (10deg)'，函数名与左括号之间不能有空白
+ --> tests/ui/fail/style_transform_skew_function_space.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew (10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

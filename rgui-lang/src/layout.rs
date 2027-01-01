@@ -85,24 +85,73 @@ fn normalize_rotation_degrees(degrees: f32) -> f32 {
     }
 }
 
-fn normalize_own_transform(value: Option<Transform>) -> (Point, Point, f32) {
+#[derive(Debug, Clone, Copy)]
+enum NormalizedTransform {
+    None,
+    Translate { x: f32, y: f32 },
+    Scale { x: f32, y: f32 },
+    Rotate { degrees: f32 },
+    Skew { x_degrees: f32, y_degrees: f32 },
+}
+
+impl NormalizedTransform {
+    fn translate(self) -> Point {
+        match self {
+            Self::Translate { x, y } => Point::new(x, y),
+            _ => Point::new(0.0, 0.0),
+        }
+    }
+
+    fn scale(self) -> Point {
+        match self {
+            Self::Scale { x, y } => Point::new(x, y),
+            _ => Point::new(1.0, 1.0),
+        }
+    }
+
+    fn rotate(self) -> f32 {
+        match self {
+            Self::Rotate { degrees } => degrees,
+            _ => 0.0,
+        }
+    }
+
+    fn skew(self) -> (f32, f32) {
+        match self {
+            Self::Skew {
+                x_degrees,
+                y_degrees,
+            } => (x_degrees, y_degrees),
+            _ => (0.0, 0.0),
+        }
+    }
+}
+
+fn normalize_skew_degrees(degrees: f32) -> f32 {
+    normalize_signed(degrees)
+}
+
+fn normalize_own_transform(value: Option<Transform>) -> NormalizedTransform {
     match value {
-        Some(Transform::Translate { x, y }) => (
-            Point::new(normalize_signed(x), normalize_signed(y)),
-            Point::new(1.0, 1.0),
-            0.0,
-        ),
-        Some(Transform::Scale { x, y }) => (
-            Point::new(0.0, 0.0),
-            Point::new(normalize_scale_component(x), normalize_scale_component(y)),
-            0.0,
-        ),
-        Some(Transform::Rotate { degrees }) => (
-            Point::new(0.0, 0.0),
-            Point::new(1.0, 1.0),
-            normalize_rotation_degrees(degrees),
-        ),
-        None => (Point::new(0.0, 0.0), Point::new(1.0, 1.0), 0.0),
+        Some(Transform::Translate { x, y }) => NormalizedTransform::Translate {
+            x: normalize_signed(x),
+            y: normalize_signed(y),
+        },
+        Some(Transform::Scale { x, y }) => NormalizedTransform::Scale {
+            x: normalize_scale_component(x),
+            y: normalize_scale_component(y),
+        },
+        Some(Transform::Rotate { degrees }) => NormalizedTransform::Rotate {
+            degrees: normalize_rotation_degrees(degrees),
+        },
+        Some(Transform::Skew {
+            x_degrees,
+            y_degrees,
+        }) => NormalizedTransform::Skew {
+            x_degrees: normalize_skew_degrees(x_degrees),
+            y_degrees: normalize_skew_degrees(y_degrees),
+        },
+        None => NormalizedTransform::None,
     }
 }
 
@@ -119,30 +168,29 @@ fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Po
     }
 }
 
-fn own_visual_affine(
-    has_transform: bool,
-    translate: Point,
-    scale: Point,
-    rotate_degrees: f32,
-    origin: Point,
-) -> Affine2D {
-    if !has_transform {
-        return Affine2D::IDENTITY;
+fn own_visual_affine(transform: NormalizedTransform, origin: Point) -> Affine2D {
+    match transform {
+        NormalizedTransform::None => Affine2D::IDENTITY,
+        NormalizedTransform::Translate { x, y } => Affine2D::translation(x, y),
+        NormalizedTransform::Scale { x, y } if x == 1.0 && y == 1.0 => Affine2D::IDENTITY,
+        NormalizedTransform::Scale { x, y } => Affine2D::translation(origin.x, origin.y)
+            .after(Affine2D::scaling(x, y))
+            .after(Affine2D::translation(-origin.x, -origin.y)),
+        NormalizedTransform::Rotate { degrees: 0.0 } => Affine2D::IDENTITY,
+        NormalizedTransform::Rotate { degrees } => Affine2D::translation(origin.x, origin.y)
+            .after(Affine2D::rotation_degrees(degrees))
+            .after(Affine2D::translation(-origin.x, -origin.y)),
+        NormalizedTransform::Skew {
+            x_degrees,
+            y_degrees,
+        } if x_degrees == 0.0 && y_degrees == 0.0 => Affine2D::IDENTITY,
+        NormalizedTransform::Skew {
+            x_degrees,
+            y_degrees,
+        } => Affine2D::translation(origin.x, origin.y)
+            .after(Affine2D::skew_degrees(x_degrees, y_degrees))
+            .after(Affine2D::translation(-origin.x, -origin.y)),
     }
-    if translate.x != 0.0 || translate.y != 0.0 {
-        return Affine2D::translation(translate.x, translate.y);
-    }
-    if scale.x != 1.0 || scale.y != 1.0 {
-        return Affine2D::translation(origin.x, origin.y)
-            .after(Affine2D::scaling(scale.x, scale.y))
-            .after(Affine2D::translation(-origin.x, -origin.y));
-    }
-    if rotate_degrees != 0.0 {
-        return Affine2D::translation(origin.x, origin.y)
-            .after(Affine2D::rotation_degrees(rotate_degrees))
-            .after(Affine2D::translation(-origin.x, -origin.y));
-    }
-    Affine2D::IDENTITY
 }
 
 fn normalize_inset(value: Option<Inset>) -> Option<Inset> {
@@ -588,16 +636,14 @@ struct NormalizedStyle {
     right: Option<Inset>,
     bottom: Option<Inset>,
     left: Option<Inset>,
-    translate: Point,
-    scale: Point,
-    rotate: f32,
+    transform: NormalizedTransform,
     transform_origin: Option<Point>,
     has_transform: bool,
 }
 
 impl NormalizedStyle {
     fn from_style(style: &Style) -> Self {
-        let (translate, scale, rotate) = normalize_own_transform(style.transform);
+        let transform = normalize_own_transform(style.transform);
         Self {
             padding: normalized_length(style.padding),
             gap: normalize_optional_length(style.gap),
@@ -640,9 +686,7 @@ impl NormalizedStyle {
             right: normalize_inset(style.right),
             bottom: normalize_inset(style.bottom),
             left: normalize_inset(style.left),
-            translate,
-            scale,
-            rotate,
+            transform,
             transform_origin: style.transform_origin,
             has_transform: style.transform.is_some(),
         }
@@ -1034,6 +1078,8 @@ pub struct LayoutNode {
     pub translate: Point,
     pub scale: Point,
     pub rotate: f32,
+    pub skew_x_degrees: f32,
+    pub skew_y_degrees: f32,
     pub transform_origin: Point,
     pub local_border_box: Rect,
     pub local_content_box: Rect,
@@ -1661,7 +1707,7 @@ struct NodeVisualMeta {
     overflow_x: Overflow,
     overflow_y: Overflow,
     overflow_clip_margin: f32,
-    has_transform: bool,
+    transform: NormalizedTransform,
     position: Position,
     top: Option<Inset>,
     right: Option<Inset>,
@@ -1821,13 +1867,7 @@ fn apply_visual_geometry(
                     + f64::from(displacement.y),
             ),
         );
-        let own_affine = own_visual_affine(
-            meta.has_transform,
-            node.translate,
-            node.scale,
-            node.rotate,
-            node.transform_origin,
-        );
+        let own_affine = own_visual_affine(meta.transform, node.transform_origin);
         let local_to_final = parent_affine
             .after(Affine2D::translation(
                 base_translation.x,
@@ -2075,6 +2115,7 @@ impl LayoutBuilder<'_> {
         let z_index = norm.z_index;
         let stacking_context =
             parent.is_none() || matches!(z_index, ZIndex::Integer(_)) || norm.has_transform;
+        let (skew_x_degrees, skew_y_degrees) = norm.transform.skew();
         self.nodes.push(LayoutNode {
             id,
             parent,
@@ -2088,9 +2129,11 @@ impl LayoutBuilder<'_> {
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
             relative_offset,
-            translate: norm.translate,
-            scale: norm.scale,
-            rotate: norm.rotate,
+            translate: norm.transform.translate(),
+            scale: norm.transform.scale(),
+            rotate: norm.transform.rotate(),
+            skew_x_degrees,
+            skew_y_degrees,
             transform_origin,
             local_border_box,
             local_content_box,
@@ -2112,7 +2155,7 @@ impl LayoutBuilder<'_> {
             overflow_x: norm.overflow_x,
             overflow_y: norm.overflow_y,
             overflow_clip_margin: norm.overflow_clip_margin,
-            has_transform: norm.has_transform,
+            transform: norm.transform,
             position: norm.position,
             top: norm.top,
             right: norm.right,
@@ -2703,6 +2746,8 @@ mod tests {
             translate: Point::new(0.0, 0.0),
             scale: Point::new(1.0, 1.0),
             rotate: 0.0,
+            skew_x_degrees: 0.0,
+            skew_y_degrees: 0.0,
             transform_origin: Point::new(border_box.width / 2.0, border_box.height / 2.0),
             local_border_box,
             local_content_box: local_border_box,

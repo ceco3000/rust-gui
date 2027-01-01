@@ -1,0 +1,5 @@
+error: 非法 transform skew 数值/表达式 '1e2deg'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法
+ --> tests/ui/fail/style_transform_skew_scientific.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(1e2deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

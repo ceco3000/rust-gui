@@ -1,0 +1,5 @@
+error: 非法 transform skew 参数为空 'skew(10deg,,20deg)'，仅支持 1 或 2 个角度
+ --> tests/ui/fail/style_transform_skew_double_comma.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10deg,,20deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

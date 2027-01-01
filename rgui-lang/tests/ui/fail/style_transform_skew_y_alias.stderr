@@ -1,0 +1,5 @@
+error: 非法 transform skew 别名 'skewY(10deg)'，不支持 skewX/skewY，仅支持小写 skew(...)
+ --> tests/ui/fail/style_transform_skew_y_alias.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skewY(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

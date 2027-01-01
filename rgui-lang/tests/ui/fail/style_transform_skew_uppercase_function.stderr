@@ -1,0 +1,5 @@
+error: 非法 transform skew 函数语法 'SKEW(10deg)'，函数名必须为小写 skew(...)
+ --> tests/ui/fail/style_transform_skew_uppercase_function.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: SKEW(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: 非法 transform skew 语法 'skew(calc(45deg))'，不允许嵌套括号/表达式或额外 token
+ --> tests/ui/fail/style_transform_skew_calc.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(calc(45deg)); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

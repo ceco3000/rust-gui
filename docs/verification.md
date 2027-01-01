@@ -1099,6 +1099,88 @@ scripts/check-target-size.sh
 - 本轮完成的是受限二维通用仿射、严格 `rotate(<angle>deg)` 与精确凸裁剪基础，不代表完整 CSS transform；`skew`、多函数、百分比/`calc()`、三维变换、动画、完整固定包含块条件、其余层叠上下文、grid、增量布局与完整无障碍仍属后续。
 - 第 1–28 节为历史迭代记录，其中归档、审批、测试数量与能力边界属于对应历史时点；当前判断以第 29 节、ECC 审查报告与 `.codex/delivery-state.json` 为准。
 
+## 30. 2027-01-01：受限静态二维 `skew` 变换基础迭代
+
+### 30.1 完整质量门禁命令与结果
+
+以下结果来自实现完成、文档补齐后真实执行的完整质量门禁矩阵。32 条命令退出码均为 `0`，原始日志与逐项状态位于 `/tmp/rgui-transform-skew-verify-20270101-gate-final/` 与其中的 `status.tsv`。
+
+```bash
+cargo fmt --all
+openspec validate layout-transform-skew-foundation --strict --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-workspace-checks --test transform_skew_docs
+cargo test -p rgui-workspace-checks --test transform_rotate_docs
+cargo test -p rgui-graphics-core --test affine_skew
+cargo test -p rgui-graphics-core --test affine_convex
+cargo test -p rgui-lang --test layout_skew_fields
+cargo test -p rgui-lang --test layout_transform_skew_affine
+cargo test -p rgui-lang --test layout_transform_skew_clipping
+cargo test -p rgui-lang --test layout_transform_skew_containment
+cargo test -p rgui-lang --test layout_transform_skew_display
+cargo test -p rgui-lang --test layout_transform_skew_hit
+cargo test -p rgui-lang --test layout_transform_skew_numeric
+cargo test -p rgui-lang --test style_skew_api
+cargo test -p rgui-lang --test style_transform_skew_macro
+cargo test -p rgui-lang --test compile_fail
+cargo test -p rgui-graphics-cpu --test cpu_renderer
+cargo test -p rgui-graphics-gpu --test gpu_backend
+cargo test -p rgui-runtime --test transform_skew
+cargo test -p rgui-lang --test layout_transform_rotate_affine
+cargo test -p rgui-lang --test layout_transform_rotate_numeric
+cargo test -p rgui-lang --test layout_transform_rotate_clipping
+cargo test -p rgui-lang --test layout_transform_rotate_hit
+cargo test -p rgui-runtime --test transform_rotate
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `cargo fmt --all`：退出码 `0`，完成工作区格式规范化；随后格式检查无差异（`fmt.log`、`fmt-check.log`）。
+- `openspec validate layout-transform-skew-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-skew-foundation' is valid`（`openspec.log`）。
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异（`fmt-check.log`）。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，workspace 源码无 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示（`clippy.log`）。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `114` 个 test-result 分组，`559 passed / 0 failed / 0 ignored`，日志无 `GpuUnavailable`（`workspace-test.log`）。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`7` 个 test-result 分组合计 `11 passed / 0 failed`；依赖方向、CPU/GPU 渲染一致性、运行期依赖约束、`rotate` 文档契约与 `skew` 文档契约均通过（`workspace-checks.log`）。
+- `cargo test -p rgui-workspace-checks --test transform_skew_docs`：退出码 `0`，`1 passed / 0 failed`，确认差异文档满足版本 `1.17` 的 `skew` API、编译期语法、仿射、裁剪与验证断言（`docs-skew.log`）。
+- `cargo test -p rgui-workspace-checks --test transform_rotate_docs`：退出码 `0`，`1 passed / 0 failed`，版本 `1.16` 的 `rotate` 文档契约无回归（`docs-rotate.log`）。
+- `rgui-graphics-core` 专项：`affine_skew` `3 passed / 0 failed`、`affine_convex` `10 passed / 0 failed`，覆盖 `skew_degrees` 数值与周期性、逆矩阵奇异判定、凸多边形求交与裁剪契约（`affine-skew.log`、`affine-convex.log`）。
+- 样式与编译期语法专项：`style_skew_api` `2 passed / 0 failed`、`style_transform_skew_macro` `1 passed / 0 failed`、`compile_fail` trybuild 驱动 `1 passed / 0 failed`；trybuild 夹具 `9 pass / 178 fail`（共 `187` 个）全部符合预期，覆盖严格小写 `skew(<angle>deg)`、双参数语法及拒绝矩阵（`style-skew-api.log`、`style-skew-macro.log`、`compile-fail.log`）。
+- `skew` 布局专项：`layout_skew_fields` `2 passed / 0 failed`、`layout_transform_skew_affine` `2 passed / 0 failed`、`layout_transform_skew_clipping` `3 passed / 0 failed`、`layout_transform_skew_containment` `2 passed / 0 failed`、`layout_transform_skew_display` `1 passed / 0 failed`、`layout_transform_skew_hit` `1 passed / 0 failed`、`layout_transform_skew_numeric` `3 passed / 0 failed`，覆盖字段归一化与钳制、`T(origin) ∘ Skew ∘ T(-origin)` 传播、精确凸裁剪、显示/命中跳过和数值奇异规则（对应 `layout-skew-fields.log`、`layout-affine.log`、`layout-clipping.log`、`layout-containment.log`、`layout-display.log`、`layout-hit.log`、`layout-numeric.log`）。
+- CPU/GPU 与运行期专项：`rgui-graphics-cpu --test cpu_renderer` `16 passed / 0 failed`、`rgui-graphics-gpu --test gpu_backend` `4 passed / 0 failed`、`rgui-runtime --test transform_skew` `2 passed / 0 failed`，无 `GpuUnavailable`（`cpu-renderer.log`、`gpu-backend.log`、`runtime-skew.log`）。
+- `rotate` 回归专项：`layout_transform_rotate_affine` `3 passed / 0 failed`、`layout_transform_rotate_numeric` `2 passed / 0 failed`、`layout_transform_rotate_clipping` `5 passed / 0 failed`、`layout_transform_rotate_hit` `1 passed / 0 failed`、`rgui-runtime --test transform_rotate` `2 passed / 0 failed`（`layout-rotate-affine.log`、`layout-rotate-numeric.log`、`layout-rotate-clipping.log`、`layout-rotate-hit.log`、`runtime-rotate.log`）。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`；该入口未打印具体 CPU/GPU 最大通道差，因此不泛化为“通道差为 `0`”（`slice-run.log`）。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`；`Cargo.toml` 与 `Cargo.lock` 未修改（`metadata.log`）。
+- `git diff --check`：退出码 `0`，无空白错误（`diff-check.log`）。
+- `scripts/check-target-size.sh`：退出码 `0`，输出 `target 正常：1.67 GiB（1792720896 bytes）<= 限额 4.66 GiB（5000000000 bytes）`（`target-size.log`）。
+
+### 30.2 实现语义、安全红线与一致性摘要
+
+- **公开 API 与编译期语法**：`rgui-graphics-core` 新增 `Affine2D::skew_degrees(x_degrees, y_degrees)`；`rgui-lang` 根重导出继续提供 `Transform::Skew { x_degrees, y_degrees }`、`Style.transform` 与 `LayoutNode.skew_x_degrees`/`skew_y_degrees`。`style!` 仅在编译期接受严格小写 `skew(<angle>deg)` 与 `skew(<angle>deg, <angle>deg)`，单参数令 Y 为 `0°`；不引入运行期 CSS 解析器。
+- **最终仿射传播**：`Skew` 围绕未缩放本地 `transform_origin` 解析自身 `T(origin) ∘ Skew ∘ T(-origin)`，最终矩阵沿祖先链严格按 `parent ∘ own` 复合为 `local_to_final`；正常流、尺寸、flex、滚动、粘性求解与未缩放包含块不读取仿射。
+- **裁剪、显示、命中与运行时**：`overflow-clip-margin` 先在本地轴扩展，再随自身与祖先仿射变换并与祖先裁剪做精确凸多边形求交；`border_box`/`content_box`/`clip_rect` 保持精确多边形的保守 AABB。显示列表、命中测试和无窗口运行时统一消费最终几何与精确裁剪，奇异矩阵、零缩放轴或双轴 skew 退化时节点不可见、显示列表跳过且不可命中。
+- **数值安全与奇异规则**：`skew` 存储角非有限归零、有限角钳制到 `±MAX_LAYOUT_EXTENT`、`-0.0` 归零，不按 `180°` 取模且不累计祖先；`Affine2D::skew_degrees` 以 `f64` 按 `180°` 周期求值，`0`/`45`/`90`/`135` 使用精确系数，正向 `90°` 钳制到 `MAX_AFFINE_COMPONENT`。`SINGULAR_REL_EPSILON = f32::EPSILON as f64`，逆矩阵同时校验行列式有限性、缩放与相对阈值，奇异时返回 `None`。
+- **安全与依赖红线**：工作区 `unsafe_code = "deny"` 保持；未新增 `unsafe`、crate、第三方依赖、反向 DAG 边、运行期 CSS 解析器、JIT/VM/GC、GPU 专用 skew 分支或通用仿射之外的绘制命令。
+
+### 30.3 OpenSpec、任务、计划与一致性说明
+
+- 活动变更 `openspec/changes/layout-transform-skew-foundation/` 包含 `7` 份 delta specs，合计 `68 Requirements / 76 Scenarios`；已批准且冻结的 `proposal.md`、`design.md` 与全部 `specs/**/spec.md` 正文未修改。
+- ECC 审查报告 `docs/superpowers/reviews/2027-01-01-layout-transform-skew-foundation-review.md` 记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。
+- `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md`（当前版本 `1.17`）与本节已同步 `skew` 公开 API、编译期语法、布局字段、最终仿射/裁剪/命中语义、数值规则与剩余边界；蓝图历史版本行保留对应历史时点语义。
+- 任务清单 `22/22`、计划步骤 `33/33` 已按交付总控在一致性阶段的全量收尾约定完成勾选，计划执行状态位于交付审批前；一致性复核报告 `docs/superpowers/reviews/2027-01-01-layout-transform-skew-foundation-consistency.md` 记录 `open_findings = 0`、`findings_resolved = true`。
+- 当前停在 `delivery_approved` 前：尚未申请或获得交付批准，尚未同步主规格、尚未归档 `layout-transform-skew-foundation`、尚未创建分支、尚未提交或推送；规格同步与归档必须等待交付门禁通过后执行。
+
+### 30.4 环境提示与能力边界
+
+- 第三方依赖 `block v0.1.6` 的 future-incompatibility 提示仍存在，属于既有依赖链提示，不影响格式、Clippy、编译或测试退出码。
+- 本轮 `design_change = false`、`ui = false`，未启用 UI UX Pro Max、Chrome CDP 桌面/移动端截图与无障碍检查（`a11y_checked = false`）。
+- 本轮完成的是受限静态二维 `skew` 变换基础，不代表完整 CSS transform；仍未实现 `skewX`/`skewY`、多函数、百分比、`calc()`、三维变换、动画、`clip-path`，以及完整的固定包含块/层叠上下文、grid、增量布局与完整无障碍。
+- 第 1–29 节为历史迭代记录；当前判断以第 30 节、ECC 审查报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果
