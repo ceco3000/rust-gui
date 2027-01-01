@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Color, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Length, Position, Selector, SelectorPart,
-    Style, StyleRule, StyleSheet, Transform, ViewNode,
+    Style, StyleRule, StyleSheet, Transform, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -201,7 +201,10 @@ fn finite_matrix_component_mapping_overflow_degrades_without_non_finite_geometry
                 width: Some(Length::Px(f32::MAX / 4.0)),
                 height: Some(Length::Px(60.0)),
                 background_color: Some(overflow_color),
-                transform_origin: Some(Point::new(0.0, 0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 transform: Some(Transform::Matrix {
                     a: 8.0,
                     b: 0.0,

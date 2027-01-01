@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use rgui_graphics_core::{Affine2D, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutTree,
-    ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
-    TransformFunction, TransformList, ViewNode,
+    Length, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
+    TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -127,7 +127,10 @@ fn programmatic_single_skew_and_singleton_lists_follow_projection_rules() {
                         x_degrees: 12.0,
                         y_degrees: 0.0,
                     }),
-                    transform_origin: Some(Point::new(4.0, 3.0)),
+                    transform_origin: Some(TransformOrigin {
+                        x: Length::Px(4.0),
+                        y: Length::Px(3.0),
+                    }),
                     ..Style::default()
                 },
             ),
@@ -145,7 +148,10 @@ fn programmatic_single_skew_and_singleton_lists_follow_projection_rules() {
                 "singleton_x",
                 Style {
                     transform: Some(Transform::List(singleton_x)),
-                    transform_origin: Some(Point::new(4.0, 3.0)),
+                    transform_origin: Some(TransformOrigin {
+                        x: Length::Px(4.0),
+                        y: Length::Px(3.0),
+                    }),
                     ..Style::default()
                 },
             ),

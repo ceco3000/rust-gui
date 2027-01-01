@@ -1,4 +1,6 @@
-use rgui_lang::{LayoutNode, Point, Style, StyleQuery, StyleRule, StyleSheet, Tag, Transform};
+use rgui_lang::{
+    LayoutNode, Length, Style, StyleQuery, StyleRule, StyleSheet, Tag, Transform, TransformOrigin,
+};
 
 fn assert_transform_traits<T: std::fmt::Debug + Clone + Copy + PartialEq>() {}
 
@@ -56,7 +58,10 @@ fn skew_cascades_independently_from_transform_origin() {
                     x_degrees: 10.0,
                     y_degrees: -5.0,
                 }),
-                transform_origin: Some(Point::new(2.0, 3.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(2.0),
+                    y: Length::Px(3.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -73,7 +78,10 @@ fn skew_cascades_independently_from_transform_origin() {
         class_rule(
             "origin",
             Style {
-                transform_origin: Some(Point::new(7.0, 9.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(7.0),
+                    y: Length::Px(9.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -87,5 +95,11 @@ fn skew_cascades_independently_from_transform_origin() {
             y_degrees: 15.0
         })
     );
-    assert_eq!(resolved.transform_origin, Some(Point::new(7.0, 9.0)));
+    assert_eq!(
+        resolved.transform_origin,
+        Some(TransformOrigin {
+            x: Length::Px(7.0),
+            y: Length::Px(9.0),
+        })
+    );
 }

@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Length, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Transform, TransformFunction, TransformList, ViewNode,
+    StyleRule, StyleSheet, Transform, TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -302,9 +302,27 @@ fn extreme_and_non_finite_origins_stay_finite_with_list_transforms() {
     ])
     .unwrap();
     let cases = [
-        ("extreme", Point::new(f32::MAX, f32::MIN)),
-        ("non_finite", Point::new(f32::NAN, f32::INFINITY)),
-        ("negative_zero", Point::new(-0.0, -0.0)),
+        (
+            "extreme",
+            TransformOrigin {
+                x: Length::Px(f32::MAX),
+                y: Length::Px(f32::MIN),
+            },
+        ),
+        (
+            "non_finite",
+            TransformOrigin {
+                x: Length::Px(f32::NAN),
+                y: Length::Px(f32::INFINITY),
+            },
+        ),
+        (
+            "negative_zero",
+            TransformOrigin {
+                x: Length::Px(-0.0),
+                y: Length::Px(-0.0),
+            },
+        ),
     ];
     let mut rules = vec![class_rule(
         "root",

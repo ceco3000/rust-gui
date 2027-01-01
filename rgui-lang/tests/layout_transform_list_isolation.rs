@@ -1,11 +1,11 @@
 use rgui_lang::Length;
 use std::collections::BTreeMap;
 
-use rgui_graphics_core::{Affine2D, Point, RenderTarget};
+use rgui_graphics_core::{Affine2D, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutNodeId,
     LayoutTree, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
-    TransformFunction, TransformList, ViewNode,
+    TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -189,7 +189,7 @@ fn base_sheet() -> StyleSheet {
     " }
 }
 
-fn frame_sheet(transform: Option<Transform>, origin: Option<Point>) -> StyleSheet {
+fn frame_sheet(transform: Option<Transform>, origin: Option<TransformOrigin>) -> StyleSheet {
     StyleSheet::merge([
         base_sheet(),
         StyleSheet::new(vec![class_rule(
@@ -252,7 +252,13 @@ fn lists_and_origin_only_change_final_visual_affine_not_layout_inputs() {
     let identity_sheet = frame_sheet(Some(Transform::List(identity)), None);
     let moved_sheet = frame_sheet(Some(Transform::List(moved)), None);
     let reversed_sheet = frame_sheet(Some(Transform::List(reversed)), None);
-    let reorigin_sheet = frame_sheet(Some(Transform::List(moved)), Some(Point::new(17.0, 9.0)));
+    let reorigin_sheet = frame_sheet(
+        Some(Transform::List(moved)),
+        Some(TransformOrigin {
+            x: Length::Px(17.0),
+            y: Length::Px(9.0),
+        }),
+    );
 
     let view_node = view_node();
     let target = RenderTarget::new(360, 260);

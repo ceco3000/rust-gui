@@ -2,7 +2,7 @@ use rgui_graphics_core::{Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, Inset, LayoutNode, LayoutTree, Length, Position, Selector,
     SelectorPart, Style, StyleRule, StyleSheet, Transform, TransformFunction, TransformList,
-    ViewNode,
+    TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -22,7 +22,10 @@ fn absolute_style(width: f32, height: f32, transform: Transform) -> Style {
         width: Some(Length::Px(width)),
         height: Some(Length::Px(height)),
         transform: Some(transform),
-        transform_origin: Some(Point::new(0.0, 0.0)),
+        transform_origin: Some(TransformOrigin {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        }),
         ..Style::default()
     }
 }

@@ -1,7 +1,7 @@
 use rgui_graphics_core::RenderTarget;
 use rgui_lang::{
-    compute_layout, style, view, LayoutNode, LayoutTree, Point, Selector, SelectorPart, Style,
-    StyleQuery, StyleRule, StyleSheet, Tag, Transform, ViewNode,
+    compute_layout, style, view, LayoutNode, LayoutTree, Length, Point, Selector, SelectorPart,
+    Style, StyleQuery, StyleRule, StyleSheet, Tag, Transform, TransformOrigin, ViewNode,
 };
 
 fn assert_transform_traits<T: std::fmt::Debug + Clone + Copy + PartialEq>() {}
@@ -30,7 +30,10 @@ fn point_and_scale_are_public_and_cascade_independently() {
         class_rule(
             "base",
             Style {
-                transform_origin: Some(Point::new(10.0, 20.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(10.0),
+                    y: Length::Px(20.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -45,14 +48,20 @@ fn point_and_scale_are_public_and_cascade_independently() {
         class_rule(
             "later_origin",
             Style {
-                transform_origin: Some(Point::new(30.0, 40.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(30.0),
+                    y: Length::Px(40.0),
+                }),
                 ..Style::default()
             },
         ),
         class_rule(
             "origin_only",
             Style {
-                transform_origin: Some(Point::new(7.0, 9.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(7.0),
+                    y: Length::Px(9.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -67,7 +76,13 @@ fn point_and_scale_are_public_and_cascade_independently() {
         retained.transform,
         Some(Transform::Scale { x: 2.0, y: 0.5 })
     );
-    assert_eq!(retained.transform_origin, Some(Point::new(10.0, 20.0)));
+    assert_eq!(
+        retained.transform_origin,
+        Some(TransformOrigin {
+            x: Length::Px(10.0),
+            y: Length::Px(20.0),
+        })
+    );
 
     let overridden = sheet.resolve(&StyleQuery {
         tag: Tag::Panel,
@@ -79,7 +94,13 @@ fn point_and_scale_are_public_and_cascade_independently() {
         overridden.transform,
         Some(Transform::Scale { x: 2.0, y: 0.5 })
     );
-    assert_eq!(overridden.transform_origin, Some(Point::new(30.0, 40.0)));
+    assert_eq!(
+        overridden.transform_origin,
+        Some(TransformOrigin {
+            x: Length::Px(30.0),
+            y: Length::Px(40.0),
+        })
+    );
 
     let origin_only = sheet.resolve(&StyleQuery {
         tag: Tag::Panel,
@@ -88,7 +109,13 @@ fn point_and_scale_are_public_and_cascade_independently() {
         ancestors: &[],
     });
     assert_eq!(origin_only.transform, None);
-    assert_eq!(origin_only.transform_origin, Some(Point::new(7.0, 9.0)));
+    assert_eq!(
+        origin_only.transform_origin,
+        Some(TransformOrigin {
+            x: Length::Px(7.0),
+            y: Length::Px(9.0),
+        })
+    );
 }
 
 #[test]

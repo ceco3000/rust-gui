@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Color, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, style, LayoutNode, LayoutTree, Length, Point, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Tag, Transform, ViewNode,
+    StyleRule, StyleSheet, Tag, Transform, TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -161,7 +161,10 @@ fn non_finite_and_extreme_scale_and_origin_are_normalized_and_repeatable() {
                     x: f32::NAN,
                     y: f32::INFINITY,
                 }),
-                transform_origin: Some(Point::new(f32::NEG_INFINITY, f32::MAX)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(f32::NEG_INFINITY),
+                    y: Length::Px(f32::MAX),
+                }),
                 ..Style::default()
             },
         ),
@@ -207,7 +210,10 @@ fn negative_zero_and_extreme_components_match_exact_bits_and_bounds() {
                     x: f32::MAX,
                     y: -f32::MAX,
                 }),
-                transform_origin: Some(Point::new(f32::MAX, -f32::MAX)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(f32::MAX),
+                    y: Length::Px(-f32::MAX),
+                }),
                 ..Style::default()
             },
         ),
@@ -229,7 +235,10 @@ fn negative_zero_and_extreme_components_match_exact_bits_and_bounds() {
                 width: Some(Length::Px(20.0)),
                 height: Some(Length::Px(10.0)),
                 transform: Some(Transform::Scale { x: -0.0, y: -0.0 }),
-                transform_origin: Some(Point::new(-0.0, -0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(-0.0),
+                    y: Length::Px(-0.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -323,7 +332,10 @@ fn zero_viewport_preserves_explicit_sizes_but_clips_all_geometry_repeatably() {
                 width: Some(Length::Px(40.0)),
                 height: Some(Length::Px(20.0)),
                 transform: Some(Transform::Scale { x: 2.0, y: 0.5 }),
-                transform_origin: Some(Point::new(10.0, 10.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(10.0),
+                    y: Length::Px(10.0),
+                }),
                 background_color: Some(Color::rgb(200, 30, 40)),
                 ..Style::default()
             },
@@ -384,10 +396,22 @@ fn sixteen_level_mixed_scale_translate_origin_chain_is_deterministic() {
             _ => None,
         };
         let transform_origin = match depth % 4 {
-            0 => Some(Point::new(f32::MAX, -f32::MAX)),
-            1 => Some(Point::new(f32::NEG_INFINITY, -0.0)),
-            2 => Some(Point::new(f32::INFINITY, f32::MAX)),
-            _ => Some(Point::new(-0.0, -0.0)),
+            0 => Some(TransformOrigin {
+                x: Length::Px(f32::MAX),
+                y: Length::Px(-f32::MAX),
+            }),
+            1 => Some(TransformOrigin {
+                x: Length::Px(f32::NEG_INFINITY),
+                y: Length::Px(-0.0),
+            }),
+            2 => Some(TransformOrigin {
+                x: Length::Px(f32::INFINITY),
+                y: Length::Px(f32::MAX),
+            }),
+            _ => Some(TransformOrigin {
+                x: Length::Px(-0.0),
+                y: Length::Px(-0.0),
+            }),
         };
         rules.push(class_rule(
             &format!("level{depth}"),

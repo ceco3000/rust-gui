@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use rgui_graphics_core::{Affine2D, Point, RenderTarget};
+use rgui_graphics_core::{Affine2D, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutNodeId,
     LayoutTree, Length, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet,
-    Transform, TransformFunction, TransformList, ViewNode,
+    Transform, TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -183,7 +183,7 @@ fn base_sheet() -> StyleSheet {
     " }
 }
 
-fn frame_sheet(transform: Option<Transform>, origin: Option<Point>) -> StyleSheet {
+fn frame_sheet(transform: Option<Transform>, origin: Option<TransformOrigin>) -> StyleSheet {
     StyleSheet::merge([
         base_sheet(),
         StyleSheet::new(vec![class_rule(
@@ -246,7 +246,13 @@ fn percentage_lists_and_origin_change_only_final_affine_across_scroll_plans() {
     let identity_sheet = frame_sheet(Some(Transform::List(identity)), None);
     let moved_sheet = frame_sheet(Some(Transform::List(moved)), None);
     let reversed_sheet = frame_sheet(Some(Transform::List(reversed)), None);
-    let reorigin_sheet = frame_sheet(Some(Transform::List(moved)), Some(Point::new(17.0, 9.0)));
+    let reorigin_sheet = frame_sheet(
+        Some(Transform::List(moved)),
+        Some(TransformOrigin {
+            x: Length::Px(17.0),
+            y: Length::Px(9.0),
+        }),
+    );
     let target = RenderTarget::new(360, 260);
     let initial = compute_layout(&view_node(), &baseline, target);
     let frame_id = node_by_id(&initial, "frame").id;

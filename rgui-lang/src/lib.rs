@@ -11,7 +11,7 @@ pub use rgui_macros::{script, style, view};
 pub use style::{
     AlignContent, AlignItems, AlignSelf, BoxSizing, FlexBasis, FlexWrap, Inset, JustifyContent,
     Length, Overflow, Position, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet,
-    Transform, TransformFunction, TransformList, TransformListError, ZIndex,
+    Transform, TransformFunction, TransformList, TransformListError, TransformOrigin, ZIndex,
     MAX_TRANSFORM_FUNCTIONS,
 };
 pub use view::{

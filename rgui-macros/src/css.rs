@@ -174,8 +174,8 @@ enum TransformSpec {
 
 #[derive(Clone, Copy)]
 struct TransformOriginSpec {
-    x: f32,
-    y: f32,
+    x: LengthSpec,
+    y: LengthSpec,
 }
 
 enum SelectorPart {
@@ -1287,11 +1287,20 @@ impl<'a> CssParser<'a> {
         })
     }
 
-    fn parse_origin_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
+    fn parse_origin_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<LengthSpec> {
         let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
-        let numeric = trimmed.strip_suffix("px").unwrap_or(trimmed);
-        self.parse_plain_decimal(numeric, "transform-origin")
-            .map_err(|_| self.error(format!("非法 transform-origin 坐标 '{full_value}'")))
+        let percent_numeric = trimmed.strip_suffix('%');
+        let numeric = percent_numeric
+            .or_else(|| trimmed.strip_suffix("px"))
+            .unwrap_or(trimmed);
+        let parsed = self
+            .parse_plain_decimal(numeric, "transform-origin")
+            .map_err(|_| self.error(format!("非法 transform-origin 坐标 '{full_value}'")))?;
+        Ok(if percent_numeric.is_some() {
+            LengthSpec::Percent(parsed)
+        } else {
+            LengthSpec::Px(parsed)
+        })
     }
 
     fn parse_plain_decimal(&self, raw: &str, property: &str) -> syn::Result<f32> {
@@ -1650,9 +1659,9 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         }
     }));
     let transform_origin = expand_optional(style.transform_origin.map(|origin| {
-        let x = expand_float(origin.x);
-        let y = expand_float(origin.y);
-        quote! { rgui_lang::Point::new(#x, #y) }
+        let x = expand_length(origin.x);
+        let y = expand_length(origin.y);
+        quote! { rgui_lang::TransformOrigin { x: #x, y: #y } }
     }));
     let background_color = expand_optional(style.background_color.map(expand_color));
     let border_color = expand_optional(style.border_color.map(expand_color));

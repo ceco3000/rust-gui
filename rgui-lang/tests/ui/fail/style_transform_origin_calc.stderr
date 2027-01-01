@@ -1,0 +1,5 @@
+error: 非法 transform-origin 坐标 'calc(10%) 20px'
+ --> tests/ui/fail/style_transform_origin_calc.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: calc(10%) 20px; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

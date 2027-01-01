@@ -1,4 +1,4 @@
-use rgui_graphics_core::{Color, Point};
+use rgui_graphics_core::Color;
 
 use crate::{FlexDirection, StyleQuery, Tag};
 
@@ -20,6 +20,13 @@ pub(crate) fn normalize_transform_translate_component(value: f32) -> f32 {
         }
     } else {
         0.0
+    }
+}
+
+pub(crate) fn normalize_signed_length(value: Length) -> Length {
+    match value {
+        Length::Px(value) => Length::Px(normalize_transform_translate_component(value)),
+        Length::Percent(value) => Length::Percent(normalize_transform_translate_component(value)),
     }
 }
 
@@ -139,6 +146,12 @@ pub enum FlexBasis {
 pub enum Length {
     Px(f32),
     Percent(f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransformOrigin {
+    pub x: Length,
+    pub y: Length,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,7 +386,7 @@ pub struct Style {
     pub bottom: Option<Inset>,
     pub left: Option<Inset>,
     pub transform: Option<Transform>,
-    pub transform_origin: Option<Point>,
+    pub transform_origin: Option<TransformOrigin>,
     pub background_color: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: Option<f32>,

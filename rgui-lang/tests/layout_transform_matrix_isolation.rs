@@ -5,7 +5,7 @@ use rgui_graphics_core::{Affine2D, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutNodeId,
     LayoutTree, ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
-    TransformFunction, TransformList, ViewNode,
+    TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -193,7 +193,7 @@ fn base_sheet() -> StyleSheet {
     " }
 }
 
-fn frame_sheet(transform: Option<Transform>, origin: Option<Point>) -> StyleSheet {
+fn frame_sheet(transform: Option<Transform>, origin: Option<TransformOrigin>) -> StyleSheet {
     StyleSheet::merge([
         base_sheet(),
         StyleSheet::new(vec![class_rule(
@@ -300,8 +300,20 @@ fn matrix_variants_order_unit_and_origin_only_change_final_visual_affine() {
     let moved_sheet = frame_sheet(Some(moved), None);
     let list_a_sheet = frame_sheet(Some(list_a), None);
     let list_b_sheet = frame_sheet(Some(list_b), None);
-    let reorigin_sheet = frame_sheet(Some(moved), Some(Point::new(17.0, 9.0)));
-    let relist_origin_sheet = frame_sheet(Some(list_a), Some(Point::new(23.0, 11.0)));
+    let reorigin_sheet = frame_sheet(
+        Some(moved),
+        Some(TransformOrigin {
+            x: Length::Px(17.0),
+            y: Length::Px(9.0),
+        }),
+    );
+    let relist_origin_sheet = frame_sheet(
+        Some(list_a),
+        Some(TransformOrigin {
+            x: Length::Px(23.0),
+            y: Length::Px(11.0),
+        }),
+    );
 
     let view_node = view_node();
     let plans = scroll_plans(&view_node, &baseline);
@@ -407,7 +419,13 @@ fn singular_matrix_variants_change_only_final_visuals_and_make_subtree_invisible
     );
     let baseline = base_sheet();
     let singular_sheet = frame_sheet(Some(singular), None);
-    let zero_list_sheet = frame_sheet(Some(zero_list), Some(Point::new(13.0, 7.0)));
+    let zero_list_sheet = frame_sheet(
+        Some(zero_list),
+        Some(TransformOrigin {
+            x: Length::Px(13.0),
+            y: Length::Px(7.0),
+        }),
+    );
     let view_node = view_node();
     let plans = scroll_plans(&view_node, &baseline);
     for requested in &plans {

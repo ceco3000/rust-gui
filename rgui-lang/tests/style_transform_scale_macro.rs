@@ -1,4 +1,4 @@
-use rgui_lang::{style, Point, Transform};
+use rgui_lang::{style, Length, Transform, TransformOrigin};
 
 #[test]
 fn style_macro_expands_scale_and_transform_origin_literals() {
@@ -14,7 +14,10 @@ fn style_macro_expands_scale_and_transform_origin_literals() {
     );
     assert_eq!(
         sheet.rules()[0].style.transform_origin,
-        Some(Point::new(12.0, -4.5))
+        Some(TransformOrigin {
+            x: Length::Px(12.0),
+            y: Length::Px(-4.5),
+        })
     );
     assert_eq!(
         sheet.rules()[1].style.transform,
@@ -22,7 +25,10 @@ fn style_macro_expands_scale_and_transform_origin_literals() {
     );
     assert_eq!(
         sheet.rules()[1].style.transform_origin,
-        Some(Point::new(10.0, 20.0))
+        Some(TransformOrigin {
+            x: Length::Px(10.0),
+            y: Length::Px(20.0),
+        })
     );
     assert_eq!(
         sheet.rules()[2].style.transform,
@@ -30,10 +36,16 @@ fn style_macro_expands_scale_and_transform_origin_literals() {
     );
     assert_eq!(
         sheet.rules()[2].style.transform_origin,
-        Some(Point::new(0.0, 0.0))
+        Some(TransformOrigin {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        })
     );
     assert_eq!(
         sheet.rules()[3].style.transform_origin,
-        Some(Point::new(3.0, 4.0))
+        Some(TransformOrigin {
+            x: Length::Px(3.0),
+            y: Length::Px(4.0),
+        })
     );
 }

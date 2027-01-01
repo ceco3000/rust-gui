@@ -1,4 +1,4 @@
-use rgui_lang::{style, Point, Transform};
+use rgui_lang::{style, Length, Transform, TransformOrigin};
 
 fn assert_positive_zero(value: f32) {
     assert_eq!(
@@ -25,7 +25,10 @@ fn style_macro_expands_rotate_literals_and_normalizes_angles() {
     );
     assert_eq!(
         sheet.rules()[0].style.transform_origin,
-        Some(Point::new(4.0, -3.0))
+        Some(TransformOrigin {
+            x: Length::Px(4.0),
+            y: Length::Px(-3.0),
+        })
     );
     assert_eq!(
         sheet.rules()[1].style.transform,

@@ -5,7 +5,7 @@ use rgui_graphics_core::{Affine2D, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutTree,
     ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
-    TransformFunction, TransformList, ViewNode,
+    TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -377,7 +377,10 @@ fn isolation_base_sheet() -> StyleSheet {
     " }
 }
 
-fn frame_transform_sheet(transform: Option<Transform>, origin: Option<Point>) -> StyleSheet {
+fn frame_transform_sheet(
+    transform: Option<Transform>,
+    origin: Option<TransformOrigin>,
+) -> StyleSheet {
     StyleSheet::merge([
         isolation_base_sheet(),
         StyleSheet::new(vec![class_rule(
@@ -434,22 +437,46 @@ fn axis_functions_leave_layout_inputs_unchanged_and_repeat_deterministically() {
                 x: Length::Px(0.0),
                 y: Length::Px(-8.0),
             }),
-            Some(Point::new(5.0, 7.0)),
+            Some(TransformOrigin {
+                x: Length::Px(5.0),
+                y: Length::Px(7.0),
+            }),
         ),
         frame_transform_sheet(
             Some(Transform::Scale { x: 2.0, y: 1.0 }),
-            Some(Point::new(5.0, 7.0)),
+            Some(TransformOrigin {
+                x: Length::Px(5.0),
+                y: Length::Px(7.0),
+            }),
         ),
         frame_transform_sheet(
             Some(Transform::Scale { x: 1.0, y: 0.5 }),
-            Some(Point::new(3.0, 4.0)),
+            Some(TransformOrigin {
+                x: Length::Px(3.0),
+                y: Length::Px(4.0),
+            }),
         ),
-        frame_transform_sheet(Some(list), Some(Point::new(8.0, 6.0))),
+        frame_transform_sheet(
+            Some(list),
+            Some(TransformOrigin {
+                x: Length::Px(8.0),
+                y: Length::Px(6.0),
+            }),
+        ),
         frame_transform_sheet(
             Some(Transform::Scale { x: 0.0, y: 1.0 }),
-            Some(Point::new(8.0, 6.0)),
+            Some(TransformOrigin {
+                x: Length::Px(8.0),
+                y: Length::Px(6.0),
+            }),
         ),
-        frame_transform_sheet(None, Some(Point::new(12.0, 13.0))),
+        frame_transform_sheet(
+            None,
+            Some(TransformOrigin {
+                x: Length::Px(12.0),
+                y: Length::Px(13.0),
+            }),
+        ),
     ];
     for sheet in &variants {
         let transformed = compute_layout_with_scroll_offsets(&view_node, sheet, target, &requested);

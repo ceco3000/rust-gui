@@ -55,7 +55,10 @@ fn rotate_cascades_independently_from_transform_origin() {
             "base",
             Style {
                 transform: Some(Transform::Rotate { degrees: 15.0 }),
-                transform_origin: Some(rgui_lang::Point::new(2.0, 3.0)),
+                transform_origin: Some(rgui_lang::TransformOrigin {
+                    x: rgui_lang::Length::Px(2.0),
+                    y: rgui_lang::Length::Px(3.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -69,7 +72,10 @@ fn rotate_cascades_independently_from_transform_origin() {
         class_rule(
             "origin",
             Style {
-                transform_origin: Some(rgui_lang::Point::new(7.0, 9.0)),
+                transform_origin: Some(rgui_lang::TransformOrigin {
+                    x: rgui_lang::Length::Px(7.0),
+                    y: rgui_lang::Length::Px(9.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -82,7 +88,10 @@ fn rotate_cascades_independently_from_transform_origin() {
     );
     assert_eq!(
         resolved.transform_origin,
-        Some(rgui_lang::Point::new(7.0, 9.0))
+        Some(rgui_lang::TransformOrigin {
+            x: Length::Px(7.0),
+            y: Length::Px(9.0),
+        })
     );
 }
 

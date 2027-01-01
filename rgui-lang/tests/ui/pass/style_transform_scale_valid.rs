@@ -1,4 +1,4 @@
-use rgui_lang::{style, Point, Transform};
+use rgui_lang::{style, Length, Transform, TransformOrigin};
 
 fn main() {
     let sheet = style! { ".target { transform: scale(2, -0.5); transform-origin: 10px 20; }" };
@@ -8,6 +8,9 @@ fn main() {
     );
     assert_eq!(
         sheet.rules()[0].style.transform_origin,
-        Some(Point::new(10.0, 20.0))
+        Some(TransformOrigin {
+            x: Length::Px(10.0),
+            y: Length::Px(20.0),
+        })
     );
 }

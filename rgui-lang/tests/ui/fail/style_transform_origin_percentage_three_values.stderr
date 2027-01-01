@@ -1,0 +1,5 @@
+error: 非法 transform-origin 参数 '10% 20% 30%'
+ --> tests/ui/fail/style_transform_origin_percentage_three_values.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform-origin: 10% 20% 30%; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

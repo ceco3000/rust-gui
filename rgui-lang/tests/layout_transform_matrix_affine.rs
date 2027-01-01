@@ -2,7 +2,7 @@ use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, Inset, LayoutNode, LayoutTree, Length, Position, Selector,
     SelectorPart, Style, StyleRule, StyleSheet, Transform, TransformFunction, TransformList,
-    ViewNode,
+    TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -66,7 +66,7 @@ fn repeated_origin_affine(list: TransformList, origin: Point) -> Affine2D {
         .after(Affine2D::translation(-origin.x, -origin.y))
 }
 
-fn absolute_style(transform: Transform, origin: Option<Point>) -> Style {
+fn absolute_style(transform: Transform, origin: Option<TransformOrigin>) -> Style {
     Style {
         position: Some(Position::Absolute),
         left: Some(Inset::Px(0.0)),
@@ -127,10 +127,25 @@ fn matrix_mapping_matches_public_field_formula_and_f64_intermediate_precision() 
             .root { width: 240px; height: 180px; align-items: flex-start; }
         " },
         StyleSheet::new(vec![
-            class_rule("mapped", absolute_style(matrix, Some(Point::new(0.0, 0.0)))),
+            class_rule(
+                "mapped",
+                absolute_style(
+                    matrix,
+                    Some(TransformOrigin {
+                        x: Length::Px(0.0),
+                        y: Length::Px(0.0),
+                    }),
+                ),
+            ),
             class_rule(
                 "precision",
-                absolute_style(precision, Some(Point::new(0.0, 0.0))),
+                absolute_style(
+                    precision,
+                    Some(TransformOrigin {
+                        x: Length::Px(0.0),
+                        y: Length::Px(0.0),
+                    }),
+                ),
             ),
         ]),
     ]);
@@ -293,7 +308,13 @@ fn single_matrix_and_every_list_conjugate_origin_once() {
             class_rule("single", absolute_style(single, None)),
             class_rule(
                 "single_explicit",
-                absolute_style(single, Some(Point::new(12.0, 8.0))),
+                absolute_style(
+                    single,
+                    Some(TransformOrigin {
+                        x: Length::Px(12.0),
+                        y: Length::Px(8.0),
+                    }),
+                ),
             ),
             class_rule(
                 "singleton",
@@ -301,12 +322,24 @@ fn single_matrix_and_every_list_conjugate_origin_once() {
             ),
             class_rule(
                 "singleton_explicit",
-                absolute_style(Transform::List(singleton_list), Some(Point::new(12.0, 8.0))),
+                absolute_style(
+                    Transform::List(singleton_list),
+                    Some(TransformOrigin {
+                        x: Length::Px(12.0),
+                        y: Length::Px(8.0),
+                    }),
+                ),
             ),
             class_rule("mixed", absolute_style(Transform::List(mixed_list), None)),
             class_rule(
                 "mixed_explicit",
-                absolute_style(Transform::List(mixed_list), Some(Point::new(12.0, 8.0))),
+                absolute_style(
+                    Transform::List(mixed_list),
+                    Some(TransformOrigin {
+                        x: Length::Px(12.0),
+                        y: Length::Px(8.0),
+                    }),
+                ),
             ),
         ]),
     ]);

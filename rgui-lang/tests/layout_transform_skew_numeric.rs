@@ -1,7 +1,7 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Length, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Transform, ViewNode,
+    StyleRule, StyleSheet, Transform, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -115,7 +115,10 @@ fn programmatic_non_finite_negative_zero_and_singular_skew_stay_finite_and_deter
                 top: Some(rgui_lang::Inset::Px(20.0)),
                 width: Some(Length::Px(40.0)),
                 height: Some(Length::Px(20.0)),
-                transform_origin: Some(Point::new(0.0, 0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 transform: Some(Transform::Skew {
                     x_degrees: f32::NAN,
                     y_degrees: 45.0,
@@ -131,7 +134,10 @@ fn programmatic_non_finite_negative_zero_and_singular_skew_stay_finite_and_deter
                 top: Some(rgui_lang::Inset::Px(20.0)),
                 width: Some(Length::Px(40.0)),
                 height: Some(Length::Px(20.0)),
-                transform_origin: Some(Point::new(0.0, 0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 transform: Some(Transform::Skew {
                     x_degrees: 45.0,
                     y_degrees: f32::INFINITY,
@@ -147,7 +153,10 @@ fn programmatic_non_finite_negative_zero_and_singular_skew_stay_finite_and_deter
                 top: Some(rgui_lang::Inset::Px(20.0)),
                 width: Some(Length::Px(40.0)),
                 height: Some(Length::Px(20.0)),
-                transform_origin: Some(Point::new(0.0, 0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 transform: Some(Transform::Skew {
                     x_degrees: -0.0,
                     y_degrees: -0.0,

@@ -54,6 +54,42 @@ fn version_1_22_documents_library_evaluation_and_retires_old_top_status() {
 
     assert!(!LANGUAGE.contains("版本状态：2027-01-01，版本 `1.21` 在 `1.20`"));
     assert!(!GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.21` 在 `1.20`"));
-    assert!(LANGUAGE.contains("版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
-    assert!(GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
+    assert!(!LANGUAGE.contains("版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
+    assert!(!GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
+    assert!(LANGUAGE.contains("版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
+    assert!(GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
+}
+
+#[test]
+fn version_1_23_documents_transform_origin_percentage_syntax_model_and_geometry() {
+    for document in [LANGUAGE, GEOMETRY, ARCHITECTURE, BLUEPRINT] {
+        assert!(document.contains("1.23"));
+        assert!(document.contains("transform-origin: -12.5% +4px;"));
+        assert!(document.contains("TransformOrigin"));
+        assert!(document.contains("normalize_signed_length"));
+        assert!(document.contains("最终本地 border_box"));
+        assert!(document.contains("f64"));
+        assert!(document.contains("T(origin) ∘ M ∘ T(-origin)"));
+        assert!(document.contains("F1 ∘ F2"));
+        assert!(document.contains("parent ∘ own"));
+        assert!(document.contains("无 GPU 专用原点分支"));
+    }
+
+    for document in [LANGUAGE, GEOMETRY, BLUEPRINT] {
+        assert!(document.contains("TransformOrigin { x: Length, y: Length }"));
+        assert!(document.contains("Style.transform_origin"));
+        assert!(document.contains("Option<TransformOrigin>"));
+    }
+
+    for document in [LANGUAGE, GEOMETRY, BLUEPRINT] {
+        assert!(document.contains("成熟库评估"));
+        for candidate in ["cssparser", "lightningcss", "euclid", "kurbo"] {
+            assert!(document.contains(candidate), "missing {candidate}");
+        }
+        assert!(document.contains("不引入"));
+    }
+
+    assert!(ARCHITECTURE.contains("UNIFORM_SIZE = 112"));
+    assert!(BLUEPRINT.contains("| 1.23 | 2027-01-02 |"));
+    assert!(VERIFICATION.contains("## 36. 2027-01-02"));
 }

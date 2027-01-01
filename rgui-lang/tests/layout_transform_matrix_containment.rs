@@ -5,7 +5,7 @@ use rgui_graphics_core::{Affine2D, Clip, ConvexPolygon, DrawCommand, Point, Rect
 use rgui_lang::{
     compute_layout, compute_layout_with_scroll_offsets, style, view, LayoutNode, LayoutTree,
     ScrollOffset, Selector, SelectorPart, Style, StyleRule, StyleSheet, Transform,
-    TransformFunction, TransformList, ViewNode, ZIndex,
+    TransformFunction, TransformList, TransformOrigin, ViewNode, ZIndex,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -286,7 +286,10 @@ fn transform_origin_only_does_not_establish_context_or_containing_blocks() {
         StyleSheet::new(vec![class_rule(
             "anchor",
             Style {
-                transform_origin: Some(Point::new(7.0, 11.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(7.0),
+                    y: Length::Px(11.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -329,7 +332,10 @@ fn mixed_matrix_ancestor_uses_unscaled_content_box_and_clips_after_composition()
             "anchor",
             Style {
                 transform: Some(Transform::List(list)),
-                transform_origin: Some(Point::new(10.0, 20.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(10.0),
+                    y: Length::Px(20.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -390,7 +396,10 @@ fn fixed_without_effective_matrix_ancestor_resets_scroll_displacement_and_clip()
         StyleSheet::new(vec![class_rule(
             "clip_anchor",
             Style {
-                transform_origin: Some(Point::new(9.0, 13.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(9.0),
+                    y: Length::Px(13.0),
+                }),
                 ..Style::default()
             },
         )]),

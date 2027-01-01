@@ -1,7 +1,8 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, Rect, RenderTarget};
 use rgui_lang::Length;
 use rgui_lang::{
-    compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList, ViewNode,
+    compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList,
+    TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -357,7 +358,10 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
                     top: Some(rgui_lang::Inset::Px(15.0)),
                     width: Some(rgui_lang::Length::Px(40.0)),
                     height: Some(rgui_lang::Length::Px(20.0)),
-                    transform_origin: Some(Point::new(42.0, 17.0)),
+                    transform_origin: Some(TransformOrigin {
+                        x: Length::Px(42.0),
+                        y: Length::Px(17.0),
+                    }),
                     transform: Some(rgui_lang::Transform::List(singleton)),
                     ..rgui_lang::Style::default()
                 },
@@ -370,7 +374,10 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
                     top: Some(rgui_lang::Inset::Px(20.0)),
                     width: Some(rgui_lang::Length::Px(50.0)),
                     height: Some(rgui_lang::Length::Px(30.0)),
-                    transform_origin: Some(Point::new(5.0, 6.0)),
+                    transform_origin: Some(TransformOrigin {
+                        x: Length::Px(5.0),
+                        y: Length::Px(6.0),
+                    }),
                     transform: Some(rgui_lang::Transform::List(
                         TransformList::new(&[
                             TransformFunction::Translate {

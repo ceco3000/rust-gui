@@ -2,7 +2,7 @@ use rgui_graphics_core::{Affine2D, Point, RenderTarget};
 use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Selector, SelectorPart, Style, StyleRule,
-    StyleSheet, Transform, TransformFunction, TransformList, ViewNode,
+    StyleSheet, Transform, TransformFunction, TransformList, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -75,7 +75,10 @@ fn single_functions_publish_legacy_values_and_programmatic_singleton_defaults_th
             "programmatic",
             Style {
                 transform: Some(Transform::List(singleton)),
-                transform_origin: Some(Point::new(3.0, 5.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(3.0),
+                    y: Length::Px(5.0),
+                }),
                 ..Style::default()
             },
         )]),

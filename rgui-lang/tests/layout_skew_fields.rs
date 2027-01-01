@@ -1,7 +1,7 @@
 use rgui_graphics_core::RenderTarget;
 use rgui_lang::{
     compute_layout, view, LayoutNode, LayoutTree, Length, Point, Selector, SelectorPart, Style,
-    StyleRule, StyleSheet, Transform, ViewNode,
+    StyleRule, StyleSheet, Transform, TransformOrigin, ViewNode,
 };
 
 fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
@@ -60,7 +60,10 @@ fn layout_records_only_own_skew_angles_without_periodic_rewrite_or_ancestor_accu
             Style {
                 width: Some(Length::Px(10.0)),
                 height: Some(Length::Px(10.0)),
-                transform_origin: Some(Point::new(3.0, 4.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(3.0),
+                    y: Length::Px(4.0),
+                }),
                 ..Style::default()
             },
         ),

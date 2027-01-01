@@ -1,7 +1,7 @@
 use rgui_graphics_core::{
-    Affine2D, Clip, Color, ConvexPolygon, DisplayList, DrawCommand, Point, Rect, RenderTarget,
+    Affine2D, Clip, Color, ConvexPolygon, DisplayList, DrawCommand, Rect, RenderTarget,
 };
-use rgui_lang::{LayoutNode, Style, Transform};
+use rgui_lang::{LayoutNode, Length, Style, Transform, TransformOrigin};
 
 fn assert_clone<T: Clone>() {}
 
@@ -12,11 +12,20 @@ fn public_rotate_and_affine_surface_is_available() {
     assert_eq!(transform, Transform::Rotate { degrees: 0.0 });
     let style = Style {
         transform: Some(transform),
-        transform_origin: Some(Point::new(1.0, 2.0)),
+        transform_origin: Some(TransformOrigin {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        }),
         ..Style::default()
     };
     assert_eq!(style.transform, Some(Transform::Rotate { degrees: 0.0 }));
-    assert_eq!(style.transform_origin, Some(Point::new(1.0, 2.0)));
+    assert_eq!(
+        style.transform_origin,
+        Some(TransformOrigin {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        })
+    );
     let _: fn(&LayoutNode) -> (f32, Rect, Affine2D, &ConvexPolygon) = |node| {
         (
             node.rotate,

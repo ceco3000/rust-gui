@@ -4,10 +4,12 @@ use rgui_graphics_core::{
     Affine2D, Clip, Color, ConvexPolygon, DisplayList, Point, Rect, RenderTarget,
 };
 
+use crate::style::normalize_signed_length;
 use crate::{
     AlignContent, AlignItems, AlignSelf, AncestorQuery, BoxSizing, FlexBasis, FlexDirection,
     FlexWrap, Inset, JustifyContent, Length, Overflow, Position, ScrollOffset, Style, StyleQuery,
-    StyleSheet, Tag, Transform, TransformFunction, TransformList, ViewNode, ZIndex,
+    StyleSheet, Tag, Transform, TransformFunction, TransformList, TransformOrigin, ViewNode,
+    ZIndex,
 };
 
 const MAX_LAYOUT_EXTENT: f32 = f32::MAX / 4.0;
@@ -47,10 +49,6 @@ fn normalize_signed(value: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-fn normalize_origin_component(value: f32) -> f32 {
-    normalize_signed(value)
 }
 
 fn normalized_transform_list(value: Option<Transform>) -> Option<TransformList> {
@@ -178,11 +176,33 @@ fn transform_list_affine(list: TransformList, width: f32, height: f32) -> Affine
         })
 }
 
-fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Point {
+fn resolve_origin_axis(value: Length, base: f32) -> f32 {
     match value {
-        Some(point) => Point::new(
-            normalize_origin_component(point.x),
-            normalize_origin_component(point.y),
+        Length::Px(value) => normalize_signed(value),
+        Length::Percent(percent) => {
+            let resolved =
+                f64::from(normalize_length(base)) * f64::from(normalize_signed(percent)) / 100.0;
+            if !resolved.is_finite() {
+                0.0
+            } else {
+                let clamped = resolved
+                    .clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT))
+                    as f32;
+                if clamped == 0.0 {
+                    0.0
+                } else {
+                    clamped
+                }
+            }
+        }
+    }
+}
+
+fn resolve_transform_origin(value: Option<TransformOrigin>, width: f32, height: f32) -> Point {
+    match value {
+        Some(origin) => Point::new(
+            resolve_origin_axis(origin.x, width),
+            resolve_origin_axis(origin.y, height),
         ),
         None => Point::new(
             normalize_length(width) / 2.0,
@@ -658,7 +678,7 @@ struct NormalizedStyle {
     left: Option<Inset>,
     transform: Option<TransformList>,
     transform_source: Option<Transform>,
-    transform_origin: Option<Point>,
+    transform_origin: Option<TransformOrigin>,
     has_transform: bool,
 }
 
@@ -710,7 +730,10 @@ impl NormalizedStyle {
             left: normalize_inset(style.left),
             transform,
             transform_source,
-            transform_origin: style.transform_origin,
+            transform_origin: style.transform_origin.map(|origin| TransformOrigin {
+                x: normalize_signed_length(origin.x),
+                y: normalize_signed_length(origin.y),
+            }),
             has_transform: style.transform.is_some(),
         }
     }

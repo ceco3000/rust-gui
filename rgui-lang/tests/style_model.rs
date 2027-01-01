@@ -751,7 +751,10 @@ fn rotate_defaults_and_cascades_independently_from_transform_origin() {
                     x: Length::Px(4.0),
                     y: Length::Px(5.0),
                 }),
-                transform_origin: Some(rgui_lang::Point::new(1.0, 2.0)),
+                transform_origin: Some(rgui_lang::TransformOrigin {
+                    x: rgui_lang::Length::Px(1.0),
+                    y: rgui_lang::Length::Px(2.0),
+                }),
                 ..Style::default()
             },
         },
@@ -765,7 +768,10 @@ fn rotate_defaults_and_cascades_independently_from_transform_origin() {
         StyleRule {
             selector: class_selector("origin"),
             style: Style {
-                transform_origin: Some(rgui_lang::Point::new(8.0, 9.0)),
+                transform_origin: Some(rgui_lang::TransformOrigin {
+                    x: rgui_lang::Length::Px(8.0),
+                    y: rgui_lang::Length::Px(9.0),
+                }),
                 ..Style::default()
             },
         },
@@ -777,6 +783,9 @@ fn rotate_defaults_and_cascades_independently_from_transform_origin() {
     );
     assert_eq!(
         resolved.transform_origin,
-        Some(rgui_lang::Point::new(8.0, 9.0))
+        Some(rgui_lang::TransformOrigin {
+            x: rgui_lang::Length::Px(8.0),
+            y: rgui_lang::Length::Px(9.0),
+        })
     );
 }

@@ -2,7 +2,7 @@ use rgui_graphics_core::{Color, Point, Rect, RenderTarget};
 use rgui_lang::{
     compute_layout, style, view, Inset, LayoutNode, LayoutTree, Length, Position, Selector,
     SelectorPart, Style, StyleRule, StyleSheet, Transform, TransformFunction, TransformList,
-    ViewNode,
+    TransformOrigin, ViewNode,
 };
 
 fn class_rule(class: &str, style: Style) -> StyleRule {
@@ -156,7 +156,10 @@ fn absolute_matrix_style(transform: Transform, color: Color, index: usize) -> St
         top: Some(Inset::Px(20.0)),
         width: Some(Length::Px(72.0)),
         height: Some(Length::Px(46.0)),
-        transform_origin: Some(Point::new(0.0, 0.0)),
+        transform_origin: Some(TransformOrigin {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        }),
         transform: Some(transform),
         background_color: Some(color),
         ..Style::default()
@@ -509,7 +512,10 @@ fn finite_extreme_matrix_mapping_overflow_stays_finite_deterministic_and_unhitta
                 width: Some(Length::Px(f32::MAX / 4.0)),
                 height: Some(Length::Px(60.0)),
                 background_color: Some(overflow_color),
-                transform_origin: Some(Point::new(0.0, 0.0)),
+                transform_origin: Some(TransformOrigin {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 transform: Some(Transform::Matrix {
                     a: 8.0,
                     b: 0.0,

@@ -1,5 +1,0 @@
-error: 非法 transform-origin 坐标 '10% 20px'
- --> tests/ui/fail/style_transform_origin_percent.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform-origin: 10% 20px; }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
