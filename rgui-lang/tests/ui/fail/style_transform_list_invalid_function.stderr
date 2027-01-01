@@ -1,0 +1,5 @@
+error: 非法 transform 列表函数 'translate(10px, 0px) skewX(10deg)'，仅支持小写 translate/scale/rotate/skew 调用且函数名必须紧跟左括号
+ --> tests/ui/fail/style_transform_list_invalid_function.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(10px, 0px) skewX(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: 非法 transform 列表分隔 'translate(10px, 0px) rotate(45deg) ,'，禁止逗号、空项或尾随逗号
+ --> tests/ui/fail/style_transform_list_trailing_comma.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(10px, 0px) rotate(45deg) ,; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

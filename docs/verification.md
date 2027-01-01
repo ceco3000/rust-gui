@@ -1181,6 +1181,57 @@ scripts/check-target-size.sh
 - 本轮完成的是受限静态二维 `skew` 变换基础，不代表完整 CSS transform；仍未实现 `skewX`/`skewY`、多函数、百分比、`calc()`、三维变换、动画、`clip-path`，以及完整的固定包含块/层叠上下文、grid、增量布局与完整无障碍。
 - 第 1–29 节为历史迭代记录；当前判断以第 30 节、ECC 审查报告与 `.codex/delivery-state.json` 为准。
 
+## 31. 2027-01-01：受限静态二维 transform 列表基础迭代
+
+### 31.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾后于最终门禁复跑真实执行；原始日志与退出码位于 `/tmp/rgui-transform-list-verify-20270101-final-gate/`：
+
+```bash
+openspec validate layout-transform-list-foundation --strict --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-workspace-checks --test transform_list_docs
+cargo test -p rgui-workspace-checks --test transform_rotate_docs
+cargo test -p rgui-workspace-checks --test transform_skew_docs
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `openspec validate layout-transform-list-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-list-foundation' is valid`。
+- `cargo fmt --all -- --check`：退出码 `0`、无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`；测试中的 `needless_borrow`、`err_expect` 与 `explicit_auto_deref` 三项发现已修复并复跑，仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，共 `130` 个 test-result 分组，`618 passed / 0 failed / 0 ignored`，包含文档守卫与 trybuild 驱动。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，共 `8` 个 test-result 分组，`12 passed / 0 failed`。
+- `transform_list_docs`、`transform_rotate_docs` 与 `transform_skew_docs` 分别退出码 `0`，各为 `1 passed / 0 failed`；文档补齐后已修正历史文档守卫回归并复跑。
+- `rgui-lang/tests/compile_fail.rs`：trybuild 驱动 `1 passed / 0 failed`；夹具共 `12 pass / 189 fail`（总计 `201` 个），全部符合预期，覆盖 1/2/8 项合法组合、显式单位、四函数混合、重复声明及非法分隔/参数/数量矩阵。
+- 列表专项测试：`layout_transform_list_affine` `5`、`layout_transform_list_clipping` `3`、`layout_transform_list_containment` `5`、`layout_transform_list_geometry` `2`、`layout_transform_list_hit` `3`、`layout_transform_list_isolation` `1`、`layout_transform_list_metadata` `6`、`layout_transform_list_numeric` `3`、`layout_transform_list_singular` `2`；`style_transform_list_api` `4`、`style_transform_list_macro` `4`；`rgui-graphics-cpu` 与 `rgui-graphics-gpu` 的 `transform_list` 各 `6`；`rgui-runtime` 的 `transform_list` `6`；`rgui-vertical-slice` 的 `transform_list_render` `2`，均已通过。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，CPU/GPU 双后端路径运行完成，日志无 `GpuUnavailable`；该入口未打印具体最大通道差，因此不作“通道差为 `0`”的断言。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`，无新增依赖或 workspace 成员。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `scripts/check-target-size.sh`：退出码 `0`，记录为 `target 正常：1.78 GiB（1907277824 bytes）<= 限额 4.66 GiB（5000000000 bytes）`。
+
+### 31.2 实现语义、安全红线与一致性摘要
+
+- **公开 API 与编译期语法**：`rgui-lang` 新增并重导出 `MAX_TRANSFORM_FUNCTIONS = 8`、`TransformFunction`、固定内联 `TransformList`、`TransformListError` 与 `Transform::List`；`style!` 在编译期只接受 1–8 个以 ASCII 空白分隔的受限变换函数，单函数保留旧 `Transform` 变体，多函数生成 `Transform::List`，不折叠、不去重、不删除显式零或单位项，亦不引入运行期 CSS 解析器。
+- **顺序、原点与传播**：布局从 `Affine2D::IDENTITY` 起步按顺序执行 `acc.after(function)` 得到 `F1 ∘ ... ∘ Fn`；整个列表只应用一次 `T(origin) ∘ list ∘ T(-origin)`，最终沿祖先链严格按 `parent ∘ own` 传播，最右函数先作用于点。
+- **布局元数据与隔离**：`LayoutNode.transform_list` 记录自身规范化列表（无变换为 `None`、单函数为一项、列表保留顺序），恰有一项时旧标量字段沿用 1.17 规则，多函数时回退默认值；有效 transform、包含块与原子层叠上下文继续由原始 `Style.transform.is_some()` 决定。正常流、尺寸、flex、滚动、粘性、相对偏移与未缩放包含块不读取最终仿射。
+- **精确几何与奇异降级**：非奇异列表产生有限精确 `local_to_final`、`border_polygon`/`content_polygon`/`clip_polygon` 与保守 AABB；`overflow-clip-margin` 先本地扩展再随完整列表变换。命中按精确 `clip_polygon`、逆仿射与本地边框盒顺序执行；列表或组合奇异、近奇异、零缩放轴及非有限映射保持有限、确定、`inverse() = None`、`visible = false`、无 panic，显示列表跳过且不可命中。
+- **双后端与安全红线**：CPU/GPU 继续消费同一显示列表、单一最终仿射与局部圆角/描边 SDF，无 GPU 专用列表分支，`UNIFORM_SIZE = 112` 及 uniform/storage 布局不变；未新增 `unsafe`、第三方 crate、反向 DAG 边、运行期 CSS 解析器、JIT/VM/GC 或动态解释器。`Cargo.toml`、各成员清单与 `Cargo.lock` 未变化，本轮未重跑 `cargo audit`/`cargo deny`，`rgui-workspace-checks` 已通过。
+- **文档与夹具**：`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节已更新至 `1.18`，说明列表 API、语法、原点/顺序、裁剪/命中、成熟库评估与自研边界；旧 fail 夹具迁移为具体非法用例而非删除。仍未支持 `skewX`/`skewY`、逗号分隔列表、百分比、`calc()`、`matrix`/`matrix3d`、三维变换、动画、`clip-path`、完整固定包含块/层叠上下文、grid、增量布局与完整无障碍。
+- **范围与门禁**：本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；活动变更含 `8` 份 delta specs，合计 `80 Requirements / 87 Scenarios`。当前尚未申请或获得 `delivery_approved`，尚未同步主规格、归档、创建分支、提交或推送。
+
+### 31.3 OpenSpec、任务与审查状态
+
+- 已批准的 `proposal.md`、`design.md` 与 `specs/**/spec.md` 保持冻结内容未修改；`openspec/changes/layout-transform-list-foundation/tasks.md` 的 `21/21` 项与 `docs/superpowers/plans/2027-01-01-layout-transform-list-foundation.md` 的 `26/26` 个步骤均已勾选，计划执行状态为“实现、验证、审查与一致性复核已完成；规格同步、归档、提交与推送仍受后续交付门禁约束。”。
+- ECC 审查报告 `docs/superpowers/reviews/2027-01-01-layout-transform-list-foundation-review.md` 与一致性复核报告 `docs/superpowers/reviews/2027-01-01-layout-transform-list-foundation-consistency.md` 记录 `reviewer = ecc`、`open_findings = 0`、`findings_resolved = true`、`security_checked = true`、`a11y_checked = false`。ECC 确认无生产代码缺陷；已关闭格式、三项测试 Clippy、缺失验证章节与历史文档守卫回归等实现收尾发现，一致性复核确认 `80 Requirements / 87 Scenarios` 与实现、测试、文档和验证证据一致。
+- 变更仍为活动状态；`tasks.md` `5.5` 与计划最终步骤的勾选表示实现、验证、审查与一致性证据闭环已就绪，其所述主规格同步与归档动作仍受后续交付门禁约束，尚未执行。
+- 第 1–30 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

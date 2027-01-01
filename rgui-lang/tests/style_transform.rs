@@ -23,7 +23,10 @@ fn transform_is_public_reexported_and_has_required_traits() {
             assert_eq!(x, 12.0);
             assert_eq!(y, -4.5);
         }
-        Transform::Scale { .. } | Transform::Rotate { .. } | Transform::Skew { .. } => {
+        Transform::Scale { .. }
+        | Transform::Rotate { .. }
+        | Transform::Skew { .. }
+        | Transform::List(_) => {
             panic!("expected translate transform")
         }
     }

@@ -1,0 +1,5 @@
+error: 非法 transform 列表语法 'translate(10px, 0px) rotate(45deg'，函数调用缺少右括号或括号不匹配
+ --> tests/ui/fail/style_transform_list_malformed_brackets.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(10px, 0px) rotate(45deg; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: 非法 transform 列表数量 'translate(1px) scale(1) rotate(0deg) skew(0deg) translate(2px) scale(2) rotate(10deg) skew(5deg) translate(3px)'，最多支持 8 个函数
+ --> tests/ui/fail/style_transform_list_nine.rs:2:33
+  |
+2 | ... { ".bad { transform: translate(1px) scale(1) rotate(0deg) skew(0deg) translate(2px) scale(2) rotate(10deg) skew(5deg) translate(3px); }" };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

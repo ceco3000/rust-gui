@@ -37,7 +37,7 @@ struct StyleSpec {
     right: Option<InsetSpec>,
     bottom: Option<InsetSpec>,
     left: Option<InsetSpec>,
-    transform: Option<TransformSpec>,
+    transform: Option<Vec<TransformSpec>>,
     transform_origin: Option<TransformOriginSpec>,
     background_color: Option<(u8, u8, u8, u8)>,
     border_color: Option<(u8, u8, u8, u8)>,
@@ -442,7 +442,7 @@ impl<'a> CssParser<'a> {
             "right" => style.right = Some(self.parse_inset(value, property)?),
             "bottom" => style.bottom = Some(self.parse_inset(value, property)?),
             "left" => style.left = Some(self.parse_inset(value, property)?),
-            "transform" => style.transform = Some(self.parse_transform(value)?),
+            "transform" => style.transform = Some(self.parse_transform_list(value)?),
             "transform-origin" => {
                 style.transform_origin = Some(self.parse_transform_origin(value)?);
             }
@@ -642,6 +642,96 @@ impl<'a> CssParser<'a> {
         } else {
             InsetSpec::Px(parsed)
         })
+    }
+
+    fn parse_transform_list(&self, value: &str) -> syn::Result<Vec<TransformSpec>> {
+        let trimmed = value.trim_matches(|character: char| character.is_ascii_whitespace());
+        if trimmed.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform 列表语法 '{value}'，至少需要 1 个函数"
+            )));
+        }
+
+        let mut calls = Vec::new();
+        let mut rest = trimmed;
+        while !rest.is_empty() {
+            let name_end = rest
+                .find(|character: char| !character.is_ascii_alphabetic())
+                .unwrap_or(rest.len());
+            let name = &rest[..name_end];
+            let after_name = &rest[name_end..];
+            let supported_name = matches!(name, "translate" | "scale" | "rotate" | "skew");
+            if !supported_name || !after_name.starts_with('(') {
+                let lower_name = name.to_ascii_lowercase();
+                let transform_like = ["translate", "scale", "rotate", "skew"]
+                    .iter()
+                    .any(|function| lower_name.starts_with(function));
+                if calls.is_empty() || (calls.len() == 1 && !transform_like) {
+                    return Ok(vec![self.parse_transform(value)?]);
+                }
+                return Err(self.error(format!(
+                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew 调用且函数名必须紧跟左括号"
+                )));
+            }
+
+            let mut depth = 0usize;
+            let close = after_name.char_indices().find_map(|(offset, character)| {
+                match character {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth = depth.saturating_sub(1);
+                        return (depth == 0).then_some(name_end + offset);
+                    }
+                    _ => {}
+                }
+                None
+            });
+            let Some(close) = close else {
+                if calls.is_empty() {
+                    return Ok(vec![self.parse_transform(value)?]);
+                }
+                return Err(self.error(format!(
+                    "非法 transform 列表语法 '{trimmed}'，函数调用缺少右括号或括号不匹配"
+                )));
+            };
+            calls.push(&rest[..=close]);
+            if calls.len() > 8 {
+                return Err(self.error(format!(
+                    "非法 transform 列表数量 '{trimmed}'，最多支持 8 个函数"
+                )));
+            }
+
+            rest = &rest[close + 1..];
+            if rest.is_empty() {
+                break;
+            }
+            let without_separator =
+                rest.trim_start_matches(|character: char| character.is_ascii_whitespace());
+            if without_separator.len() == rest.len() {
+                return Err(self.error(format!(
+                    "非法 transform 列表分隔 '{trimmed}'，函数之间必须以至少一个 ASCII 空白分隔"
+                )));
+            }
+            rest = without_separator;
+            if rest.starts_with(',') || rest.starts_with(';') {
+                return Err(self.error(format!(
+                    "非法 transform 列表分隔 '{trimmed}'，禁止逗号、空项或尾随逗号"
+                )));
+            }
+            if rest.starts_with(')') {
+                return Err(self.error(format!(
+                    "非法 transform 列表语法 '{trimmed}'，存在多余右括号"
+                )));
+            }
+        }
+
+        if calls.len() == 1 {
+            return Ok(vec![self.parse_transform(value)?]);
+        }
+        calls
+            .into_iter()
+            .map(|call| self.parse_transform(call))
+            .collect()
     }
 
     fn parse_transform(&self, value: &str) -> syn::Result<TransformSpec> {
@@ -1170,33 +1260,72 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
     let right = expand_optional(style.right.map(expand_inset));
     let bottom = expand_optional(style.bottom.map(expand_inset));
     let left = expand_optional(style.left.map(expand_inset));
-    let transform = expand_optional(style.transform.map(|transform| match transform {
-        TransformSpec::Translate { x, y } => {
-            let x = expand_float(x);
-            let y = expand_float(y);
-            quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
+    let transform = expand_optional(style.transform.as_ref().map(|transforms| {
+        if let [transform] = transforms.as_slice() {
+            return match *transform {
+                TransformSpec::Translate { x, y } => {
+                    let x = expand_float(x);
+                    let y = expand_float(y);
+                    quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
+                }
+                TransformSpec::Scale { x, y } => {
+                    let x = expand_float(x);
+                    let y = expand_float(y);
+                    quote! { rgui_lang::Transform::Scale { x: #x, y: #y } }
+                }
+                TransformSpec::Rotate { degrees } => {
+                    let degrees = expand_float(degrees);
+                    quote! { rgui_lang::Transform::Rotate { degrees: #degrees } }
+                }
+                TransformSpec::Skew {
+                    x_degrees,
+                    y_degrees,
+                } => {
+                    let x_degrees = expand_float(x_degrees);
+                    let y_degrees = expand_float(y_degrees);
+                    quote! {
+                        rgui_lang::Transform::Skew {
+                            x_degrees: #x_degrees,
+                            y_degrees: #y_degrees,
+                        }
+                    }
+                }
+            };
         }
-        TransformSpec::Scale { x, y } => {
-            let x = expand_float(x);
-            let y = expand_float(y);
-            quote! { rgui_lang::Transform::Scale { x: #x, y: #y } }
-        }
-        TransformSpec::Rotate { degrees } => {
-            let degrees = expand_float(degrees);
-            quote! { rgui_lang::Transform::Rotate { degrees: #degrees } }
-        }
-        TransformSpec::Skew {
-            x_degrees,
-            y_degrees,
-        } => {
-            let x_degrees = expand_float(x_degrees);
-            let y_degrees = expand_float(y_degrees);
-            quote! {
-                rgui_lang::Transform::Skew {
-                    x_degrees: #x_degrees,
-                    y_degrees: #y_degrees,
+        let functions = transforms.iter().copied().map(|transform| match transform {
+            TransformSpec::Translate { x, y } => {
+                let x = expand_float(x);
+                let y = expand_float(y);
+                quote! { rgui_lang::TransformFunction::Translate { x: #x, y: #y } }
+            }
+            TransformSpec::Scale { x, y } => {
+                let x = expand_float(x);
+                let y = expand_float(y);
+                quote! { rgui_lang::TransformFunction::Scale { x: #x, y: #y } }
+            }
+            TransformSpec::Rotate { degrees } => {
+                let degrees = expand_float(degrees);
+                quote! { rgui_lang::TransformFunction::Rotate { degrees: #degrees } }
+            }
+            TransformSpec::Skew {
+                x_degrees,
+                y_degrees,
+            } => {
+                let x_degrees = expand_float(x_degrees);
+                let y_degrees = expand_float(y_degrees);
+                quote! {
+                    rgui_lang::TransformFunction::Skew {
+                        x_degrees: #x_degrees,
+                        y_degrees: #y_degrees,
+                    }
                 }
             }
+        });
+        quote! {
+            rgui_lang::Transform::List(
+                rgui_lang::TransformList::new(&[#(#functions),*])
+                    .unwrap_or_else(|_| unreachable!("style! transform 列表已在编译期校验"))
+            )
         }
     }));
     let transform_origin = expand_optional(style.transform_origin.map(|origin| {

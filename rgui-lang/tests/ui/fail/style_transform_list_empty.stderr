@@ -1,0 +1,5 @@
+error: 非法 transform 列表语法 ''，至少需要 1 个函数
+ --> tests/ui/fail/style_transform_list_empty.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: ; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^

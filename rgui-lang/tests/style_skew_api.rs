@@ -29,7 +29,10 @@ fn transform_skew_surface_keeps_traits_and_explicit_zero_identity() {
             assert_eq!(x_degrees, 0.0);
             assert_eq!(y_degrees, 0.0);
         }
-        Transform::Translate { .. } | Transform::Scale { .. } | Transform::Rotate { .. } => {
+        Transform::Translate { .. }
+        | Transform::Scale { .. }
+        | Transform::Rotate { .. }
+        | Transform::List(_) => {
             panic!("expected skew transform")
         }
     }

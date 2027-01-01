@@ -1,0 +1,5 @@
+error: 非法 transform 语法 'translate(calc(10px + 2px), 0px)'
+ --> tests/ui/fail/style_transform_list_calc.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(calc(10px + 2px), 0px) rotate(45deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

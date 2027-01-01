@@ -2,6 +2,65 @@ use rgui_graphics_core::{Color, Point};
 
 use crate::{FlexDirection, StyleQuery, Tag};
 
+pub const MAX_TRANSFORM_FUNCTIONS: usize = 8;
+
+const MAX_TRANSFORM_TRANSLATE_COMPONENT: f32 = f32::MAX / 4.0;
+const MAX_TRANSFORM_SCALE_COMPONENT: f32 = 1_000_000.0;
+
+pub(crate) fn normalize_transform_translate_component(value: f32) -> f32 {
+    if value.is_finite() {
+        let clamped = value.clamp(
+            -MAX_TRANSFORM_TRANSLATE_COMPONENT,
+            MAX_TRANSFORM_TRANSLATE_COMPONENT,
+        );
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn normalize_transform_scale_component(value: f32) -> f32 {
+    if value.is_finite() {
+        let clamped = value.clamp(
+            -MAX_TRANSFORM_SCALE_COMPONENT,
+            MAX_TRANSFORM_SCALE_COMPONENT,
+        );
+        if clamped == 0.0 {
+            0.0
+        } else {
+            clamped
+        }
+    } else {
+        1.0
+    }
+}
+
+pub(crate) fn normalize_transform_rotation_degrees(degrees: f32) -> f32 {
+    if !degrees.is_finite() {
+        return 0.0;
+    }
+    let remaining = f64::from(degrees).rem_euclid(360.0);
+    let normalized = if remaining > 180.0 {
+        remaining - 360.0
+    } else {
+        remaining
+    };
+    let value = normalized as f32;
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+pub(crate) fn normalize_transform_skew_degrees(degrees: f32) -> f32 {
+    normalize_transform_translate_component(degrees)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectorPart {
     Tag(Tag),
@@ -115,6 +174,89 @@ pub enum Transform {
     Scale { x: f32, y: f32 },
     Rotate { degrees: f32 },
     Skew { x_degrees: f32, y_degrees: f32 },
+    List(TransformList),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TransformFunction {
+    Translate { x: f32, y: f32 },
+    Scale { x: f32, y: f32 },
+    Rotate { degrees: f32 },
+    Skew { x_degrees: f32, y_degrees: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransformList {
+    functions: [TransformFunction; MAX_TRANSFORM_FUNCTIONS],
+    len: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransformListError {
+    Empty,
+    TooMany,
+}
+
+const EMPTY_TRANSFORM_FUNCTION: TransformFunction = TransformFunction::Translate { x: 0.0, y: 0.0 };
+
+fn normalize_transform_function(function: TransformFunction) -> TransformFunction {
+    match function {
+        TransformFunction::Translate { x, y } => TransformFunction::Translate {
+            x: normalize_transform_translate_component(x),
+            y: normalize_transform_translate_component(y),
+        },
+        TransformFunction::Scale { x, y } => TransformFunction::Scale {
+            x: normalize_transform_scale_component(x),
+            y: normalize_transform_scale_component(y),
+        },
+        TransformFunction::Rotate { degrees } => TransformFunction::Rotate {
+            degrees: normalize_transform_rotation_degrees(degrees),
+        },
+        TransformFunction::Skew {
+            x_degrees,
+            y_degrees,
+        } => TransformFunction::Skew {
+            x_degrees: normalize_transform_skew_degrees(x_degrees),
+            y_degrees: normalize_transform_skew_degrees(y_degrees),
+        },
+    }
+}
+
+impl TransformList {
+    pub fn new(functions: &[TransformFunction]) -> Result<Self, TransformListError> {
+        if functions.is_empty() {
+            return Err(TransformListError::Empty);
+        }
+        if functions.len() > MAX_TRANSFORM_FUNCTIONS {
+            return Err(TransformListError::TooMany);
+        }
+        let normalized = std::array::from_fn(|index| {
+            functions
+                .get(index)
+                .copied()
+                .map(normalize_transform_function)
+                .unwrap_or(EMPTY_TRANSFORM_FUNCTION)
+        });
+        Ok(Self {
+            functions: normalized,
+            len: functions.len(),
+        })
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[TransformFunction] {
+        &self.functions[..self.len]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
