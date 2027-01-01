@@ -1,0 +1,41 @@
+error: 非法 transform skew 函数语法 'skewx(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skewx(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'skewy(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: skewy(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'SKEWX(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: SKEWX(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'SkewX(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: SkewX(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'SkewY(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: SkewY(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'skew_X(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: skew_X(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'skewY3d(10deg)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+ --> tests/ui/fail/style_transform_skew_axis_case.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: skewY3d(10deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

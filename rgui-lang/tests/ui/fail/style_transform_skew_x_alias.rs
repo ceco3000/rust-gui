@@ -1,3 +1,3 @@
 fn main() {
-    let _ = rgui_lang::style! { ".bad { transform: skewX(10deg); }" };
+    let _ = rgui_lang::style! { ".bad { transform: skewx(10deg); }" };
 }

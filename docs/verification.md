@@ -1294,6 +1294,56 @@ cargo deny check
 - 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
 - 第 1–31 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 33. 2027-01-01：受限静态二维 skewX/skewY 单轴切变基础迭代
+
+### 33.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾后于最终门禁真实执行；原始命令输出与退出码位于 `/tmp/rgui-transform-skew-axis-verify-20270101-delivery-gate/`：
+
+```bash
+openspec validate layout-transform-skew-axis-foundation --strict --no-interactive
+openspec validate --specs --strict --json --no-interactive
+openspec validate --specs --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-graphics-gpu --test transform_skew_axis -- --nocapture
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `openspec validate layout-transform-skew-axis-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-skew-axis-foundation' is valid`；活动变更含 `6` 份 delta specs，共 `63 Requirements / 69 Scenarios`。
+- `openspec validate --specs --strict --json --no-interactive`：退出码 `1`，`25/26` 项通过；唯一失败是既有历史规格 `layout-flex-wrap` 的 `requirements[8]`、`requirements[11]` 超过 500 字符的 `WARNING`，本轮未改写历史规格。
+- `openspec validate --specs --no-interactive`：退出码 `0`，`26 passed, 0 failed (26 items)`。
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint；仅保留既有第三方依赖 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，`155` 个 test-result 分组、`695 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`10` 个 test-result 分组、`19 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-graphics-gpu --test transform_skew_axis -- --nocapture`：退出码 `0`，`3 passed / 0 failed / 0 ignored`，日志无 `SKIP`/`GpuUnavailable`，真实执行 GPU 渲染断言。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`；该入口不打印像素通道差，不据此声称通道差。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`，依赖清单与锁文件无变化。
+- `git diff --check`：退出码 `0`。
+- `scripts/check-target-size.sh`：退出码 `0`，输出 `target 正常：1.94 GiB（2081722368 bytes）<= 限额 4.66 GiB（5000000000 bytes）`。
+
+### 33.2 失败、修复与最终复跑事实
+
+- 首次最终门禁日志 `/tmp/rgui-transform-skew-axis-verify-20270101-final-gate/` 中，`cargo test --workspace --all-features` 退出码 `101`，`143` 个 test-result 分组、`693 passed / 1 failed / 0 ignored`；`cargo test -p rgui-workspace-checks` 退出码 `101`，`8` 个分组、`17 passed / 1 failed`。唯一失败为 `tools/rgui-workspace-checks/tests/transform_skew_axis_docs.rs:58` 的 `VERIFICATION.contains("## 33. 2027-01-01")`，原因是验证文档尚未补写本节；补写并复跑后的真实结果见 33.1。
+- `openspec validate --specs --strict --no-interactive` 的历史失败保留在 33.1，不将严格校验伪报为通过；非严格规格校验通过，活动变更严格校验通过。
+- CPU/GPU 与无窗口运行时专项测试复用既有管线：CPU `transform_skew_axis` `3` 项、GPU `transform_skew_axis` `3` 项、运行时 `transform_skew_axis` `2` 项；`rgui-lang` 新增 `style_transform_skew_axis_macro` `2` 项与 `layout_transform_skew_axis_{semantics,metadata,geometry,numeric,singular}` `4/3/2/3/3` 项。GPU 测试在不可用时会显式输出 `SKIP`/`GpuUnavailable`；最终复跑状态以 33.1 为准，不伪造跳过或通过。
+
+### 33.3 实现、兼容与安全边界
+
+- **编译期语法与映射**：`style!` 仅接受大小写敏感、函数名紧邻左括号的 `skewX(<angle>deg)`/`skewY(<angle>deg)`，恰好一个无逗号有限十进制角度；分别映射到既有 `Transform::Skew { x_degrees: a, y_degrees: 0.0 }`/`Transform::Skew { x_degrees: 0.0, y_degrees: b }`，列表项生成既有 `TransformFunction::Skew`。保持 `skewX(a) == skew(a) == skew(a, 0)`、`skewY(b) == skew(0, b)`，不新增公开变体、字段或运行期 CSS 解析器。
+- **列表、原点、祖先与元数据**：1 至 8 项列表继续按 `F1 ∘ ... ∘ Fn`（`acc.after`）保序，整表只应用一次 `T(origin) ∘ M ∘ T(-origin)`，祖先传播保持 `parent ∘ own`；`LayoutNode.transform_list` 保存自身顺序，单轴单函数旧 `skew_x_degrees`/`skew_y_degrees` 投影与多函数回退符合既有规则；显式 `skewX(0deg)/skewY(0deg)` 保持 `Some` 与有效 transform 身份，仅原点不构成 transform，布局输入快照不变。
+- **数值、几何与交互**：复用 `Affine2D::skew_degrees` 的周期、精确系数与 90° 有限钳制；非有限归零、有限钳制至 `f32::MAX / 4.0`、负零归 `+0.0`。非奇异节点生成精确 `border_polygon`/`content_polygon`/`clip_polygon` 与保守 AABB，显示命令保持局部矩形与单一最终仿射，圆角/描边使用局部逆仿射 SDF，命中按精确裁剪后逆仿射到本地半开边框盒；单轴与双轴/缩放/矩阵/列表/祖先组合奇异、近奇异或映射溢出时有限确定、不可逆、不可见、无显示命令且不可命中，无 panic。
+- **后端与安全红线**：CPU/GPU 与无窗口运行时消费同一显示契约，无 GPU 专用 skewX/skewY 分支、无 uniform/storage 布局变化，`UNIFORM_SIZE = 112` 不变；无新增第三方依赖、无依赖清单变化、无 `unsafe`、无运行期 CSS/几何解析器、无 JIT/VM/GC。成熟库评估记录了 `cssparser`、`lightningcss`、`euclid` 与 `kurbo` 的许可证、维护/契合度与不引入理由。
+- **夹具与文档**：新增 `style_transform_skew_axis_valid` pass 样例与六组 `style_transform_skew_axis_*` fail 矩阵，迁移 `style_transform_skew_{x,y}_alias` 为非法小写 `skewx`/`skewy`、`style_transform_list_invalid_function` 为非法 `skewZ`；`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节统一到 `1.20`，保留错误大小写、非 `deg` 单位、百分比、`calc()`、三维变换、`matrix3d`、perspective、`clip-path`、动画与完整 CSS transform 等剩余非目标。
+- 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
+- 第 1–32 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

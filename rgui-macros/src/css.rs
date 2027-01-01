@@ -328,6 +328,11 @@ impl<'a> CssParser<'a> {
                 return Err(self.error("CSS 属性名不能为空"));
             }
             if self.peek_char() != Some(':') {
+                if property.starts_with("skewX(") || property.starts_with("skewY(") {
+                    return Err(self.error(format!(
+                        "非法 transform 单轴函数 '{property}' 不能作为独立 CSS 属性，skewX(...) 与 skewY(...) 必须在同一 transform 声明内以 ASCII 空白分隔"
+                    )));
+                }
                 return Err(self.error(format!("CSS 属性 '{property}' 缺少冒号")));
             }
             self.position += 1;
@@ -679,8 +684,10 @@ impl<'a> CssParser<'a> {
                 .unwrap_or(rest.len());
             let name = &rest[..name_end];
             let after_name = &rest[name_end..];
-            let supported_name =
-                matches!(name, "translate" | "scale" | "rotate" | "skew" | "matrix");
+            let supported_name = matches!(
+                name,
+                "translate" | "scale" | "rotate" | "skew" | "skewX" | "skewY" | "matrix"
+            );
             if !supported_name || !after_name.starts_with('(') {
                 let lower_name = name.to_ascii_lowercase();
                 if lower_name == "matrix"
@@ -704,7 +711,7 @@ impl<'a> CssParser<'a> {
                     return Ok(vec![self.parse_transform(value)?]);
                 }
                 return Err(self.error(format!(
-                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew/matrix 调用且函数名必须紧跟左括号"
+                    "非法 transform 列表函数 '{trimmed}'，仅支持小写 translate/scale/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号"
                 )));
             }
 
@@ -798,6 +805,20 @@ impl<'a> CssParser<'a> {
                 )));
             }
         }
+        if let Some(rest) = trimmed.strip_prefix("skewX(") {
+            let x_degrees = self.parse_transform_skew_axis(rest, value, "skewX")?;
+            return Ok(TransformSpec::Skew {
+                x_degrees,
+                y_degrees: 0.0,
+            });
+        }
+        if let Some(rest) = trimmed.strip_prefix("skewY(") {
+            let y_degrees = self.parse_transform_skew_axis(rest, value, "skewY")?;
+            return Ok(TransformSpec::Skew {
+                x_degrees: 0.0,
+                y_degrees,
+            });
+        }
         if let Some(rest) = trimmed.strip_prefix("skew(") {
             let (x_degrees, y_degrees) = self.parse_transform_skew(rest, value)?;
             return Ok(TransformSpec::Skew {
@@ -820,13 +841,11 @@ impl<'a> CssParser<'a> {
                     "非法 transform skew 函数语法 '{value}'，函数名与左括号之间不能有空白"
                 )));
             }
-            if suffix
-                .chars()
-                .next()
-                .is_some_and(|character| matches!(character, 'x' | 'X' | 'y' | 'Y'))
-            {
+            if suffix.chars().next().is_some_and(|character| {
+                character.is_ascii_alphabetic() || matches!(character, '_' | '3')
+            }) {
                 return Err(self.error(format!(
-                    "非法 transform skew 别名 '{value}'，不支持 skewX/skewY，仅支持小写 skew(...)"
+                    "非法 transform skew 函数语法 '{value}'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)"
                 )));
             }
         }
@@ -885,6 +904,41 @@ impl<'a> CssParser<'a> {
             None => 0.0,
         };
         Ok(TransformSpec::Translate { x, y })
+    }
+
+    fn parse_transform_skew_axis(
+        &self,
+        rest: &str,
+        full_value: &str,
+        axis: &str,
+    ) -> syn::Result<f32> {
+        let Some(body) = rest.strip_suffix(')') else {
+            return Err(self.error(format!(
+                "非法 transform {axis} 语法 '{full_value}'，缺少右括号、括号或额外 token"
+            )));
+        };
+        if body.contains('(') || body.contains(')') {
+            return Err(self.error(format!(
+                "非法 transform {axis} 语法 '{full_value}'，不允许嵌套括号、表达式或额外 token"
+            )));
+        }
+        if body.contains(',') {
+            return Err(self.error(format!(
+                "非法 transform {axis} 参数数量 '{full_value}'，只接受恰好 1 个无逗号 deg 参数"
+            )));
+        }
+        let trimmed_body = body.trim_matches(|character: char| character.is_ascii_whitespace());
+        if trimmed_body.is_empty() {
+            return Err(self.error(format!(
+                "非法 transform {axis} 参数为空 '{full_value}'，必须提供 1 个 deg 角度"
+            )));
+        }
+        self.parse_transform_skew_angle(trimmed_body, full_value)
+            .map_err(|error| {
+                self.error(format!(
+                    "非法 transform {axis} 角度 '{full_value}'：{error}"
+                ))
+            })
     }
 
     fn parse_transform_matrix(
