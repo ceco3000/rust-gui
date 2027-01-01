@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{style, Transform, TransformFunction, TransformList};
 
 fn list(functions: &[TransformFunction]) -> Transform {
@@ -50,11 +51,17 @@ fn single_axis_functions_map_to_existing_translate_and_scale_variants() {
 
     assert_eq!(
         sheet.rules()[0].style.transform,
-        Some(Transform::Translate { x: 12.0, y: 0.0 })
+        Some(Transform::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(0.0)
+        })
     );
     assert_eq!(
         sheet.rules()[1].style.transform,
-        Some(Transform::Translate { x: 0.0, y: -4.5 })
+        Some(Transform::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(-4.5)
+        })
     );
     assert_eq!(
         sheet.rules()[2].style.transform,
@@ -67,7 +74,10 @@ fn single_axis_functions_map_to_existing_translate_and_scale_variants() {
     assert_eq!(
         sheet.rules()[4].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 8.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(8.0),
+                y: Length::Px(0.0)
+            },
             TransformFunction::Scale { x: 1.0, y: 1.25 },
         ]))
     );
@@ -79,7 +89,10 @@ fn single_axis_functions_map_to_existing_translate_and_scale_variants() {
         Some(Transform::Scale { x: 1.0, y: 3.0 })
     );
     assert_eq!(
-        classify_legacy_transform(Transform::Translate { x: 1.0, y: 0.0 }),
+        classify_legacy_transform(Transform::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(0.0)
+        }),
         0
     );
     assert_eq!(
@@ -87,7 +100,10 @@ fn single_axis_functions_map_to_existing_translate_and_scale_variants() {
         1
     );
     assert_eq!(
-        classify_legacy_function(TransformFunction::Translate { x: 1.0, y: 0.0 }),
+        classify_legacy_function(TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(0.0)
+        }),
         0
     );
     assert_eq!(
@@ -95,7 +111,10 @@ fn single_axis_functions_map_to_existing_translate_and_scale_variants() {
         1
     );
     match sheet.rules()[5].style.transform {
-        Some(Transform::Translate { x, y }) => {
+        Some(Transform::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        }) => {
             assert_positive_zero(x);
             assert_positive_zero(y);
         }
@@ -116,7 +135,10 @@ fn axis_functions_keep_order_capacity_and_alias_mapping_in_lists() {
     assert_eq!(
         sheet.rules()[0].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 20.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(20.0),
+                y: Length::Px(0.0)
+            },
             TransformFunction::Scale { x: 1.0, y: 2.0 },
         ]))
     );
@@ -124,7 +146,10 @@ fn axis_functions_keep_order_capacity_and_alias_mapping_in_lists() {
         sheet.rules()[1].style.transform,
         Some(list(&[
             TransformFunction::Scale { x: 1.0, y: 2.0 },
-            TransformFunction::Translate { x: 20.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(20.0),
+                y: Length::Px(0.0)
+            },
         ]))
     );
     let eight = match sheet.rules()[2].style.transform {
@@ -142,7 +167,10 @@ fn axis_functions_keep_order_capacity_and_alias_mapping_in_lists() {
     );
     assert_eq!(
         eight.as_slice()[5],
-        TransformFunction::Translate { x: 0.0, y: 7.0 }
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(7.0)
+        }
     );
     assert_eq!(
         eight.as_slice()[7],

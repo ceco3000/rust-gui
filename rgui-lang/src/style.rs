@@ -188,8 +188,8 @@ pub enum Inset {
 #[allow(clippy::large_enum_variant)]
 pub enum Transform {
     Translate {
-        x: f32,
-        y: f32,
+        x: Length,
+        y: Length,
     },
     Scale {
         x: f32,
@@ -216,8 +216,8 @@ pub enum Transform {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TransformFunction {
     Translate {
-        x: f32,
-        y: f32,
+        x: Length,
+        y: Length,
     },
     Scale {
         x: f32,
@@ -252,13 +252,23 @@ pub enum TransformListError {
     TooMany,
 }
 
-const EMPTY_TRANSFORM_FUNCTION: TransformFunction = TransformFunction::Translate { x: 0.0, y: 0.0 };
+const EMPTY_TRANSFORM_FUNCTION: TransformFunction = TransformFunction::Translate {
+    x: Length::Px(0.0),
+    y: Length::Px(0.0),
+};
+
+fn normalize_transform_translate_length(value: Length) -> Length {
+    match value {
+        Length::Px(value) => Length::Px(normalize_transform_translate_component(value)),
+        Length::Percent(value) => Length::Percent(normalize_transform_translate_component(value)),
+    }
+}
 
 fn normalize_transform_function(function: TransformFunction) -> TransformFunction {
     match function {
         TransformFunction::Translate { x, y } => TransformFunction::Translate {
-            x: normalize_transform_translate_component(x),
-            y: normalize_transform_translate_component(y),
+            x: normalize_transform_translate_length(x),
+            y: normalize_transform_translate_length(y),
         },
         TransformFunction::Scale { x, y } => TransformFunction::Scale {
             x: normalize_transform_scale_component(x),

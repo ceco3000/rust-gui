@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{style, Transform};
 
 #[test]
@@ -18,12 +19,30 @@ fn style_macro_expands_single_pair_signed_decimal_px_and_repeated_declarations()
     assert_eq!(
         transforms,
         vec![
-            Some(Transform::Translate { x: 12.0, y: -4.5 }),
-            Some(Transform::Translate { x: 12.0, y: 0.0 }),
-            Some(Transform::Translate { x: 2.0, y: 0.5 }),
-            Some(Transform::Translate { x: 7.0, y: 0.0 }),
-            Some(Transform::Translate { x: 2.5, y: -3.25 }),
-            Some(Transform::Translate { x: -7.5, y: 9.0 }),
+            Some(Transform::Translate {
+                x: Length::Px(12.0),
+                y: Length::Px(-4.5)
+            }),
+            Some(Transform::Translate {
+                x: Length::Px(12.0),
+                y: Length::Px(0.0)
+            }),
+            Some(Transform::Translate {
+                x: Length::Px(2.0),
+                y: Length::Px(0.5)
+            }),
+            Some(Transform::Translate {
+                x: Length::Px(7.0),
+                y: Length::Px(0.0)
+            }),
+            Some(Transform::Translate {
+                x: Length::Px(2.5),
+                y: Length::Px(-3.25)
+            }),
+            Some(Transform::Translate {
+                x: Length::Px(-7.5),
+                y: Length::Px(9.0)
+            }),
         ]
     );
 }

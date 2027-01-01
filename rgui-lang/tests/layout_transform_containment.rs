@@ -436,7 +436,10 @@ fn sticky_scroll_reference_crosses_fixed_ancestor_only_with_effective_transform(
         StyleSheet::new(vec![class_rule(
             "outer",
             Style {
-                transform: Some(rgui_lang::Transform::Translate { x: 0.0, y: 0.0 }),
+                transform: Some(rgui_lang::Transform::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -576,7 +579,10 @@ fn transform_containment_preserves_flow_tree_scroll_and_sticky_inputs() {
         StyleSheet::new(vec![class_rule(
             "frame",
             Style {
-                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -586,7 +592,10 @@ fn transform_containment_preserves_flow_tree_scroll_and_sticky_inputs() {
         StyleSheet::new(vec![class_rule(
             "frame",
             Style {
-                transform: Some(Transform::Translate { x: 25.0, y: -15.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(25.0),
+                    y: Length::Px(-15.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -713,7 +722,10 @@ fn fixed_under_transform_ancestor_keeps_ancestor_scroll_and_clip_accumulation() 
         StyleSheet::new(vec![class_rule(
             "clip_anchor",
             Style {
-                transform: Some(Transform::Translate { x: 15.0, y: 5.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(15.0),
+                    y: Length::Px(5.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -724,8 +736,8 @@ fn fixed_under_transform_ancestor_keeps_ancestor_scroll_and_clip_accumulation() 
             "fixed",
             Style {
                 transform: Some(Transform::Translate {
-                    x: -100.0,
-                    y: -40.0,
+                    x: Length::Px(-100.0),
+                    y: Length::Px(-40.0),
                 }),
                 ..Style::default()
             },

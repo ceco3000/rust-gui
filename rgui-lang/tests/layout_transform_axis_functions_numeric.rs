@@ -81,13 +81,16 @@ fn absolute_slot(left: f32, top: f32, transform: Transform) -> Style {
 fn translate_and_scale_axis_normalization_are_shared() {
     let normalized = TransformList::new(&[
         TransformFunction::Translate {
-            x: f32::INFINITY,
-            y: f32::NAN,
+            x: Length::Px(f32::INFINITY),
+            y: Length::Px(f32::NAN),
         },
-        TransformFunction::Translate { x: -0.0, y: -0.0 },
         TransformFunction::Translate {
-            x: f32::MAX,
-            y: f32::MIN,
+            x: Length::Px(-0.0),
+            y: Length::Px(-0.0),
+        },
+        TransformFunction::Translate {
+            x: Length::Px(f32::MAX),
+            y: Length::Px(f32::MIN),
         },
         TransformFunction::Scale {
             x: f32::INFINITY,
@@ -102,13 +105,16 @@ fn translate_and_scale_axis_normalization_are_shared() {
     .expect("normalized list remains valid");
     assert_eq!(
         normalized.as_slice()[0],
-        TransformFunction::Translate { x: 0.0, y: 0.0 }
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0)
+        }
     );
     assert_eq!(
         normalized.as_slice()[2],
         TransformFunction::Translate {
-            x: f32::MAX / 4.0,
-            y: -f32::MAX / 4.0,
+            x: Length::Px(f32::MAX / 4.0),
+            y: Length::Px(-f32::MAX / 4.0)
         }
     );
     assert_eq!(
@@ -123,7 +129,10 @@ fn translate_and_scale_axis_normalization_are_shared() {
         }
     );
     match normalized.as_slice()[1] {
-        TransformFunction::Translate { x, y } => {
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => {
             assert_eq!(x.to_bits(), 0.0_f32.to_bits());
             assert_eq!(y.to_bits(), 0.0_f32.to_bits());
         }
@@ -170,11 +179,17 @@ fn macro_axis_outputs_keep_explicit_zero_unit_identity_and_exact_affines() {
     " };
     assert_eq!(
         sheet.rules()[1].style.transform,
-        Some(Transform::Translate { x: 12.0, y: 0.0 })
+        Some(Transform::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(0.0)
+        })
     );
     assert_eq!(
         sheet.rules()[2].style.transform,
-        Some(Transform::Translate { x: 0.0, y: 9.5 })
+        Some(Transform::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(9.5)
+        })
     );
     assert_eq!(
         sheet.rules()[3].style.transform,
@@ -186,11 +201,17 @@ fn macro_axis_outputs_keep_explicit_zero_unit_identity_and_exact_affines() {
     );
     assert_eq!(
         sheet.rules()[5].style.transform,
-        Some(Transform::Translate { x: 0.0, y: 0.0 })
+        Some(Transform::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0)
+        })
     );
     assert_eq!(
         sheet.rules()[6].style.transform,
-        Some(Transform::Translate { x: 0.0, y: 0.0 })
+        Some(Transform::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0)
+        })
     );
     assert_eq!(
         sheet.rules()[7].style.transform,
@@ -290,8 +311,20 @@ fn macro_axis_outputs_keep_explicit_zero_unit_identity_and_exact_affines() {
     }
 
     for (id, expected) in [
-        ("tx_zero", TransformFunction::Translate { x: 0.0, y: 0.0 }),
-        ("ty_zero", TransformFunction::Translate { x: 0.0, y: 0.0 }),
+        (
+            "tx_zero",
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
+        ),
+        (
+            "ty_zero",
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
+        ),
         ("sx_zero", TransformFunction::Scale { x: 0.0, y: 1.0 }),
         ("sy_zero", TransformFunction::Scale { x: 1.0, y: 0.0 }),
         ("sx_one", TransformFunction::Scale { x: 1.0, y: 1.0 }),
@@ -324,37 +357,49 @@ fn programmatic_direct_and_list_axis_values_share_clamps_negative_zero_and_deter
         (
             "tx_extreme",
             Transform::Translate {
-                x: f32::MAX,
-                y: -0.0,
+                x: Length::Px(f32::MAX),
+                y: Length::Px(-0.0),
             },
             TransformFunction::Translate {
-                x: f32::MAX,
-                y: -0.0,
+                x: Length::Px(f32::MAX),
+                y: Length::Px(-0.0),
             },
             TransformFunction::Translate {
-                x: f32::MAX / 4.0,
-                y: 0.0,
+                x: Length::Px(f32::MAX / 4.0),
+                y: Length::Px(0.0),
             },
             10.0,
         ),
         (
             "tx_nonfinite",
             Transform::Translate {
-                x: f32::INFINITY,
-                y: f32::NAN,
+                x: Length::Px(f32::INFINITY),
+                y: Length::Px(f32::NAN),
             },
             TransformFunction::Translate {
-                x: f32::INFINITY,
-                y: f32::NAN,
+                x: Length::Px(f32::INFINITY),
+                y: Length::Px(f32::NAN),
             },
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
             80.0,
         ),
         (
             "tx_zero",
-            Transform::Translate { x: -0.0, y: -0.0 },
-            TransformFunction::Translate { x: -0.0, y: -0.0 },
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            Transform::Translate {
+                x: Length::Px(-0.0),
+                y: Length::Px(-0.0),
+            },
+            TransformFunction::Translate {
+                x: Length::Px(-0.0),
+                y: Length::Px(-0.0),
+            },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
             150.0,
         ),
         (

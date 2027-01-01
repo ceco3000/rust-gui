@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, Point, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Selector, SelectorPart, Style, StyleRule,
     StyleSheet, Transform, TransformFunction, TransformList, ViewNode,
@@ -129,14 +130,20 @@ fn matrix_lists_preserve_two_to_eight_items_order_duplicates_units_and_zero() {
     let eight = node_by_id(&tree, "eight");
     let duplicate = matrix_function(1.0, 0.0, 0.0, 1.0, 4.0, 5.0);
     let three_items = [
-        TransformFunction::Translate { x: 3.0, y: 4.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(4.0),
+        },
         matrix_function(0.0, 1.0, -1.0, 0.0, 10.0, 20.0),
         TransformFunction::Rotate { degrees: 15.0 },
     ];
     let eight_items = [
         matrix_function(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
         matrix_function(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-        TransformFunction::Translate { x: 2.0, y: 3.0 },
+        TransformFunction::Translate {
+            x: Length::Px(2.0),
+            y: Length::Px(3.0),
+        },
         TransformFunction::Rotate { degrees: 5.0 },
         TransformFunction::Scale { x: 1.5, y: 0.5 },
         TransformFunction::Skew {
@@ -174,7 +181,10 @@ fn matrix_lists_preserve_two_to_eight_items_order_duplicates_units_and_zero() {
         if length > 2 {
             for index in 2..(length - 1) {
                 functions.push(match index % 4 {
-                    0 => TransformFunction::Translate { x: 2.0, y: -3.0 },
+                    0 => TransformFunction::Translate {
+                        x: Length::Px(2.0),
+                        y: Length::Px(-3.0),
+                    },
                     1 => TransformFunction::Scale { x: 1.5, y: 0.5 },
                     2 => TransformFunction::Rotate { degrees: 20.0 },
                     _ => matrix_function(2.0, 0.25, -0.5, 1.5, 4.0, -2.0),
@@ -204,8 +214,11 @@ fn matrix_lists_preserve_two_to_eight_items_order_duplicates_units_and_zero() {
 
 #[test]
 fn programmatic_single_matrix_and_singleton_lists_default_legacy_fields() {
-    let translate_singleton =
-        TransformList::new(&[TransformFunction::Translate { x: 4.0, y: 6.0 }]).unwrap();
+    let translate_singleton = TransformList::new(&[TransformFunction::Translate {
+        x: Length::Px(4.0),
+        y: Length::Px(6.0),
+    }])
+    .unwrap();
     let matrix_singleton =
         TransformList::new(&[matrix_function(2.0, 0.25, -0.5, 3.0, 7.0, -8.0)]).unwrap();
     let sheet = StyleSheet::merge([
@@ -296,7 +309,10 @@ fn legacy_single_functions_keep_one_eighteen_field_projection() {
 
     assert_eq!(
         translate.transform_list.unwrap().as_slice(),
-        &[TransformFunction::Translate { x: 7.0, y: -3.0 }]
+        &[TransformFunction::Translate {
+            x: Length::Px(7.0),
+            y: Length::Px(-3.0)
+        }]
     );
     assert_eq!(translate.translate, Point::new(7.0, -3.0));
     assert_eq!(translate.scale, Point::new(1.0, 1.0));
@@ -334,7 +350,10 @@ fn legacy_single_functions_keep_one_eighteen_field_projection() {
 fn ancestor_matrix_lists_are_not_accumulated_into_descendant_metadata() {
     let parent_list = TransformList::new(&[
         matrix_function(2.0, 0.0, 0.0, 0.5, 12.0, -4.0),
-        TransformFunction::Translate { x: 3.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(2.0),
+        },
     ])
     .unwrap();
     let own_list = TransformList::new(&[matrix_function(1.0, 0.25, -0.2, 1.0, 5.0, 6.0)]).unwrap();

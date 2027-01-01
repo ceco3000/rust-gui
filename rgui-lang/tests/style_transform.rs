@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{Style, StyleQuery, StyleRule, StyleSheet, Tag, Transform};
 
 fn assert_transform_traits<T: std::fmt::Debug + Clone + Copy + PartialEq>() {}
@@ -14,14 +15,20 @@ fn class_rule(class: &str, style: Style) -> StyleRule {
 #[test]
 fn transform_is_public_reexported_and_has_required_traits() {
     assert_transform_traits::<Transform>();
-    let value = Transform::Translate { x: 12.0, y: -4.5 };
+    let value = Transform::Translate {
+        x: Length::Px(12.0),
+        y: Length::Px(-4.5),
+    };
     let copied = value;
     assert_eq!(value, copied);
-    assert_eq!(format!("{value:?}"), "Translate { x: 12.0, y: -4.5 }");
+    assert_eq!(
+        format!("{value:?}"),
+        "Translate { x: Px(12.0), y: Px(-4.5) }"
+    );
     match value {
         Transform::Translate { x, y } => {
-            assert_eq!(x, 12.0);
-            assert_eq!(y, -4.5);
+            assert_eq!(x, Length::Px(12.0));
+            assert_eq!(y, Length::Px(-4.5));
         }
         Transform::Scale { .. }
         | Transform::Rotate { .. }
@@ -93,7 +100,10 @@ fn transform_cascades_independently_and_preserves_other_fields() {
             width: Some(rgui_lang::Length::Px(120.0)),
             padding: Some(8.0),
             position: Some(rgui_lang::Position::Relative),
-            transform: Some(Transform::Translate { x: 8.0, y: -2.0 }),
+            transform: Some(Transform::Translate {
+                x: Length::Px(8.0),
+                y: Length::Px(-2.0),
+            }),
             ..Style::default()
         },
     )]);
@@ -101,7 +111,10 @@ fn transform_cascades_independently_and_preserves_other_fields() {
         class_rule(
             "override",
             Style {
-                transform: Some(Transform::Translate { x: -5.0, y: 3.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(-5.0),
+                    y: Length::Px(3.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -110,7 +123,10 @@ fn transform_cascades_independently_and_preserves_other_fields() {
     let resolved = StyleSheet::merge([base, override_sheet]).resolve(&query);
     assert_eq!(
         resolved.transform,
-        Some(Transform::Translate { x: -5.0, y: 3.0 })
+        Some(Transform::Translate {
+            x: Length::Px(-5.0),
+            y: Length::Px(3.0)
+        })
     );
     assert_eq!(resolved.width, Some(rgui_lang::Length::Px(120.0)));
     assert_eq!(resolved.padding, Some(8.0));
@@ -128,7 +144,10 @@ fn none_transform_does_not_clear_existing_transform_in_lower_rule() {
     let base = StyleSheet::new(vec![class_rule(
         "base",
         Style {
-            transform: Some(Transform::Translate { x: 1.0, y: 2.0 }),
+            transform: Some(Transform::Translate {
+                x: Length::Px(1.0),
+                y: Length::Px(2.0),
+            }),
             ..Style::default()
         },
     )]);
@@ -136,6 +155,9 @@ fn none_transform_does_not_clear_existing_transform_in_lower_rule() {
     let resolved = StyleSheet::merge([base, empty]).resolve(&query);
     assert_eq!(
         resolved.transform,
-        Some(Transform::Translate { x: 1.0, y: 2.0 })
+        Some(Transform::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0)
+        })
     );
 }

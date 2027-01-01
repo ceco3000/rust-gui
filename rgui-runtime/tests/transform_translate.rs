@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 mod support;
 
 use rgui_graphics_core::{DisplayList, Point, Rect, RenderTarget};
@@ -107,7 +108,10 @@ fn numeric_scene(x: f32, y: f32) -> (ViewNode<TestEvent>, StyleSheet) {
     let translated = StyleSheet::new(vec![class_rule(
         "target",
         Style {
-            transform: Some(Transform::Translate { x, y }),
+            transform: Some(Transform::Translate {
+                x: Length::Px(x),
+                y: Length::Px(y),
+            }),
             ..Style::default()
         },
     )]);
@@ -593,7 +597,10 @@ fn wheel_crosses_fixed_ancestor_only_when_effective_transform_contains_it() {
         StyleSheet::new(vec![class_rule(
             "outer",
             Style {
-                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         )]),
@@ -751,7 +758,10 @@ fn fixed_clip_pointer_scene(transformed_ancestor: bool) -> (ViewNode<TestEvent>,
             StyleSheet::new(vec![class_rule(
                 "scroller",
                 Style {
-                    transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                    transform: Some(Transform::Translate {
+                        x: Length::Px(0.0),
+                        y: Length::Px(0.0),
+                    }),
                     ..Style::default()
                 },
             )]),

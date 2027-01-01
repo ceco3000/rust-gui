@@ -1,4 +1,4 @@
-use rgui_lang::{style, Transform, TransformFunction, TransformList};
+use rgui_lang::{style, Length, Transform, TransformFunction, TransformList};
 
 fn main() {
     let sheet = style! { "
@@ -8,14 +8,14 @@ fn main() {
         sheet.rules()[0].style.transform,
         Some(Transform::List(
             TransformList::new(&[
-                TransformFunction::Translate { x: 1.0, y: 2.0 },
+                TransformFunction::Translate { x: Length::Px(1.0), y: Length::Px(2.0) },
                 TransformFunction::Scale { x: 2.0, y: 3.0 },
                 TransformFunction::Rotate { degrees: 40.0 },
                 TransformFunction::Skew {
                     x_degrees: 10.0,
                     y_degrees: -20.0,
                 },
-                TransformFunction::Translate { x: -3.0, y: 4.0 },
+                TransformFunction::Translate { x: Length::Px(-3.0), y: Length::Px(4.0) },
                 TransformFunction::Rotate { degrees: 180.0 },
                 TransformFunction::Scale { x: -1.0, y: 0.25 },
                 TransformFunction::Skew {

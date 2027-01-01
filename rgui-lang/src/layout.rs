@@ -88,15 +88,47 @@ fn single_transform_function(transform: Option<Transform>) -> Option<TransformFu
     }
 }
 
-fn legacy_transform_fields(transform: Option<Transform>) -> (Point, Point, f32, f32, f32) {
+fn resolve_translate_component(value: Length, base: f32) -> f32 {
+    match value {
+        Length::Px(value) => normalize_signed(value),
+        Length::Percent(percent) => {
+            let resolved = f64::from(normalize_length(base)) * f64::from(percent) / 100.0;
+            if !resolved.is_finite() {
+                0.0
+            } else {
+                let clamped = resolved
+                    .clamp(-f64::from(MAX_LAYOUT_EXTENT), f64::from(MAX_LAYOUT_EXTENT))
+                    as f32;
+                if clamped == 0.0 {
+                    0.0
+                } else {
+                    clamped
+                }
+            }
+        }
+    }
+}
+
+fn legacy_transform_fields(
+    transform: Option<Transform>,
+    width: f32,
+    height: f32,
+) -> (Point, Point, f32, f32, f32) {
     let defaults = (Point::new(0.0, 0.0), Point::new(1.0, 1.0), 0.0, 0.0, 0.0);
     let Some(function) = single_transform_function(transform) else {
         return defaults;
     };
     match function {
-        TransformFunction::Translate { x, y } => {
-            (Point::new(x, y), Point::new(1.0, 1.0), 0.0, 0.0, 0.0)
-        }
+        TransformFunction::Translate { x, y } => (
+            Point::new(
+                resolve_translate_component(x, width),
+                resolve_translate_component(y, height),
+            ),
+            Point::new(1.0, 1.0),
+            0.0,
+            0.0,
+            0.0,
+        ),
         TransformFunction::Scale { x, y } => {
             (Point::new(0.0, 0.0), Point::new(x, y), 0.0, 0.0, 0.0)
         }
@@ -121,9 +153,12 @@ fn legacy_transform_fields(transform: Option<Transform>) -> (Point, Point, f32, 
     }
 }
 
-fn transform_function_affine(function: TransformFunction) -> Affine2D {
+fn transform_function_affine(function: TransformFunction, width: f32, height: f32) -> Affine2D {
     match function {
-        TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+        TransformFunction::Translate { x, y } => Affine2D::translation(
+            resolve_translate_component(x, width),
+            resolve_translate_component(y, height),
+        ),
         TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
         TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
         TransformFunction::Skew {
@@ -134,12 +169,12 @@ fn transform_function_affine(function: TransformFunction) -> Affine2D {
     }
 }
 
-fn transform_list_affine(list: TransformList) -> Affine2D {
+fn transform_list_affine(list: TransformList, width: f32, height: f32) -> Affine2D {
     list.as_slice()
         .iter()
         .copied()
         .fold(Affine2D::IDENTITY, |acc, function| {
-            acc.after(transform_function_affine(function))
+            acc.after(transform_function_affine(function, width, height))
         })
 }
 
@@ -156,15 +191,22 @@ fn resolve_transform_origin(value: Option<Point>, width: f32, height: f32) -> Po
     }
 }
 
-fn own_visual_affine(transform: Option<Transform>, origin: Point) -> Affine2D {
+fn own_visual_affine(
+    transform: Option<Transform>,
+    origin: Point,
+    width: f32,
+    height: f32,
+) -> Affine2D {
     match transform {
         None => Affine2D::IDENTITY,
         Some(Transform::Translate { .. }) => single_transform_function(transform)
-            .map_or(Affine2D::IDENTITY, transform_function_affine),
+            .map_or(Affine2D::IDENTITY, |function| {
+                transform_function_affine(function, width, height)
+            }),
         Some(transform) => {
             normalized_transform_list(Some(transform)).map_or(Affine2D::IDENTITY, |list| {
                 Affine2D::translation(origin.x, origin.y)
-                    .after(transform_list_affine(list))
+                    .after(transform_list_affine(list, width, height))
                     .after(Affine2D::translation(-origin.x, -origin.y))
             })
         }
@@ -1871,7 +1913,12 @@ fn apply_visual_geometry(
                     + f64::from(displacement.y),
             ),
         );
-        let own_affine = own_visual_affine(meta.transform, node.transform_origin);
+        let own_affine = own_visual_affine(
+            meta.transform,
+            node.transform_origin,
+            node.local_border_box.width,
+            node.local_border_box.height,
+        );
         let candidate_affine = parent_affine
             .after(Affine2D::translation(
                 base_translation.x,
@@ -2118,8 +2165,11 @@ impl LayoutBuilder<'_> {
         let z_index = norm.z_index;
         let stacking_context =
             parent.is_none() || matches!(z_index, ZIndex::Integer(_)) || norm.has_transform;
-        let (translate, scale, rotate, skew_x_degrees, skew_y_degrees) =
-            legacy_transform_fields(norm.transform_source);
+        let (translate, scale, rotate, skew_x_degrees, skew_y_degrees) = legacy_transform_fields(
+            norm.transform_source,
+            local_border_box.width,
+            local_border_box.height,
+        );
         self.nodes.push(LayoutNode {
             id,
             parent,

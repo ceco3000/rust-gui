@@ -1401,6 +1401,64 @@ scripts/check-target-size.sh
 - 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
 - 第 1–33 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
 
+## 35. 2027-01-01：受限编译期百分比平移基础迭代（1.22）
+
+### 35.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾后于最终门禁真实执行；原始命令输出与退出码位于 `/tmp/rgui-transform-translate-percent-verify-20270102/final/`：
+
+```bash
+openspec validate layout-transform-translate-percentage-foundation --strict --no-interactive
+openspec validate --specs --strict --json --no-interactive
+openspec validate --specs --no-interactive
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-graphics-cpu --test transform_translate_percentage
+cargo test -p rgui-graphics-gpu --test transform_translate_percentage
+cargo test -p rgui-runtime --test transform_translate_percentage
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+```
+
+- `openspec validate layout-transform-translate-percentage-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-translate-percentage-foundation' is valid`；活动变更包含 `5` 份 delta specs（`49 Requirements / 57 Scenarios`）。
+- `openspec validate --specs --strict --json --no-interactive`：退出码 `1`，`28` 项中 `27` 项通过；唯一失败是既有历史规格 `layout-flex-wrap` 的 `requirements[8]`、`requirements[11]` 超过 500 字符的 `WARNING`，本轮未改写历史规格。
+- `openspec validate --specs --no-interactive`：退出码 `0`，输出 `Totals: 28 passed, 0 failed (28 items)`，历史 `layout-flex-wrap` 仍显示两条 `WARNING`。
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint；仅保留既有第三方依赖 `block v0.1.6` future-incompatibility 提示。
+- `cargo test --workspace --all-features`：复跑统计见 35.2。
+- `cargo test -p rgui-workspace-checks`：复跑统计见 35.2。
+- `cargo test -p rgui-graphics-cpu --test transform_translate_percentage`：退出码 `0`，`3 passed / 0 failed / 0 ignored`。
+- `cargo test -p rgui-graphics-gpu --test transform_translate_percentage`：退出码 `0`，`5 passed / 0 failed / 0 ignored`，无 `SKIP`/`GpuUnavailable`，真实执行 GPU 渲染断言。
+- `cargo test -p rgui-runtime --test transform_translate_percentage`：退出码 `0`，`3 passed / 0 failed / 0 ignored`。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `GpuUnavailable`/`SKIP`；该入口不打印像素通道差，不据此声称通道差。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，仍为 `11 packages / 11 workspace members`，`Cargo.toml` 与 `Cargo.lock` 无变化。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `scripts/check-target-size.sh`：退出码 `0`，实测 `2.05 GiB（2204258304 bytes）`，不超过限额 `4.66 GiB（5000000000 bytes）`。
+
+### 35.2 复跑统计与失败修复事实
+
+- **最终全量工作区测试**：`cargo test --workspace --all-features` 最终退出码 `0`，日志含 `175` 个 `test result` 分组，合计 `749 passed / 0 failed / 0 ignored`；trybuild `compile_fail` 驱动 `1 passed / 0 failed / 0 ignored`，覆盖 `18` 个 pass 样例与 `225` 个 fail 样例全部 `ok`；日志无 `GpuUnavailable`，无测试被跳过（匹配 `skip` 的 18 行均为测试名称，不是跳过状态）。
+- **文档守卫与专项回归**：`cargo test -p rgui-workspace-checks` 退出码 `0`，`12` 个 `test result` 分组合计 `24 passed / 0 failed / 0 ignored`，其中新增 `transform_translate_percentage_docs` `2 passed / 0 failed`；CPU 专项 `transform_translate_percentage` `3 passed`、GPU 专项 `transform_translate_percentage` `5 passed`（无 `SKIP`/`GpuUnavailable`，真实执行 GPU 断言）、runtime 专项 `transform_translate_percentage` `3 passed`。
+- **首次全量测试失败与修复**：首次 `cargo test --workspace --all-features` 退出码 `101`，唯一失败为 `tools/rgui-workspace-checks/tests/transform_translate_percentage_docs.rs:41` 断言 `VERIFICATION.contains("## 35. 2027-01-01")`，原因是 `docs/verification.md` 尚未写入第 35 节；补写第 35 节并回填本节后，`cargo test -p rgui-workspace-checks` 与全量工作区测试均复跑退出码 `0`，上述统计来自修复后的最终日志。
+- **最终格式、静态分析与体积**：`cargo fmt --all -- --check` 退出码 `0`，`cargo clippy --workspace --all-targets --all-features -- -D warnings` 退出码 `0`（仅保留既有第三方 `block v0.1.6` future-incompatibility 提示），`git diff --check` 退出码 `0`；`scripts/check-target-size.sh` 退出码 `0`，实测 `2204258304 bytes`（`2.05 GiB`），不超过 `5,000,000,000 bytes` 限额。
+
+### 35.3 实现、兼容与安全边界
+
+- **编译期语法与映射**：`style!` 严格区分大小写并紧邻 `(` 解析 `translate(x, y)`、单参数 `translate(x)`、`translateX(x)` 与 `translateY(y)`；坐标复用 `parse_transform_axis_argument` 的单参数严格边界与 `parse_translate_coordinate`，无单位或紧邻 `px` 生成 `LengthSpec::Px`，紧邻 `%` 生成 `LengthSpec::Percent`，未指定轴生成 `Length::Px(0.0)`。`scale`/`scaleX`/`scaleY`/`rotate`/`skew`/`skewX`/`skewY`/`matrix` 仍拒绝百分比，`calc()`、其他单位、表达式、科学计数法指数、非有限字面量、空/逗号/额外/尾随/双逗号参数、畸形括号、错误大小写、函数名与 `(` 间空白、数字与单位间非法空白、相邻函数无空白、逗号分隔函数与第 9 项在编译期拒绝，不生成运行期 CSS/几何解析器。
+- **公开模型与归一**：`rgui_lang::Transform::Translate { x, y }` 与 `TransformFunction::Translate { x, y }` 字段由 `f32` 迁移为既有 `Length`，保留 `Length::Px`/`Length::Percent` 身份、显式零项与负零归正零；不新增枚举变体、重复坐标类型或依赖。`EMPTY_TRANSFORM_FUNCTION`、`TransformList::new` 与仓内全部构造器、模式匹配、测试同步迁移；`TransformList::new` 不解析或折叠百分比。
+- **百分比基准与解析时机**：百分比仅在布局视觉阶段、元素最终本地 `border_box` 与 `transform_origin` 已知后按同轴宽高解析（x 用 `border_box.width`、y 用 `border_box.height`），以 `f64` 计算 `base * percent / 100.0` 后按平移范围钳制、非有限归零、负零归正零；基准包含元素自身 border 与 padding，不使用 `content_box`、祖先、包含块或中间变换盒。
+- **列表、原点、祖先与元数据**：单个 `Transform::Translate` 解析后继续走直接平移等价路径；完整列表中每个 `Translate` 在原始位置使用同一最终本地 `border_box` 解析，保持 `F1 ∘ F2 ∘ ... ∘ Fn`（`acc.after`）、整表单次 `T(origin) ∘ M ∘ T(-origin)`、后代 `parent ∘ own` 与 `translateX`/`translateY` 等价关系，不重排、不折叠、不去重。`LayoutNode.transform_list` 保留带 `Length` 身份与显式零项的规范化列表；`LayoutNode.translate: Point` 仅对单个 `Transform::Translate` 投影解析后的像素值，单元素列表、多函数列表及其他函数回退既有默认投影；`translate(0%, 0%)`、`translateX(0%)`、`translateY(0%)` 等显式零保持 `Some` 与有效 transform 身份。
+- **布局隔离、精确几何与双后端**：给祖先或节点添加、移除、重排或改变百分比平移、原点与列表时，正常流、flex、尺寸、定位、滚动范围/偏移、粘性输入、包含块尺寸、`source_path` 与布局修订结果不变，仅最终仿射、精确凸多边形、裁剪、显示与命中变化。非奇异节点复用精确 `border_polygon`/`content_polygon`/`clip_polygon`、保守 AABB、逆仿射命中、圆角/描边局部逆仿射 SDF 与 `stacking_order` 逆序精确裁剪 → 逆仿射 → 本地边框盒命中；CPU/GPU 与无窗口运行时消费同一最终 `Affine2D` 真值，无 GPU 专用百分比平移分支、无新增 uniform/storage 布局、无 `UNIFORM_SIZE` 变化；组合奇异或不可逆时不可见、无显示命令且不可命中。
+- **夹具迁移与拒绝矩阵**：复查实际 `rgui-lang/tests/ui/` 夹具，删除原 `style_transform_percent.rs/.stderr`（`translate(10%, 20%)` 已合法），从 `style_transform_axis_functions_units.rs` 移除 `translateX(10%)` 一条并同步剩余 `.stderr` 行号；新增 `style_transform_translate_percent.rs` 通过样例与 `style_transform_translate_percent_invalid_{syntax,units,list_boundaries}.rs/.stderr` 三组拒绝矩阵；保留 `translateY(2em)`、`translateY(3pt)`、`translateX(1rem)`、`scaleX(2px)`、`scaleY(50%)` 等继续失败，不虚构迁移。
+- **成熟库评估与非目标**：`docs/language-subset.md` 与 `docs/layout-geometry.md` 记录 `cssparser`、`lightningcss`、`euclid`、`kurbo` 的许可证、维护/契合度与不引入理由，自研边界为复用既有编译期过程宏、`Length`、`Affine2D`、精确凸裁剪与双后端管线；`docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节统一到 `1.22`，不再把 `translate`/`translateX`/`translateY` 百分比列为非法或未实现，同时保留 `scale`/`rotate`/`skew`/`matrix` 百分比、`calc()`、其他单位、`matrix3d`、三维变换、独立 perspective、`clip-path`、动画与过渡、完整 CSS transform、grid、文本测量、增量布局、运行期解析器、新依赖、`unsafe`、JIT 与 tracing GC 等剩余非目标。
+- **安全与架构红线**：生产代码仅修改编译期解析器、公开模型归一与布局视觉阶段解析；无 `unsafe`、无新增第三方 crate、无 `Cargo.toml`/`Cargo.lock` 变化、无反向 DAG 边、无运行期 CSS/几何解析器、无 JIT/VM/GC。
+- 本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
+- 第 1–34 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果

@@ -1,0 +1,17 @@
+error: 非法 transform 列表分隔 'translate(10%, 20%)translateX(5%)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_translate_percent_list_boundaries.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%, 20%)translateX(5%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'translateX(10%) translateY(20%), scale(2)'，函数之间必须以至少一个 ASCII 空白分隔
+ --> tests/ui/fail/style_transform_translate_percent_list_boundaries.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10%) translateY(20%), scale(2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表函数 'translate(10%, 20%) scaleX(2) rotate(30deg) skewX(10deg) scaleY(-0.5) translateY(7%) matrix(1, 0, 0, 1, 4, 5) translateX(0%) scaleZ(2)'，仅支持小写 translate/translateX/translateY/scale/scaleX/scaleY/rotate/skew/skewX/skewY/matrix 调用且函数名必须紧跟左括号
+ --> tests/ui/fail/style_transform_translate_percent_list_boundaries.rs:4:33
+  |
+4 | ... { ".bad { transform: translate(10%, 20%) scaleX(2) rotate(30deg) skewX(10deg) scaleY(-0.5) translateY(7%) matrix(1, 0, 0, 1, 4, 5) translateX(0%) scaleZ(2); }" };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

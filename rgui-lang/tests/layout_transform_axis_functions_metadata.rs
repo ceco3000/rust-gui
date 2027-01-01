@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use std::collections::BTreeMap;
 
 use rgui_graphics_core::{Affine2D, Point, RenderTarget};
@@ -88,13 +89,19 @@ fn metadata_projection_explicit_identity_and_containing_block_follow_axis_values
 
     assert_single_axis(
         node_by_id(&tree, "tx"),
-        TransformFunction::Translate { x: 12.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(0.0),
+        },
         Point::new(12.0, 0.0),
         Point::new(1.0, 1.0),
     );
     assert_single_axis(
         node_by_id(&tree, "ty"),
-        TransformFunction::Translate { x: 0.0, y: -7.5 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(-7.5),
+        },
         Point::new(0.0, -7.5),
         Point::new(1.0, 1.0),
     );
@@ -111,8 +118,20 @@ fn metadata_projection_explicit_identity_and_containing_block_follow_axis_values
         Point::new(1.0, -0.5),
     );
     for (id, expected) in [
-        ("tx_zero", TransformFunction::Translate { x: 0.0, y: 0.0 }),
-        ("ty_zero", TransformFunction::Translate { x: 0.0, y: 0.0 }),
+        (
+            "tx_zero",
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
+        ),
+        (
+            "ty_zero",
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
+        ),
         ("sx_zero", TransformFunction::Scale { x: 0.0, y: 1.0 }),
         ("sy_zero", TransformFunction::Scale { x: 1.0, y: 0.0 }),
         ("sx_one", TransformFunction::Scale { x: 1.0, y: 1.0 }),
@@ -160,7 +179,10 @@ fn metadata_projection_explicit_identity_and_containing_block_follow_axis_values
     assert_eq!(
         mixed.transform_list.expect("mixed list").as_slice(),
         &[
-            TransformFunction::Translate { x: 2.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(2.0),
+                y: Length::Px(0.0)
+            },
             TransformFunction::Scale { x: 1.0, y: 3.0 },
         ]
     );
@@ -182,9 +204,11 @@ fn metadata_projection_explicit_identity_and_containing_block_follow_axis_values
 
 #[test]
 fn programmatic_axis_transforms_and_repeated_declarations_publish_last_declaration() {
-    let singleton_translate =
-        TransformList::new(&[TransformFunction::Translate { x: 0.0, y: 5.0 }])
-            .expect("singleton translate");
+    let singleton_translate = TransformList::new(&[TransformFunction::Translate {
+        x: Length::Px(0.0),
+        y: Length::Px(5.0),
+    }])
+    .expect("singleton translate");
     let singleton_scale = TransformList::new(&[TransformFunction::Scale { x: 2.0, y: 1.0 }])
         .expect("singleton scale");
     let sheet = StyleSheet::merge([
@@ -198,7 +222,10 @@ fn programmatic_axis_transforms_and_repeated_declarations_publish_last_declarati
             class_rule(
                 "direct_translate",
                 Style {
-                    transform: Some(Transform::Translate { x: 0.0, y: 6.0 }),
+                    transform: Some(Transform::Translate {
+                        x: Length::Px(0.0),
+                        y: Length::Px(6.0),
+                    }),
                     ..Style::default()
                 },
             ),
@@ -258,14 +285,20 @@ fn programmatic_axis_transforms_and_repeated_declarations_publish_last_declarati
             .expect("last list declaration")
             .as_slice(),
         &[
-            TransformFunction::Translate { x: 0.0, y: 5.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(5.0)
+            },
             TransformFunction::Scale { x: 2.0, y: 1.0 },
         ]
     );
     assert_legacy_defaults(repeat_list);
     assert_single_axis(
         node_by_id(&tree, "direct_translate"),
-        TransformFunction::Translate { x: 0.0, y: 6.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(6.0),
+        },
         Point::new(0.0, 6.0),
         Point::new(1.0, 1.0),
     );
@@ -380,15 +413,27 @@ fn axis_functions_leave_layout_inputs_unchanged_and_repeat_deterministically() {
     let list = Transform::List(
         TransformList::new(&[
             TransformFunction::Scale { x: 1.0, y: 0.5 },
-            TransformFunction::Translate { x: 0.0, y: 5.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(5.0),
+            },
             TransformFunction::Scale { x: 2.0, y: 1.0 },
         ])
         .expect("mixed axis list"),
     );
     let variants = [
-        frame_transform_sheet(Some(Transform::Translate { x: 12.0, y: 0.0 }), None),
         frame_transform_sheet(
-            Some(Transform::Translate { x: 0.0, y: -8.0 }),
+            Some(Transform::Translate {
+                x: Length::Px(12.0),
+                y: Length::Px(0.0),
+            }),
+            None,
+        ),
+        frame_transform_sheet(
+            Some(Transform::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(-8.0),
+            }),
             Some(Point::new(5.0, 7.0)),
         ),
         frame_transform_sheet(

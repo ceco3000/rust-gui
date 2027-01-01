@@ -148,8 +148,8 @@ enum InsetSpec {
 #[derive(Clone, Copy)]
 enum TransformSpec {
     Translate {
-        x: f32,
-        y: f32,
+        x: LengthSpec,
+        y: LengthSpec,
     },
     Scale {
         x: f32,
@@ -888,14 +888,20 @@ impl<'a> CssParser<'a> {
                 self.parse_transform_axis_argument(rest, value, "translateX", |raw, full| {
                     self.parse_translate_coordinate(raw, full)
                 })?;
-            return Ok(TransformSpec::Translate { x, y: 0.0 });
+            return Ok(TransformSpec::Translate {
+                x,
+                y: LengthSpec::Px(0.0),
+            });
         }
         if let Some(rest) = trimmed.strip_prefix("translateY(") {
             let y =
                 self.parse_transform_axis_argument(rest, value, "translateY", |raw, full| {
                     self.parse_translate_coordinate(raw, full)
                 })?;
-            return Ok(TransformSpec::Translate { x: 0.0, y });
+            return Ok(TransformSpec::Translate {
+                x: LengthSpec::Px(0.0),
+                y,
+            });
         }
         if let Some(rest) = trimmed.strip_prefix("scaleX(") {
             let x = self.parse_transform_axis_argument(rest, value, "scaleX", |raw, _| {
@@ -943,7 +949,7 @@ impl<'a> CssParser<'a> {
         let x = self.parse_translate_coordinate(arguments[0], value)?;
         let y = match arguments.get(1) {
             Some(argument) => self.parse_translate_coordinate(argument, value)?,
-            None => 0.0,
+            None => LengthSpec::Px(0.0),
         };
         Ok(TransformSpec::Translate { x, y })
     }
@@ -981,13 +987,13 @@ impl<'a> CssParser<'a> {
         })
     }
 
-    fn parse_transform_axis_argument(
+    fn parse_transform_axis_argument<T>(
         &self,
         rest: &str,
         full_value: &str,
         axis: &str,
-        parser: impl FnOnce(&str, &str) -> syn::Result<f32>,
-    ) -> syn::Result<f32> {
+        parser: impl FnOnce(&str, &str) -> syn::Result<T>,
+    ) -> syn::Result<T> {
         let Some(body) = rest.strip_suffix(')') else {
             return Err(self.error(format!(
                 "非法 transform {axis} 语法 '{full_value}'，缺少右括号、括号或额外 token"
@@ -1313,12 +1319,15 @@ impl<'a> CssParser<'a> {
         Ok(if parsed == 0.0 { 0.0 } else { parsed })
     }
 
-    fn parse_translate_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<f32> {
+    fn parse_translate_coordinate(&self, raw: &str, full_value: &str) -> syn::Result<LengthSpec> {
         let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
         if trimmed.is_empty() {
             return Err(self.error(format!("非法 transform 参数 '{full_value}'")));
         }
-        let numeric = trimmed.strip_suffix("px").unwrap_or(trimmed);
+        let percent_numeric = trimmed.strip_suffix('%');
+        let numeric = percent_numeric
+            .or_else(|| trimmed.strip_suffix("px"))
+            .unwrap_or(trimmed);
         let unsigned = numeric.strip_prefix(['+', '-']).unwrap_or(numeric);
         let valid = !unsigned.is_empty()
             && unsigned
@@ -1339,7 +1348,12 @@ impl<'a> CssParser<'a> {
         if !parsed.is_finite() {
             return Err(self.error(format!("非法 transform 非有限值 '{trimmed}'")));
         }
-        Ok(if parsed == 0.0 { 0.0 } else { parsed })
+        let parsed = if parsed == 0.0 { 0.0 } else { parsed };
+        Ok(if percent_numeric.is_some() {
+            LengthSpec::Percent(parsed)
+        } else {
+            LengthSpec::Px(parsed)
+        })
     }
 
     fn parse_color(&self, value: &str) -> syn::Result<(u8, u8, u8, u8)> {
@@ -1535,8 +1549,8 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         if let [transform] = transforms.as_slice() {
             return match *transform {
                 TransformSpec::Translate { x, y } => {
-                    let x = expand_float(x);
-                    let y = expand_float(y);
+                    let x = expand_length(x);
+                    let y = expand_length(y);
                     quote! { rgui_lang::Transform::Translate { x: #x, y: #y } }
                 }
                 TransformSpec::Scale { x, y } => {
@@ -1583,8 +1597,8 @@ fn expand_style(style: &StyleSpec) -> TokenStream {
         }
         let functions = transforms.iter().copied().map(|transform| match transform {
             TransformSpec::Translate { x, y } => {
-                let x = expand_float(x);
-                let y = expand_float(y);
+                let x = expand_length(x);
+                let y = expand_length(y);
                 quote! { rgui_lang::TransformFunction::Translate { x: #x, y: #y } }
             }
             TransformSpec::Scale { x, y } => {

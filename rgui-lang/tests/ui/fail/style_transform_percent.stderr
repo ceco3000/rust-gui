@@ -1,5 +1,0 @@
-error: 非法 transform 参数 '10%'
- --> tests/ui/fail/style_transform_percent.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%, 20%); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -239,7 +239,10 @@ fn axis_function_mapping_overflow_and_zero_viewport_stay_finite_and_deterministi
                 background_color: Some(Color::rgb(0, 255, 0)),
                 transform: Some(Transform::List(
                     TransformList::new(&[
-                        TransformFunction::Translate { x: 10.0, y: 0.0 },
+                        TransformFunction::Translate {
+                            x: Length::Px(10.0),
+                            y: Length::Px(0.0),
+                        },
                         TransformFunction::Scale { x: 1.0, y: 2.0 },
                     ])
                     .unwrap(),

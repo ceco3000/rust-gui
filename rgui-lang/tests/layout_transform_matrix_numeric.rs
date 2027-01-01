@@ -380,7 +380,10 @@ fn matrix_lists_one_two_eight_and_legacy_mix_preserve_items_and_geometry() {
     .unwrap();
     let eight = TransformList::new(&[
         matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-        TransformFunction::Translate { x: 3.0, y: -2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(-2.0),
+        },
         TransformFunction::Scale { x: 1.2, y: 0.8 },
         TransformFunction::Rotate { degrees: 18.0 },
         TransformFunction::Skew {

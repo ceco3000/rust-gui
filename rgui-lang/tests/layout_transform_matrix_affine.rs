@@ -23,7 +23,13 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
 
 fn function_affine(function: TransformFunction) -> Affine2D {
     match function {
-        TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => Affine2D::translation(x, y),
+        TransformFunction::Translate { .. } => {
+            panic!("legacy affine helper only accepts pixel translate")
+        }
         TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
         TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
         TransformFunction::Skew {
@@ -205,7 +211,10 @@ fn translate_and_matrix_order_is_non_commutative_and_all_positions_left_fold() {
     );
 
     let function = |index| match index {
-        0 => TransformFunction::Translate { x: 10.0, y: 0.0 },
+        0 => TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
         1 => TransformFunction::Matrix {
             a: 2.0,
             b: 0.0,
@@ -219,7 +228,10 @@ fn translate_and_matrix_order_is_non_commutative_and_all_positions_left_fold() {
             x_degrees: 0.0,
             y_degrees: 0.0,
         },
-        _ => TransformFunction::Translate { x: 0.0, y: 0.0 },
+        _ => TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
     };
     let expected = |indices: &[usize]| indices.iter().copied().map(function).collect::<Vec<_>>();
     let cases = [
@@ -254,7 +266,10 @@ fn single_matrix_and_every_list_conjugate_origin_once() {
     }])
     .unwrap();
     let mixed_list = TransformList::new(&[
-        TransformFunction::Translate { x: 10.0, y: 5.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(5.0),
+        },
         TransformFunction::Rotate { degrees: 25.0 },
         TransformFunction::Matrix {
             a: 0.8,
@@ -380,7 +395,10 @@ fn ancestor_matrix_propagation_is_parent_after_own() {
             tx: 5.0,
             ty: -2.0,
         },
-        TransformFunction::Translate { x: 7.0, y: -3.0 },
+        TransformFunction::Translate {
+            x: Length::Px(7.0),
+            y: Length::Px(-3.0),
+        },
     ])
     .unwrap();
     let outer_own = own_affine(outer_list, Point::new(10.0, 5.0));

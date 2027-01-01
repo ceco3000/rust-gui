@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{
     Transform, TransformFunction, TransformList, TransformListError, MAX_TRANSFORM_FUNCTIONS,
 };
@@ -6,7 +7,10 @@ fn assert_transform_traits<T: std::fmt::Debug + Clone + Copy + PartialEq>() {}
 fn assert_error_traits<T: std::fmt::Debug + Clone + Copy + PartialEq + Eq>() {}
 
 fn translate(x: f32, y: f32) -> TransformFunction {
-    TransformFunction::Translate { x, y }
+    TransformFunction::Translate {
+        x: Length::Px(x),
+        y: Length::Px(y),
+    }
 }
 
 fn scale(x: f32, y: f32) -> TransformFunction {
@@ -125,7 +129,11 @@ fn new_normalizes_every_function_without_collapsing() {
         .as_slice()
         .iter()
         .all(|function| match function {
-            TransformFunction::Translate { x, y } | TransformFunction::Scale { x, y } => {
+            TransformFunction::Translate { x, y } =>
+                [x, y].into_iter().all(|length| match length {
+                    Length::Px(value) | Length::Percent(value) => value.is_sign_positive(),
+                }),
+            TransformFunction::Scale { x, y } => {
                 x.is_sign_positive() && y.is_sign_positive()
             }
             TransformFunction::Rotate { degrees } => degrees.is_sign_positive(),
@@ -159,7 +167,10 @@ fn new_normalizes_every_function_without_collapsing() {
 #[test]
 fn single_variants_and_programmatic_singleton_remain_compatible() {
     let variants = [
-        Transform::Translate { x: 1.0, y: 2.0 },
+        Transform::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         Transform::Scale { x: 2.0, y: 0.5 },
         Transform::Rotate { degrees: 30.0 },
         Transform::Skew {

@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, Rect, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList, ViewNode,
 };
@@ -12,7 +13,13 @@ fn node_by_id<'a>(tree: &'a LayoutTree, id: &str) -> &'a LayoutNode {
 
 fn function_affine(function: TransformFunction) -> Affine2D {
     match function {
-        TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => Affine2D::translation(x, y),
+        TransformFunction::Translate { .. } => {
+            panic!("legacy affine helper only accepts pixel translate")
+        }
         TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
         TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
         TransformFunction::Skew {
@@ -124,7 +131,10 @@ fn mixed_four_function_list_has_exact_polygon_conservative_aabb_and_no_negative_
 
     let shape = node_by_id(&tree, "shape");
     let expected_list = TransformList::new(&[
-        TransformFunction::Translate { x: 12.0, y: -7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(-7.0),
+        },
         TransformFunction::Scale { x: -1.5, y: 0.75 },
         TransformFunction::Rotate { degrees: -25.0 },
         TransformFunction::Skew {
@@ -192,7 +202,10 @@ fn reflected_ancestor_lists_compose_with_child_list_and_keep_local_bounds_canoni
     let middle = node_by_id(&tree, "middle");
     let leaf = node_by_id(&tree, "leaf");
     let outer_list = TransformList::new(&[
-        TransformFunction::Translate { x: 5.0, y: -3.0 },
+        TransformFunction::Translate {
+            x: Length::Px(5.0),
+            y: Length::Px(-3.0),
+        },
         TransformFunction::Scale { x: -1.0, y: 0.8 },
         TransformFunction::Rotate { degrees: 12.0 },
     ])
@@ -200,7 +213,10 @@ fn reflected_ancestor_lists_compose_with_child_list_and_keep_local_bounds_canoni
     let middle_list = TransformList::new(&[
         TransformFunction::Rotate { degrees: 15.0 },
         TransformFunction::Scale { x: 1.2, y: 0.5 },
-        TransformFunction::Translate { x: -6.0, y: 4.0 },
+        TransformFunction::Translate {
+            x: Length::Px(-6.0),
+            y: Length::Px(4.0),
+        },
     ])
     .unwrap();
     let leaf_list = TransformList::new(&[
@@ -210,7 +226,10 @@ fn reflected_ancestor_lists_compose_with_child_list_and_keep_local_bounds_canoni
             y_degrees: -5.0,
         },
         TransformFunction::Scale { x: -2.0, y: 1.0 },
-        TransformFunction::Translate { x: 4.0, y: -3.0 },
+        TransformFunction::Translate {
+            x: Length::Px(4.0),
+            y: Length::Px(-3.0),
+        },
     ])
     .unwrap();
     let expected_outer =

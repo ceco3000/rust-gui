@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, Rect, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList, ViewNode,
 };
@@ -38,7 +39,13 @@ fn assert_rect_close(actual: Rect, expected: Rect) {
 
 fn list_function_affine(function: TransformFunction) -> Affine2D {
     match function {
-        TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => Affine2D::translation(x, y),
+        TransformFunction::Translate { .. } => {
+            panic!("legacy affine helper only accepts pixel translate")
+        }
         TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
         TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
         TransformFunction::Skew {
@@ -147,7 +154,10 @@ fn mixed_four_function_list_affine_is_left_fold() {
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(360, 260));
     let mixed = node_by_id(&tree, "mixed");
     let list = TransformList::new(&[
-        TransformFunction::Translate { x: 15.0, y: -8.0 },
+        TransformFunction::Translate {
+            x: Length::Px(15.0),
+            y: Length::Px(-8.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 0.5 },
         TransformFunction::Rotate { degrees: 35.0 },
         TransformFunction::Skew {
@@ -204,7 +214,10 @@ fn origin_is_applied_once_to_whole_list() {
     };
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(360, 240));
     let list = TransformList::new(&[
-        TransformFunction::Translate { x: 10.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 90.0 },
         TransformFunction::Skew {
             x_degrees: 20.0,
@@ -275,7 +288,10 @@ fn ancestor_list_chain_is_parent_after_own() {
     .unwrap();
     let middle_list = TransformList::new(&[
         TransformFunction::Rotate { degrees: -20.0 },
-        TransformFunction::Translate { x: 6.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(6.0),
+            y: Length::Px(2.0),
+        },
     ])
     .unwrap();
     let leaf_list = TransformList::new(&[TransformFunction::Skew {
@@ -325,8 +341,11 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
         .root { width: 300px; height: 160px; }
         .single { position: absolute; left: 10px; top: 20px; width: 40px; height: 20px; transform-origin: 15px 5px; transform: translate(7px, -3px); }
     " };
-    let singleton =
-        TransformList::new(&[TransformFunction::Translate { x: 7.0, y: -3.0 }]).unwrap();
+    let singleton = TransformList::new(&[TransformFunction::Translate {
+        x: Length::Px(7.0),
+        y: Length::Px(-3.0),
+    }])
+    .unwrap();
     let programmatic_sheet = rgui_lang::StyleSheet::merge([
         sheet.clone(),
         rgui_lang::StyleSheet::new(vec![
@@ -354,7 +373,10 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
                     transform_origin: Some(Point::new(5.0, 6.0)),
                     transform: Some(rgui_lang::Transform::List(
                         TransformList::new(&[
-                            TransformFunction::Translate { x: 5.0, y: -7.0 },
+                            TransformFunction::Translate {
+                                x: Length::Px(5.0),
+                                y: Length::Px(-7.0),
+                            },
                             TransformFunction::Scale { x: -2.0, y: 0.5 },
                             TransformFunction::Rotate { degrees: -390.0 },
                         ])
@@ -382,15 +404,21 @@ fn single_translate_and_singleton_list_preserve_translation_semantics() {
     assert_eq!(single.transform_origin, Point::new(15.0, 5.0));
     assert_eq!(singleton.transform_origin, Point::new(42.0, 17.0));
     assert_eq!(single.local_to_final, Affine2D::translation(17.0, 17.0));
-    let singleton_list =
-        TransformList::new(&[TransformFunction::Translate { x: 7.0, y: -3.0 }]).unwrap();
+    let singleton_list = TransformList::new(&[TransformFunction::Translate {
+        x: Length::Px(7.0),
+        y: Length::Px(-3.0),
+    }])
+    .unwrap();
     assert_eq!(
         singleton.local_to_final,
         Affine2D::translation(60.0, 15.0).after(own_affine(singleton_list, Point::new(42.0, 17.0)))
     );
 
     let negative_list = TransformList::new(&[
-        TransformFunction::Translate { x: 5.0, y: -7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(5.0),
+            y: Length::Px(-7.0),
+        },
         TransformFunction::Scale { x: -2.0, y: 0.5 },
         TransformFunction::Rotate { degrees: -30.0 },
     ])

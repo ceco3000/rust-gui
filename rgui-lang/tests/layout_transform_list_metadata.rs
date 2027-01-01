@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, Point, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Selector, SelectorPart, Style, StyleRule,
     StyleSheet, Transform, TransformFunction, TransformList, ViewNode,
@@ -63,7 +64,11 @@ fn single_functions_publish_legacy_values_and_programmatic_singleton_defaults_th
         .rotate_node { position: absolute; left: 10px; top: 90px; width: 40px; height: 30px; transform: rotate(-181deg); }
         .skew_node { position: absolute; left: 10px; top: 130px; width: 40px; height: 30px; transform: skew(10deg, -20deg); }
     " };
-    let singleton = TransformList::new(&[TransformFunction::Translate { x: 4.0, y: 6.0 }]).unwrap();
+    let singleton = TransformList::new(&[TransformFunction::Translate {
+        x: Length::Px(4.0),
+        y: Length::Px(6.0),
+    }])
+    .unwrap();
     let sheet = StyleSheet::merge([
         sheet,
         StyleSheet::new(vec![class_rule(
@@ -89,7 +94,10 @@ fn single_functions_publish_legacy_values_and_programmatic_singleton_defaults_th
     let translate = node_by_id(&tree, "translate");
     assert_eq!(
         translate.transform_list.unwrap().as_slice(),
-        &[TransformFunction::Translate { x: 7.0, y: -3.0 }]
+        &[TransformFunction::Translate {
+            x: Length::Px(7.0),
+            y: Length::Px(-3.0)
+        }]
     );
     assert_eq!(translate.translate, Point::new(7.0, -3.0));
     assert_eq!(translate.scale, Point::new(1.0, 1.0));
@@ -135,9 +143,15 @@ fn single_functions_publish_legacy_values_and_programmatic_singleton_defaults_th
 #[test]
 fn two_to_eight_item_lists_preserve_order_duplicates_units_and_default_projection() {
     let eight = [
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Scale { x: 1.0, y: 1.0 },
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Rotate { degrees: 0.0 },
         TransformFunction::Skew {
             x_degrees: 0.0,
@@ -145,7 +159,10 @@ fn two_to_eight_item_lists_preserve_order_duplicates_units_and_default_projectio
         },
         TransformFunction::Scale { x: 2.0, y: 3.0 },
         TransformFunction::Rotate { degrees: -30.0 },
-        TransformFunction::Translate { x: 5.0, y: -6.0 },
+        TransformFunction::Translate {
+            x: Length::Px(5.0),
+            y: Length::Px(-6.0),
+        },
     ];
     let list = TransformList::new(&eight).unwrap();
     let sheet = style! { "
@@ -209,7 +226,10 @@ fn explicit_unit_and_zero_lists_remain_present_with_identity_or_singular_matrix(
     assert_legacy_defaults(unit);
 
     let zero_list = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 0.0, y: 0.0 },
     ])
     .unwrap();
@@ -237,13 +257,19 @@ fn explicit_unit_and_zero_lists_remain_present_with_identity_or_singular_matrix(
 #[test]
 fn ancestor_lists_are_not_accumulated_into_descendant_metadata() {
     let parent_list = TransformList::new(&[
-        TransformFunction::Translate { x: 12.0, y: -4.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(-4.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 0.5 },
     ])
     .unwrap();
     let own_list = TransformList::new(&[
         TransformFunction::Rotate { degrees: 15.0 },
-        TransformFunction::Translate { x: 3.0, y: 4.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(4.0),
+        },
     ])
     .unwrap();
     let sheet = StyleSheet::merge([

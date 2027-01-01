@@ -1,0 +1,77 @@
+error: 非法 transform 语法 'translate(calc(10% + 2px), 0)'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(calc(10% + 2px), 0); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数 '1e2%'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: translate(1e2%, 0); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 非有限值 '9999999999999999999999999999999999999999%'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: translate(9999999999999999999999999999999999999999%, 0); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数 'translate(, 10%)'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: translate(, 10%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数 'translate(10%,)'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%,); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数数量 'translate(10%, 20%, 30%)'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%, 20%, 30%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数数量 'translate(10%, , 20%)'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%, , 20%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 语法 'translate(10%, 20%'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform: translate(10%, 20%; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 语法 'translate((10%), 20%)'
+  --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform: translate((10%), 20%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数 '10 %'
+  --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:11:33
+   |
+11 |     let _ = rgui_lang::style! { ".bad { transform: translate(10 %, 0); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 函数语法 'translateX (10%)'，函数名必须紧邻左括号 "("，不能有空白
+  --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:12:33
+   |
+12 |     let _ = rgui_lang::style! { ".bad { transform: translateX (10%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 函数语法 'TranslateX(10%)'，函数名必须严格区分大小写并仅支持小写 translateX(...)
+  --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:13:33
+   |
+13 |     let _ = rgui_lang::style! { ".bad { transform: TranslateX(10%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 参数数量 'translateX(10%, 20%)'，只接受恰好 1 个无逗号参数
+  --> tests/ui/fail/style_transform_translate_percent_invalid_syntax.rs:14:33
+   |
+14 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10%, 20%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

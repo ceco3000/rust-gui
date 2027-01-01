@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use std::collections::BTreeMap;
 
 use rgui_graphics_core::{Affine2D, Point, RenderTarget};
@@ -274,7 +275,10 @@ fn matrix_variants_order_unit_and_origin_only_change_final_visual_affine() {
     };
     let list_a = Transform::List(
         TransformList::new(&[
-            TransformFunction::Translate { x: 12.0, y: -7.0 },
+            TransformFunction::Translate {
+                x: Length::Px(12.0),
+                y: Length::Px(-7.0),
+            },
             transform_function_matrix(1.25, 0.1, -0.2, 0.8, 3.0, 4.0),
             TransformFunction::Rotate { degrees: 25.0 },
         ])
@@ -284,7 +288,10 @@ fn matrix_variants_order_unit_and_origin_only_change_final_visual_affine() {
         TransformList::new(&[
             TransformFunction::Rotate { degrees: 25.0 },
             transform_function_matrix(1.25, 0.1, -0.2, 0.8, 3.0, 4.0),
-            TransformFunction::Translate { x: 12.0, y: -7.0 },
+            TransformFunction::Translate {
+                x: Length::Px(12.0),
+                y: Length::Px(-7.0),
+            },
         ])
         .unwrap(),
     );
@@ -391,7 +398,10 @@ fn singular_matrix_variants_change_only_final_visuals_and_make_subtree_invisible
         TransformList::new(&[
             TransformFunction::Scale { x: 2.0, y: 1.0 },
             transform_function_matrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            TransformFunction::Translate { x: 3.0, y: 4.0 },
+            TransformFunction::Translate {
+                x: Length::Px(3.0),
+                y: Length::Px(4.0),
+            },
         ])
         .unwrap(),
     );

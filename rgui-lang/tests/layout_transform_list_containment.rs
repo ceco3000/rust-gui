@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use std::collections::BTreeMap;
 
 use rgui_graphics_core::{Affine2D, Clip, ConvexPolygon, DrawCommand, Point, Rect, RenderTarget};
@@ -128,12 +129,18 @@ fn assert_geometry_safe(tree: &LayoutTree) {
 #[test]
 fn explicit_unit_and_zero_lists_establish_context_and_containing_blocks() {
     let unit = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 0.0 },
     ])
     .unwrap();
     let zero = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 0.0, y: 0.0 },
     ])
     .unwrap();
@@ -304,7 +311,10 @@ fn fixed_without_effective_list_ancestor_resets_scroll_displacement_and_clip() {
         )]),
     ]);
     let identity_list = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 0.0 },
     ])
     .unwrap();

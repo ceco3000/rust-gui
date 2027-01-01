@@ -1,0 +1,35 @@
+error: 非法 transform 参数 '2em'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: translate(2em, 0%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 参数 'translateX(1rem)'：非法 transform 参数 '1rem'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: translateX(1rem); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateY 参数 'translateY(3pt)'：非法 transform 参数 '3pt'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: translateY(3pt); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 数值 '50%'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: scale(50%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleX 参数 'scaleX(2px)'：非法 transform scaleX 数值 '2px'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleY 参数 'scaleY(50%)'：非法 transform scaleY 数值 '50%'
+ --> tests/ui/fail/style_transform_translate_percent_invalid_units.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

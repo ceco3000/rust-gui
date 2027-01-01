@@ -747,7 +747,10 @@ fn rotate_defaults_and_cascades_independently_from_transform_origin() {
         StyleRule {
             selector: class_selector("base"),
             style: Style {
-                transform: Some(Transform::Translate { x: 4.0, y: 5.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(4.0),
+                    y: Length::Px(5.0),
+                }),
                 transform_origin: Some(rgui_lang::Point::new(1.0, 2.0)),
                 ..Style::default()
             },

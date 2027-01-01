@@ -1,4 +1,4 @@
-use rgui_lang::{style, Transform, TransformFunction, TransformList};
+use rgui_lang::{style, Length, Transform, TransformFunction, TransformList};
 
 fn main() {
     let sheet = style! { "
@@ -9,7 +9,7 @@ fn main() {
         sheet.rules()[0].style.transform,
         Some(Transform::List(
             TransformList::new(&[
-                TransformFunction::Translate { x: 0.0, y: 0.0 },
+                TransformFunction::Translate { x: Length::Px(0.0), y: Length::Px(0.0) },
                 TransformFunction::Rotate { degrees: 0.0 },
             ])
             .expect("explicit zero list")

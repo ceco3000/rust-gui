@@ -45,7 +45,10 @@ fn translated_sheet(x: f32, y: f32) -> StyleSheet {
             Style {
                 width: Some(Length::Px(30.0)),
                 height: Some(Length::Px(20.0)),
-                transform: Some(Transform::Translate { x, y }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(x),
+                    y: Length::Px(y),
+                }),
                 ..Style::default()
             },
         ),
@@ -184,8 +187,8 @@ fn non_finite_translate_still_counts_as_effective_transform_and_is_finite_repeat
         "anchor",
         Style {
             transform: Some(Transform::Translate {
-                x: f32::NAN,
-                y: f32::INFINITY,
+                x: Length::Px(f32::NAN),
+                y: Length::Px(f32::INFINITY),
             }),
             ..Style::default()
         },
@@ -248,8 +251,8 @@ fn zero_viewport_and_extreme_transform_containment_are_deterministic() {
             "outer",
             Style {
                 transform: Some(Transform::Translate {
-                    x: f32::MAX,
-                    y: f32::MIN,
+                    x: Length::Px(f32::MAX),
+                    y: Length::Px(f32::MIN),
                 }),
                 ..Style::default()
             },
@@ -257,14 +260,20 @@ fn zero_viewport_and_extreme_transform_containment_are_deterministic() {
         class_rule(
             "zero",
             Style {
-                transform: Some(Transform::Translate { x: -0.0, y: 0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(-0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         ),
         class_rule(
             "fixed",
             Style {
-                transform: Some(Transform::Translate { x: -0.0, y: -0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(-0.0),
+                    y: Length::Px(-0.0),
+                }),
                 ..Style::default()
             },
         ),

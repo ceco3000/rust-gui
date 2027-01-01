@@ -1,5 +1,4 @@
 fn main() {
-    let _ = rgui_lang::style! { ".bad { transform: translateX(10%); }" };
     let _ = rgui_lang::style! { ".bad { transform: translateY(2em); }" };
     let _ = rgui_lang::style! { ".bad { transform: translateX(1rem); }" };
     let _ = rgui_lang::style! { ".bad { transform: translateY(3pt); }" };

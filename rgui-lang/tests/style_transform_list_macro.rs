@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{style, Transform, TransformFunction, TransformList};
 
 fn list(functions: &[TransformFunction]) -> Transform {
@@ -14,7 +15,10 @@ fn single_functions_keep_legacy_variants() {
     " };
     assert_eq!(
         sheet.rules()[0].style.transform,
-        Some(Transform::Translate { x: 12.0, y: -4.5 })
+        Some(Transform::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(-4.5)
+        })
     );
     assert_eq!(
         sheet.rules()[1].style.transform,
@@ -55,8 +59,14 @@ fn multi_function_lists_expand_in_order_with_migrated_scenarios() {
     assert_eq!(
         sheet.rules()[1].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 1.0, y: 2.0 },
-            TransformFunction::Translate { x: 3.0, y: 4.0 },
+            TransformFunction::Translate {
+                x: Length::Px(1.0),
+                y: Length::Px(2.0)
+            },
+            TransformFunction::Translate {
+                x: Length::Px(3.0),
+                y: Length::Px(4.0)
+            },
         ]))
     );
     assert_eq!(
@@ -89,14 +99,20 @@ fn eight_function_mixed_list_accepts_varied_ascii_whitespace() {
     assert_eq!(
         sheet.rules()[0].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 1.0, y: 2.0 },
+            TransformFunction::Translate {
+                x: Length::Px(1.0),
+                y: Length::Px(2.0)
+            },
             TransformFunction::Scale { x: 2.0, y: 3.0 },
             TransformFunction::Rotate { degrees: 40.0 },
             TransformFunction::Skew {
                 x_degrees: 10.0,
                 y_degrees: -20.0,
             },
-            TransformFunction::Translate { x: -3.0, y: 4.0 },
+            TransformFunction::Translate {
+                x: Length::Px(-3.0),
+                y: Length::Px(4.0)
+            },
             TransformFunction::Rotate { degrees: 180.0 },
             TransformFunction::Scale { x: -1.0, y: 0.25 },
             TransformFunction::Skew {
@@ -118,7 +134,10 @@ fn explicit_units_wrapping_negative_zero_and_repeated_declaration_are_preserved(
     assert_eq!(
         sheet.rules()[0].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0)
+            },
             TransformFunction::Rotate { degrees: 0.0 },
         ]))
     );
@@ -135,7 +154,10 @@ fn explicit_units_wrapping_negative_zero_and_repeated_declaration_are_preserved(
     assert_eq!(
         sheet.rules()[2].style.transform,
         Some(list(&[
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0)
+            },
             TransformFunction::Scale { x: 0.0, y: 0.0 },
             TransformFunction::Rotate { degrees: 90.0 },
             TransformFunction::Skew {

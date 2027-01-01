@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use std::collections::BTreeMap;
 
 use rgui_graphics_core::{Affine2D, Clip, ConvexPolygon, DrawCommand, Point, Rect, RenderTarget};
@@ -48,7 +49,13 @@ fn command_matches_node(command: &DrawCommand, node: &LayoutNode) -> bool {
 
 fn function_affine(function: TransformFunction) -> Affine2D {
     match function {
-        TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => Affine2D::translation(x, y),
+        TransformFunction::Translate { .. } => {
+            panic!("legacy affine helper only accepts pixel translate")
+        }
         TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
         TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
         TransformFunction::Skew {
@@ -187,14 +194,20 @@ fn explicit_matrix_variants_establish_context_and_containing_blocks() {
     let unit_list = Transform::List(
         TransformList::new(&[
             matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
             TransformFunction::Rotate { degrees: 0.0 },
         ])
         .unwrap(),
     );
     let zero_list = Transform::List(
         TransformList::new(&[
-            TransformFunction::Translate { x: 4.0, y: 5.0 },
+            TransformFunction::Translate {
+                x: Length::Px(4.0),
+                y: Length::Px(5.0),
+            },
             matrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         ])
         .unwrap(),
@@ -297,7 +310,10 @@ fn transform_origin_only_does_not_establish_context_or_containing_blocks() {
 #[test]
 fn mixed_matrix_ancestor_uses_unscaled_content_box_and_clips_after_composition() {
     let list = TransformList::new(&[
-        TransformFunction::Translate { x: 10.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
         matrix(1.0, 0.5, -0.25, 1.0, 12.0, -4.0),
         TransformFunction::Rotate { degrees: 30.0 },
     ])
@@ -389,7 +405,10 @@ fn fixed_without_effective_matrix_ancestor_resets_scroll_displacement_and_clip()
     };
     let identity_list = Transform::List(
         TransformList::new(&[
-            TransformFunction::Translate { x: 0.0, y: 0.0 },
+            TransformFunction::Translate {
+                x: Length::Px(0.0),
+                y: Length::Px(0.0),
+            },
             matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
             TransformFunction::Rotate { degrees: 0.0 },
         ])
@@ -505,7 +524,10 @@ fn internal_z_index_does_not_escape_atomic_matrix_context_and_display_hit_agree(
         (
             Transform::List(
                 TransformList::new(&[
-                    TransformFunction::Translate { x: 0.0, y: 0.0 },
+                    TransformFunction::Translate {
+                        x: Length::Px(0.0),
+                        y: Length::Px(0.0),
+                    },
                     matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
                     TransformFunction::Rotate { degrees: 0.0 },
                 ])
@@ -538,7 +560,10 @@ fn internal_z_index_does_not_escape_atomic_matrix_context_and_display_hit_agree(
             Transform::List(
                 TransformList::new(&[
                     matrix(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-                    TransformFunction::Translate { x: 0.0, y: 0.0 },
+                    TransformFunction::Translate {
+                        x: Length::Px(0.0),
+                        y: Length::Px(0.0),
+                    },
                 ])
                 .unwrap(),
             ),

@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use std::collections::BTreeMap;
 
 use rgui_graphics_core::{Affine2D, Point, RenderTarget};
@@ -222,12 +223,18 @@ fn assert_variants_isolated(
 #[test]
 fn lists_and_origin_only_change_final_visual_affine_not_layout_inputs() {
     let identity = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 0.0 },
     ])
     .unwrap();
     let moved = TransformList::new(&[
-        TransformFunction::Translate { x: 12.0, y: -7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(-7.0),
+        },
         TransformFunction::Rotate { degrees: 25.0 },
         TransformFunction::Scale { x: 1.25, y: 0.8 },
     ])
@@ -235,7 +242,10 @@ fn lists_and_origin_only_change_final_visual_affine_not_layout_inputs() {
     let reversed = TransformList::new(&[
         TransformFunction::Scale { x: 1.25, y: 0.8 },
         TransformFunction::Rotate { degrees: 25.0 },
-        TransformFunction::Translate { x: 12.0, y: -7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(-7.0),
+        },
     ])
     .unwrap();
     let baseline = base_sheet();

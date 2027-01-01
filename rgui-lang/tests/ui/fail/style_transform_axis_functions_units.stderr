@@ -1,47 +1,41 @@
-error: 非法 transform translateX 参数 'translateX(10%)'：非法 transform 参数 '10%'
+error: 非法 transform translateY 参数 'translateY(2em)'：非法 transform 参数 '2em'
  --> tests/ui/fail/style_transform_axis_functions_units.rs:2:33
   |
-2 |     let _ = rgui_lang::style! { ".bad { transform: translateX(10%); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform translateY 参数 'translateY(2em)'：非法 transform 参数 '2em'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:3:33
-  |
-3 |     let _ = rgui_lang::style! { ".bad { transform: translateY(2em); }" };
+2 |     let _ = rgui_lang::style! { ".bad { transform: translateY(2em); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform translateX 参数 'translateX(1rem)'：非法 transform 参数 '1rem'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:4:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:3:33
   |
-4 |     let _ = rgui_lang::style! { ".bad { transform: translateX(1rem); }" };
+3 |     let _ = rgui_lang::style! { ".bad { transform: translateX(1rem); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform translateY 参数 'translateY(3pt)'：非法 transform 参数 '3pt'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:5:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:4:33
   |
-5 |     let _ = rgui_lang::style! { ".bad { transform: translateY(3pt); }" };
+4 |     let _ = rgui_lang::style! { ".bad { transform: translateY(3pt); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform scaleX 参数 'scaleX(2px)'：非法 transform scaleX 数值 '2px'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:6:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:5:33
   |
-6 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
+5 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2px); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform scaleY 参数 'scaleY(50%)'：非法 transform scaleY 数值 '50%'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:7:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:6:33
   |
-7 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50%); }" };
+6 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(50%); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform scaleX 参数 'scaleX(2em)'：非法 transform scaleX 数值 '2em'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:8:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:7:33
   |
-8 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2em); }" };
+7 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(2em); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform scaleY 参数 'scaleY(-1.5deg)'：非法 transform scaleY 数值 '-1.5deg'
- --> tests/ui/fail/style_transform_axis_functions_units.rs:9:33
+ --> tests/ui/fail/style_transform_axis_functions_units.rs:8:33
   |
-9 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(-1.5deg); }" };
+8 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(-1.5deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

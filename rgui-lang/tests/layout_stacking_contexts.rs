@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Clip, DrawCommand, Point, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, Overflow, Position, Selector,
     SelectorPart, Style, StyleRule, StyleSheet, Tag, Transform, ViewNode, ZIndex,
@@ -202,7 +203,10 @@ fn explicit_zero_translate_creates_auto_stacking_context_while_none_does_not() {
         compute_layout(&view_node, &make_sheet(None), RenderTarget::new(160, 80));
     let explicit_zero = compute_layout(
         &view_node,
-        &make_sheet(Some(Transform::Translate { x: 0.0, y: 0.0 })),
+        &make_sheet(Some(Transform::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        })),
         RenderTarget::new(160, 80),
     );
     let baseline = node_by_id(&without_transform, "node");
@@ -244,7 +248,10 @@ fn auto_transform_context_is_atomic_and_keeps_descendants_contiguous() {
             },
             style: Style {
                 z_index: Some(ZIndex::Auto),
-                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         },
@@ -338,7 +345,10 @@ fn valid_transform_and_integer_z_index_preserve_integer_group_order() {
             },
             style: Style {
                 z_index: Some(ZIndex::Integer(2)),
-                transform: Some(Transform::Translate { x: 0.0, y: 0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0),
+                }),
                 ..Style::default()
             },
         },

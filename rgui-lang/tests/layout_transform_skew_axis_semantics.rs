@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList, ViewNode,
 };
@@ -16,7 +17,13 @@ fn list_affine(functions: &[TransformFunction]) -> Affine2D {
         .copied()
         .fold(Affine2D::IDENTITY, |accumulator, function| {
             let next = match function {
-                TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+                TransformFunction::Translate {
+                    x: Length::Px(x),
+                    y: Length::Px(y),
+                } => Affine2D::translation(x, y),
+                TransformFunction::Translate { .. } => {
+                    panic!("legacy affine helper only accepts pixel translate")
+                }
                 TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
                 TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
                 TransformFunction::Skew {
@@ -281,10 +288,16 @@ fn lists_place_axis_skews_first_middle_and_last_with_eight_item_capacity() {
             x_degrees: 20.0,
             y_degrees: 0.0,
         },
-        TransformFunction::Translate { x: 10.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
     ];
     let middle_functions = [
-        TransformFunction::Translate { x: 5.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(5.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Skew {
             x_degrees: -15.0,
             y_degrees: 0.0,
@@ -297,14 +310,20 @@ fn lists_place_axis_skews_first_middle_and_last_with_eight_item_capacity() {
     ];
     let last_functions = [
         TransformFunction::Rotate { degrees: 30.0 },
-        TransformFunction::Translate { x: 10.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Skew {
             x_degrees: 0.0,
             y_degrees: -30.5,
         },
     ];
     let eight_functions = [
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Skew {
             x_degrees: 10.0,
             y_degrees: 0.0,

@@ -217,8 +217,8 @@ fn negative_zero_and_extreme_components_match_exact_bits_and_bounds() {
                 width: Some(Length::Px(20.0)),
                 height: Some(Length::Px(10.0)),
                 transform: Some(Transform::Translate {
-                    x: f32::MAX,
-                    y: f32::NEG_INFINITY,
+                    x: Length::Px(f32::MAX),
+                    y: Length::Px(f32::NEG_INFINITY),
                 }),
                 ..Style::default()
             },
@@ -238,7 +238,10 @@ fn negative_zero_and_extreme_components_match_exact_bits_and_bounds() {
             Style {
                 width: Some(Length::Px(20.0)),
                 height: Some(Length::Px(10.0)),
-                transform: Some(Transform::Translate { x: -0.0, y: -0.0 }),
+                transform: Some(Transform::Translate {
+                    x: Length::Px(-0.0),
+                    y: Length::Px(-0.0),
+                }),
                 ..Style::default()
             },
         ),
@@ -367,8 +370,8 @@ fn sixteen_level_mixed_scale_translate_origin_chain_is_deterministic() {
         let height = 100.0 - depth as f32 * 4.0;
         let transform = match depth {
             5 => Some(Transform::Translate {
-                x: f32::MAX,
-                y: f32::NEG_INFINITY,
+                x: Length::Px(f32::MAX),
+                y: Length::Px(f32::NEG_INFINITY),
             }),
             10 => Some(Transform::Scale {
                 x: f32::MAX,

@@ -1,4 +1,5 @@
 use rgui_graphics_core::{Affine2D, ConvexPolygon, Point, RenderTarget};
+use rgui_lang::Length;
 use rgui_lang::{
     compute_layout, style, view, LayoutNode, LayoutTree, TransformFunction, TransformList, ViewNode,
 };
@@ -16,7 +17,13 @@ fn list_affine(functions: &[TransformFunction]) -> Affine2D {
         .copied()
         .fold(Affine2D::IDENTITY, |accumulator, function| {
             let next = match function {
-                TransformFunction::Translate { x, y } => Affine2D::translation(x, y),
+                TransformFunction::Translate {
+                    x: Length::Px(x),
+                    y: Length::Px(y),
+                } => Affine2D::translation(x, y),
+                TransformFunction::Translate { .. } => {
+                    panic!("legacy affine helper only accepts pixel translate")
+                }
                 TransformFunction::Scale { x, y } => Affine2D::scaling(x, y),
                 TransformFunction::Rotate { degrees } => Affine2D::rotation_degrees(degrees),
                 TransformFunction::Skew {
@@ -150,8 +157,14 @@ fn axis_aliases_distinguish_y_and_single_argument_scale() {
     </Row> };
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(200, 120));
     let origin = Point::new(4.0, 3.0);
-    let ty_functions = [TransformFunction::Translate { x: 0.0, y: 7.0 }];
-    let tx_functions = [TransformFunction::Translate { x: 7.0, y: 0.0 }];
+    let ty_functions = [TransformFunction::Translate {
+        x: Length::Px(0.0),
+        y: Length::Px(7.0),
+    }];
+    let tx_functions = [TransformFunction::Translate {
+        x: Length::Px(7.0),
+        y: Length::Px(0.0),
+    }];
     let sy_functions = [TransformFunction::Scale { x: 1.0, y: 2.0 }];
     let scale_functions = [TransformFunction::Scale { x: 2.0, y: 2.0 }];
     assert_axes_node(&tree, "ty", &ty_functions, origin);
@@ -219,16 +232,25 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(360, 220));
     let origin = Point::new(4.0, 3.0);
     let first_tx = [
-        TransformFunction::Translate { x: 10.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(10.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 25.0 },
     ];
     let first_ty = [
-        TransformFunction::Translate { x: 0.0, y: 7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(7.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 3.0 },
     ];
     let first_sx = [
         TransformFunction::Scale { x: 2.0, y: 1.0 },
-        TransformFunction::Translate { x: 4.0, y: 5.0 },
+        TransformFunction::Translate {
+            x: Length::Px(4.0),
+            y: Length::Px(5.0),
+        },
     ];
     let first_sy = [
         TransformFunction::Scale { x: 1.0, y: 0.5 },
@@ -239,7 +261,10 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
     ];
     let middle_tx = [
         TransformFunction::Rotate { degrees: 20.0 },
-        TransformFunction::Translate { x: 3.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 2.0 },
     ];
     let middle_ty = [
@@ -247,11 +272,17 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
             x_degrees: 0.0,
             y_degrees: 10.0,
         },
-        TransformFunction::Translate { x: 0.0, y: -2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(-2.0),
+        },
         TransformFunction::Rotate { degrees: 15.0 },
     ];
     let middle_sx = [
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Scale { x: 3.0, y: 1.0 },
         TransformFunction::Skew {
             x_degrees: 5.0,
@@ -268,33 +299,54 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
             ty: 5.0,
         },
         TransformFunction::Scale { x: 1.0, y: 0.5 },
-        TransformFunction::Translate { x: 0.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(2.0),
+        },
     ];
     let last_tx = [
         TransformFunction::Rotate { degrees: 10.0 },
-        TransformFunction::Translate { x: 5.0, y: 0.0 },
-        TransformFunction::Translate { x: 4.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(5.0),
+            y: Length::Px(0.0),
+        },
+        TransformFunction::Translate {
+            x: Length::Px(4.0),
+            y: Length::Px(0.0),
+        },
     ];
     let last_ty = [
         TransformFunction::Scale { x: 2.0, y: 3.0 },
         TransformFunction::Rotate { degrees: 5.0 },
-        TransformFunction::Translate { x: 0.0, y: 7.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(7.0),
+        },
     ];
     let last_sx = [
         TransformFunction::Skew {
             x_degrees: 10.0,
             y_degrees: 0.0,
         },
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Scale { x: 0.5, y: 1.0 },
     ];
     let last_sy = [
-        TransformFunction::Translate { x: 1.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 15.0 },
         TransformFunction::Scale { x: 1.0, y: 1.5 },
     ];
     let eight_a = [
-        TransformFunction::Translate { x: 3.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(3.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 15.0 },
         TransformFunction::Scale { x: 1.0, y: 0.5 },
         TransformFunction::Skew {
@@ -320,8 +372,14 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
         TransformFunction::Scale { x: 2.0, y: 1.0 },
     ];
     let eight_b = [
-        TransformFunction::Translate { x: 0.0, y: 7.0 },
-        TransformFunction::Translate { x: 1.0, y: 2.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(7.0),
+        },
+        TransformFunction::Translate {
+            x: Length::Px(1.0),
+            y: Length::Px(2.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 3.0 },
         TransformFunction::Rotate { degrees: 15.0 },
         TransformFunction::Skew {
@@ -336,7 +394,10 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
             tx: 4.0,
             ty: 5.0,
         },
-        TransformFunction::Translate { x: 4.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(4.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 1.0 },
     ];
     for (id, functions) in [
@@ -372,18 +433,27 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
         8
     );
     let order = [
-        TransformFunction::Translate { x: 20.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(20.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 1.0, y: 2.0 },
         TransformFunction::Rotate { degrees: 30.0 },
     ];
     let reverse = [
         TransformFunction::Rotate { degrees: 30.0 },
         TransformFunction::Scale { x: 1.0, y: 2.0 },
-        TransformFunction::Translate { x: 20.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(20.0),
+            y: Length::Px(0.0),
+        },
     ];
     let matrix_order = [
         TransformFunction::Scale { x: 2.0, y: 1.0 },
-        TransformFunction::Translate { x: 0.0, y: 10.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(10.0),
+        },
         TransformFunction::Matrix {
             a: 1.0,
             b: 0.0,
@@ -402,7 +472,10 @@ fn axis_lists_keep_order_capacity_and_origin_application() {
             tx: 5.0,
             ty: 0.0,
         },
-        TransformFunction::Translate { x: 0.0, y: 10.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(10.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 1.0 },
     ];
     assert_axes_node(&tree, "order_a", &order, origin);
@@ -442,15 +515,24 @@ fn direct_translate_origins_and_parent_after_own_composition_are_exact() {
     </Row> };
     let tree = compute_layout(&view_node, &sheet, RenderTarget::new(360, 220));
     let slot_origin = Point::new(4.0, 3.0);
-    let translate_functions = [TransformFunction::Translate { x: 12.0, y: 0.0 }];
+    let translate_functions = [TransformFunction::Translate {
+        x: Length::Px(12.0),
+        y: Length::Px(0.0),
+    }];
     let translate_list_functions = [
-        TransformFunction::Translate { x: 12.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Rotate { degrees: 0.0 },
     ];
     let scale_functions = [TransformFunction::Scale { x: 2.0, y: 1.0 }];
     let scale_list_functions = [
         TransformFunction::Scale { x: 2.0, y: 1.0 },
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
     ];
     let expected_translate =
         Affine2D::translation(10.0, 20.0).after(Affine2D::translation(12.0, 0.0));
@@ -476,10 +558,16 @@ fn direct_translate_origins_and_parent_after_own_composition_are_exact() {
     let child = node_by_id(&tree, "child");
     let parent_functions = [
         TransformFunction::Rotate { degrees: 30.0 },
-        TransformFunction::Translate { x: 12.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(12.0),
+            y: Length::Px(0.0),
+        },
     ];
     let child_functions = [
-        TransformFunction::Translate { x: 0.0, y: -4.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(-4.0),
+        },
         TransformFunction::Scale { x: 2.0, y: 1.0 },
     ];
     let expected_parent = Affine2D::translation(20.0, 30.0)

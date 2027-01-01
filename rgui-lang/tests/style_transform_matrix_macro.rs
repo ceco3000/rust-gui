@@ -1,3 +1,4 @@
+use rgui_lang::Length;
 use rgui_lang::{style, Transform, TransformFunction, TransformList};
 
 fn assert_positive_zero(value: f32) {
@@ -32,7 +33,10 @@ fn matrix_macro_expands_single_and_list_items_in_order() {
         sheet.rules()[1].style.transform,
         Some(Transform::List(
             TransformList::new(&[
-                TransformFunction::Translate { x: 10.0, y: 0.0 },
+                TransformFunction::Translate {
+                    x: Length::Px(10.0),
+                    y: Length::Px(0.0)
+                },
                 TransformFunction::Matrix {
                     a: 1.0,
                     b: 2.0,
@@ -111,7 +115,10 @@ fn matrix_macro_supports_first_middle_last_boundaries_whitespace_and_units() {
                     tx: 5.0,
                     ty: -6.0,
                 },
-                TransformFunction::Translate { x: 7.0, y: -8.0 },
+                TransformFunction::Translate {
+                    x: Length::Px(7.0),
+                    y: Length::Px(-8.0)
+                },
             ])
             .expect("matrix middle list")
         ))
@@ -156,7 +163,10 @@ fn matrix_macro_supports_first_middle_last_boundaries_whitespace_and_units() {
                     tx: 0.0,
                     ty: 0.0,
                 },
-                TransformFunction::Translate { x: 1.0, y: 2.0 },
+                TransformFunction::Translate {
+                    x: Length::Px(1.0),
+                    y: Length::Px(2.0)
+                },
                 TransformFunction::Scale { x: 3.0, y: 3.0 },
                 TransformFunction::Rotate { degrees: 4.0 },
                 TransformFunction::Skew {
@@ -171,7 +181,10 @@ fn matrix_macro_supports_first_middle_last_boundaries_whitespace_and_units() {
                     tx: 11.0,
                     ty: 12.0,
                 },
-                TransformFunction::Translate { x: -1.0, y: -2.0 },
+                TransformFunction::Translate {
+                    x: Length::Px(-1.0),
+                    y: Length::Px(-2.0)
+                },
                 TransformFunction::Scale { x: 0.5, y: 0.5 },
             ])
             .expect("eight item matrix list")
@@ -189,7 +202,10 @@ fn matrix_macro_supports_first_middle_last_boundaries_whitespace_and_units() {
                     tx: 0.0,
                     ty: 0.0,
                 },
-                TransformFunction::Translate { x: 0.0, y: 0.0 },
+                TransformFunction::Translate {
+                    x: Length::Px(0.0),
+                    y: Length::Px(0.0)
+                },
             ])
             .expect("explicit zero matrix list")
         ))

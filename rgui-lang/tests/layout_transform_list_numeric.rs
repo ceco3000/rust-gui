@@ -108,8 +108,8 @@ fn assert_repeatable(
 fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
     let non_finite = TransformList::new(&[
         TransformFunction::Translate {
-            x: f32::NAN,
-            y: f32::INFINITY,
+            x: Length::Px(f32::NAN),
+            y: Length::Px(f32::INFINITY),
         },
         TransformFunction::Scale {
             x: f32::NEG_INFINITY,
@@ -123,7 +123,10 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
     ])
     .unwrap();
     let expected_non_finite = TransformList::new(&[
-        TransformFunction::Translate { x: 0.0, y: 0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
+        },
         TransformFunction::Scale { x: 1.0, y: 1.0 },
         TransformFunction::Rotate { degrees: 0.0 },
         TransformFunction::Skew {
@@ -135,7 +138,10 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
     assert_eq!(non_finite, expected_non_finite);
 
     let negative_zero = TransformList::new(&[
-        TransformFunction::Translate { x: -0.0, y: -0.0 },
+        TransformFunction::Translate {
+            x: Length::Px(-0.0),
+            y: Length::Px(-0.0),
+        },
         TransformFunction::Scale { x: -0.0, y: 1.0 },
         TransformFunction::Rotate { degrees: -0.0 },
         TransformFunction::Skew {
@@ -147,7 +153,10 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
     let normalized = negative_zero.as_slice();
     let zero_bits = 0.0_f32.to_bits();
     match normalized[0] {
-        TransformFunction::Translate { x, y } => {
+        TransformFunction::Translate {
+            x: Length::Px(x),
+            y: Length::Px(y),
+        } => {
             assert_eq!(x.to_bits(), zero_bits);
             assert_eq!(y.to_bits(), zero_bits);
         }
@@ -163,8 +172,8 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
 
     let extreme = TransformList::new(&[
         TransformFunction::Translate {
-            x: f32::MAX,
-            y: f32::MIN,
+            x: Length::Px(f32::MAX),
+            y: Length::Px(f32::MIN),
         },
         TransformFunction::Scale {
             x: f32::MAX,
@@ -179,8 +188,8 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
     .unwrap();
     match extreme.as_slice()[0] {
         TransformFunction::Translate { x, y } => {
-            assert_eq!(x, f32::MAX / 4.0);
-            assert_eq!(y, f32::MIN / 4.0);
+            assert_eq!(x, Length::Px(f32::MAX / 4.0));
+            assert_eq!(y, Length::Px(f32::MIN / 4.0));
         }
         other => panic!("unexpected function {other:?}"),
     }
@@ -280,7 +289,10 @@ fn non_finite_extreme_and_negative_zero_functions_normalize_to_safe_lists() {
 #[test]
 fn extreme_and_non_finite_origins_stay_finite_with_list_transforms() {
     let list = TransformList::new(&[
-        TransformFunction::Translate { x: 4.0, y: 5.0 },
+        TransformFunction::Translate {
+            x: Length::Px(4.0),
+            y: Length::Px(5.0),
+        },
         TransformFunction::Scale { x: 1.25, y: 0.75 },
         TransformFunction::Rotate { degrees: 30.0 },
         TransformFunction::Skew {
