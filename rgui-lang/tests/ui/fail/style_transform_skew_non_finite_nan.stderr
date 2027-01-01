@@ -1,4 +1,4 @@
-error: 非法 transform skew 非有限值 'NaNdeg'
+error: 非法 transform skew 角度 'NaNdeg'
  --> tests/ui/fail/style_transform_skew_non_finite_nan.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skew(NaNdeg); }" };

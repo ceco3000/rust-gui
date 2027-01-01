@@ -1,0 +1,143 @@
+error: 非法 transform rotate 角度 '10'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '10%'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10%); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '10Rad'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10Rad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '10RAD'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10RAD); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '10 rad'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10 rad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '10px'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: rotate(10px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '1e2rad'
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1e2rad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 表达式 'rotate(calc(1rad))'，仅支持单个十进制角度加 deg/rad/grad/turn 之一
+ --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform: rotate(calc(1rad)); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 'NaNdeg'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform: rotate(NaNdeg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 'infrad'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:11:33
+   |
+11 |     let _ = rgui_lang::style! { ".bad { transform: rotate(infrad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 参数，角度不能为空
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:12:33
+   |
+12 |     let _ = rgui_lang::style! { ".bad { transform: rotate(); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 表达式 'rotate(1rad, 2rad)'，仅支持单个十进制角度加 deg/rad/grad/turn 之一
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:13:33
+   |
+13 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad, 2rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 表达式 'rotate(1rad,)'，仅支持单个十进制角度加 deg/rad/grad/turn 之一
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:14:33
+   |
+14 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad,); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '1radrad'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:15:33
+   |
+15 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1radrad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '1..2rad'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:16:33
+   |
+16 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1..2rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 角度 '++1rad'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:17:33
+   |
+17 |     let _ = rgui_lang::style! { ".bad { transform: rotate(++1rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 表达式 'rotate((1rad))'，仅支持单个十进制角度加 deg/rad/grad/turn 之一
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:18:33
+   |
+18 |     let _ = rgui_lang::style! { ".bad { transform: rotate((1rad)); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'rotate(1rad))'，函数之间必须以至少一个 ASCII 空白分隔
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:19:33
+   |
+19 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad)); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 函数语法 'Rotate(1rad)'，必须为小写 rotate(...)
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:20:33
+   |
+20 |     let _ = rgui_lang::style! { ".bad { transform: Rotate(1rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 函数语法 'rotate (1rad)'，必须为小写 rotate(...)
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:21:33
+   |
+21 |     let _ = rgui_lang::style! { ".bad { transform: rotate (1rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'rotate(1rad)rotate(1deg)'，函数之间必须以至少一个 ASCII 空白分隔
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:22:33
+   |
+22 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad)rotate(1deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表分隔 'rotate(1rad), rotate(1deg)'，函数之间必须以至少一个 ASCII 空白分隔
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:23:33
+   |
+23 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad), rotate(1deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 语法 'rotate(1rad) extra'，缺少右括号或包含额外 token
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:24:33
+   |
+24 |     let _ = rgui_lang::style! { ".bad { transform: rotate(1rad) extra; }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform rotate 非有限值 '999999999999999999999999999999999999999999deg'
+  --> tests/ui/fail/style_transform_angle_units_rotate_invalid.rs:25:33
+   |
+25 |     let _ = rgui_lang::style! { ".bad { transform: rotate(999999999999999999999999999999999999999999deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

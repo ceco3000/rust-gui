@@ -1569,7 +1569,70 @@ scripts/check-target-size.sh
 - **夹具迁移与剩余非目标**：删除原 `style_transform_scale_percent.rs/.stderr`（`scale(50%)` 已合法），新增 `style_transform_scale_percentage_valid` pass 样例与 6 组 `style_transform_scale_percent_{arguments,invalid_spacing,invalid_units,list_and_adjacent,malformed,numeric_syntax}` fail 矩阵；迁移 `style_transform_axis_functions_units.rs/.stderr` 与 `style_transform_translate_percent_invalid_units.rs/.stderr` 中已合法的 `scaleY(50%)`/`scale(50%)` 并同步行号，保留 `style_transform_scale_unit`、`scale(1px)`、其他单位及 `rotate`/`skew`/`matrix` 百分比继续失败。剩余非目标包括 `px` 缩放单位、`rotate`/`skew`/`matrix` 百分比、`ScaleValue` 源码词法身份、`calc()`、其他单位、三维变换、`matrix3d`、独立 perspective、`clip-path`、动画与过渡、完整 CSS transform、grid、文本测量、增量布局、运行期解析器、新依赖、`unsafe` 与 JIT/GC。
 - **成熟库评估与自研边界**：`docs/language-subset.md`、`docs/layout-geometry.md` 与 `docs/framework-blueprint.md` 记录 `cssparser`、`lightningcss`、`euclid`、`kurbo` 的许可证、维护与契合度评估及不引入理由；前两者违反无运行期 CSS 解析器红线，后两者不能替代既有 `Affine2D` 的有限钳制、奇异阈值与精确凸几何契约，四者均不引入。自研仅为复用过程宏十进制解析并新增编译期百分比折算，无新依赖、无 `unsafe`、无反向 DAG 边、无 `Cargo.toml`/`Cargo.lock` 变化。
 - **安全与交付边界**：生产代码仅修改 `rgui-macros/src/css.rs`，其余为测试、夹具与文档；本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查；当前尚未同步主规格、尚未归档、尚未创建分支、尚未提交或推送，交付仍受 `delivery_approved` 门禁约束。
-- 第 1–36 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+- 第 1–37 节为历史迭代记录；当前能力、验证结果与边界以本节、ECC 审查报告、一致性复核报告与 `.codex/delivery-state.json` 为准。
+
+## 38. 2027-01-02：受限编译期角度单位基础迭代（1.25）
+
+### 38.1 完整质量门禁命令与结果
+
+以下命令在实现、ECC 审查与文档收尾完成后于最终门禁串行真实执行；原始命令输出与退出码位于 `/tmp/rgui-transform-angle-units-verify-20270102/final2/`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks
+cargo test -p rgui-graphics-cpu --test transform_angle_units
+cargo test -p rgui-graphics-gpu --test transform_angle_units -- --nocapture
+cargo test -p rgui-runtime --test transform_angle_units
+cargo run -p rgui-vertical-slice -- --backend both
+cargo metadata --no-deps --format-version 1
+git diff --check
+scripts/check-target-size.sh
+openspec validate layout-transform-angle-units-foundation --strict --no-interactive
+openspec validate --specs --strict --no-interactive
+openspec validate --specs --no-interactive
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示。
+- `cargo test --workspace --all-features`：退出码 `0`，`202` 个 `test result` 分组，合计 `833 passed / 0 failed / 0 ignored`；trybuild `compile_fail` 驱动通过，`24` 个 pass 样例与 `238` 个 fail 样例全部 `ok`，失败夹具均有配对 `.stderr`，日志无 `SKIP`、`GpuUnavailable`、`GPU unavailable` 或 `FAILED`。
+- `cargo test -p rgui-workspace-checks`：退出码 `0`，`12` 个 `test result` 分组，合计 `27 passed / 0 failed / 0 ignored`；其中 `transform_translate_percentage_docs` 为 `5 passed / 0 failed`，包含新增 `version_1_25_documents_transform_angle_units_syntax_model_and_geometry` 守卫。
+- `cargo test -p rgui-graphics-cpu --test transform_angle_units`：退出码 `0`，`3 passed / 0 failed / 0 ignored`；`cargo test -p rgui-graphics-gpu --test transform_angle_units -- --nocapture`：退出码 `0`，`2 passed / 0 failed / 0 ignored`，日志无 `SKIP`、`GpuUnavailable` 或 `GPU unavailable`，真实执行 GPU 渲染断言；`cargo test -p rgui-runtime --test transform_angle_units`：退出码 `0`，`2 passed / 0 failed / 0 ignored`，真实执行无窗口交互回归。
+- `cargo run -p rgui-vertical-slice -- --backend both`：退出码 `0`，日志无 `SKIP`、`GpuUnavailable` 或 `GPU unavailable`；该入口仅证明双后端入口可运行，不据此声称逐像素通道差。
+- `cargo metadata --no-deps --format-version 1`：退出码 `0`，保持 `11 packages / 11 workspace members`，`Cargo.toml` 与 `Cargo.lock` 无变化。
+- `git diff --check`：退出码 `0`，无空白错误。
+- `scripts/check-target-size.sh`：退出码 `0`，实测 `2.47 GiB（2651394048 bytes）`，不超过限额 `5,000,000,000 bytes`。
+- `openspec validate layout-transform-angle-units-foundation --strict --no-interactive`：退出码 `0`，输出 `Change 'layout-transform-angle-units-foundation' is valid`。
+- `openspec validate --specs --strict --no-interactive`：退出码 `1`，`31` 项中 `28 passed / 3 failed`；失败仅为既有历史规格 `layout-flex-wrap` 的两条超长 requirement `WARNING`，以及 `layout-transform-origin-percentage-foundation`、`layout-transform-scale-percentage-foundation` 的 Purpose 占位 `WARNING`。本轮未改写历史规格，不声称该严格规格校验通过，也不将其登记为通过证据。
+- `openspec validate --specs --no-interactive`：退出码 `0`，输出 `Totals: 31 passed, 0 failed (31 items)`，上述历史 `WARNING` 仍如实显示。
+
+### 38.2 复跑统计与失败修复事实
+
+- **最终全量工作区测试与复跑**：`cargo test --workspace --all-features` 最终退出码 `0`，日志含 `202` 个 `test result` 分组，合计 `833 passed / 0 failed / 0 ignored`；trybuild `24` 个 pass 样例与 `238` 个 fail 样例全部 `ok`，失败夹具均有配对 `.stderr`，日志无 `SKIP`、`GpuUnavailable`、`GPU unavailable` 或 `FAILED`。无文档守卫基线的预跑为 `190` 组、`806 passed / 0 failed / 0 ignored`，与最终 `rgui-workspace-checks` 的 `12` 组、`27 passed` 相加一致。
+- **文档守卫与角度专项回归**：`cargo test -p rgui-workspace-checks` 退出码 `0`，`12` 个 `test result` 分组合计 `27 passed / 0 failed / 0 ignored`，其中 `transform_translate_percentage_docs` 为 `5 passed / 0 failed`（含新增 1.25 文档语义守卫）；语言层角度专项 `style_transform_angle_units_macro` `3 passed`、`style_transform_angle_units_model` `3 passed`、`layout_transform_angle_units_numeric` `2 passed`、`layout_transform_angle_units_composition` `3 passed`、`layout_transform_angle_units_geometry` `3 passed`、`layout_transform_angle_units_clip_hit` `3 passed`、`layout_transform_angle_units_display` `2 passed`；CPU 专项 `transform_angle_units` `3 passed`、GPU 专项 `transform_angle_units` `2 passed`（无 `SKIP`/`GpuUnavailable`，真实执行 GPU 断言）、runtime 专项 `transform_angle_units` `2 passed`（无窗口交互回归）。新增的 1.25 文档语义守卫要求 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与本节记录严格语法、拒绝矩阵、四单位换算、有限性与负零、公开模型与源码身份取舍、旋转/切变归一、成熟库评估、夹具迁移及剩余非目标。
+- **失败修复事实**：实现与复跑期间修复了本轮两处 `needless_lifetimes` Clippy 告警（移除冗余显式生命周期），并保留历史测试常量的 `57.295_78` 数字分组写法以满足 lint；最终 Clippy 与格式检查均退出 `0`。文档守卫最初因缺少本节失败，补充本节真实口径后复跑通过；该修复不通过弱化或删除守卫实现。
+- **实际夹具迁移**：删除原 `style_transform_rotate_rad.rs/.stderr`、`style_transform_rotate_turn.rs/.stderr`、`style_transform_skew_rad.rs/.stderr`、`style_transform_skew_turn.rs/.stderr`、`style_transform_skew_grad.rs/.stderr`（这些输入现已合法），迁移 `style_transform_skew_axis_units.rs/.stderr` 与 `style_transform_rotate_multi_function.rs/.stderr` 中已合法的单位写法并保留其余拒绝项；新增 `style_transform_rotate_units_valid`、`style_transform_skew_units_valid`、`style_transform_skew_axis_units_valid` pass 样例，以及 `style_transform_angle_units_non_angle`、`style_transform_angle_units_rotate_invalid`、`style_transform_angle_units_skew_invalid` fail 矩阵，实际 pass/fail 数量以日志为准。
+- **OpenSpec 复核口径**：活动变更严格校验退出 `0`；全规格严格校验退出 `1` 且三条历史 `WARNING` 仍在，非严格全规格校验退出 `0`。未将非严格或活动变更校验结果替换或伪装为全规格严格通过。
+- **设计文档矛盾与决议**：已批准 `design.md` 同时写道宏“不提前执行旋转周期归一”和 `rotate(1turn)` 归一为 `180deg`，两者互相矛盾；后者还与既有 `(-180, 180]` 归一及当前源码/测试预期 `rotate(1turn) -> 0.0` 不一致。本轮不改动已批准 OpenSpec 文本，决议为保留既有源码语义：`rotate` 在宏内继续调用 `normalize_rotate_degrees`，`rotate(0.5turn) -> 180.0`、`rotate(1turn) -> 0.0`、`rotate(-0.25turn) -> -90.0`，并让布局阶段对公开 `f32` 度值的归一保持幂等；`skew`/`skewX`/`skewY` 保持既有 `normalize_transform_skew_degrees` 非周期钳制与 `Affine2D::skew_degrees` 周期三角规则。该矛盾与决议在 ECC review、security review、consistency report 同步记录。
+
+### 38.3 实现、兼容与安全边界
+
+- **严格语法与拒绝矩阵**：`style!` 的 `rotate`、`skew`、`skewX`、`skewY` 共用编译期角度解析；每个角度参数去外围 ASCII 空白后必须是可选单个 `+`/`-`、至少一位 ASCII 数字、至多一个小数点的有限十进制数，且紧邻严格小写的 `deg`、`rad`、`grad`、`turn` 之一。拒绝裸数字、`%`、`px`/`em`/`rem`/`pt` 等其他单位、数字与单位间空白、错误大小写、空参数、多余或尾随参数、逗号/嵌套括号/表达式、`calc()`、科学计数法、`NaN`/`inf`、畸形括号、无空白相邻函数、第 9 项及 `scale`/`scaleX`/`scaleY`/`translate*`/`matrix` 的角度单位；保留具体函数、属性与角度语境诊断。
+- **换算、有限性与负零**：宏以 `f64` 完成 `deg = n`、`rad = n * 180 / π`、`grad = n * 0.9`、`turn = n * 360`，依次检查原始数值、换算结果与 `f64 → f32` 最终结果共同满足有限性；非有限、溢出或不可表示输入均编译失败，不静默降级；负零统一归 `+0.0`。转换只展开既有 `Transform::Rotate`/`Transform::Skew` 与 `TransformFunction::Rotate`/`TransformFunction::Skew` 的 `f32` 度字面量，公开模型不变，不引入 `Angle`、`AngleUnit`、单位字符串或运行期路径，且不保留源码词法身份：`rotate(180deg)`、`rotate(0.5turn)` 等产生等价公开度载荷而无法从公开模型还原原单位。
+- **归一与单轴等价**：`rotate` 在编译期复用既有 `normalize_rotate_degrees` 落入 `(-180, 180]`，布局再次归一保持幂等；`skew` 保持非周期存储、布局有限钳制与既有周期三角求值。`skew(a)` 未指定 y 为 `+0.0`，`skewX(a)` 精确等价 `skew(a, 0)` 且未指定轴 `+0.0`，`skewY(b)` 精确等价 `skew(0, b)` 且未指定轴 `+0.0`，实现单轴等价；显式零/单位项保持有效 `Some` transform 身份，重复声明末项覆盖、1 至 8 项列表容量和顺序不变。
+- **布局、几何与双后端**：单位仅改变编译期度载荷，不读取布局或包含块；列表保持 `F1 ∘ ... ∘ Fn`，整表仅应用一次 `T(origin) ∘ M ∘ T(-origin)`，单 `Translate` 直接路径与祖先 `parent ∘ own` 不变；正常流、flex、尺寸、定位、滚动、粘性、包含块、`source_path` 与布局修订不因单位写法改变。精确 `border_polygon`/`content_polygon`/`clip_polygon`、保守 AABB、`visible`、`overflow-clip-margin`、逆仿射命中、局部圆角/描边 SDF、层叠顺序及反射/零缩放/奇异/极端有限角/组合不可逆共享既有实现；不可逆节点不生成可见命令且不可命中。CPU、GPU 与无窗口 runtime 使用同一最终仿射，无角度专用 GPU 分支或新增 uniform/storage，`UNIFORM_SIZE = 112` 不变。
+- **成熟库评估与自研边界**：已评估 `cssparser`（MPL-2.0，成熟但面向运行期 CSS token 解析，与无运行期解析器红线冲突）、`lightningcss`（MPL-2.0，维护活跃但覆盖完整 CSS 流程、依赖面大于本静态子集）、`euclid`（MPL-2.0，成熟几何库但不解析角度单位且不能替代既有 `Affine2D` 有限钳制/奇异/凸几何契约）、`kurbo`（Apache-2.0 OR MIT，活跃曲线/路径库但不提供所需受限语法），四者均不引入。本轮只扩展现有过程宏十进制解析与四个单位后缀换算，复用既有模型与几何管线，因此选择自研；无新依赖、无反向 DAG 边、无 `Cargo.toml`/`Cargo.lock` 变化。
+- **安全与交付边界**：生产代码仅修改 `rgui-macros/src/css.rs`，其余为测试、夹具、文档与审查记录；无 `unsafe`、无运行期 CSS/几何解析器、无 JIT/VM/GC、无后端协议或布局分支变化。本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查。当前已归档至 `openspec/changes/archive/2027-01-02-layout-transform-angle-units-foundation/`，主规格已同步、活动变更列表为空；尚未创建分支、尚未提交或推送。
+- 剩余非目标包括角度单位之外的其他单位、裸数字角度、`%` 角度、`calc()`、三维变换、`matrix3d`、独立 perspective、`clip-path`、动画与过渡、完整 CSS transform、grid、文本测量、增量布局、运行期解析器、新依赖、`unsafe`、JIT 与 tracing GC。
+
+### 38.4 归档与主规格同步
+
+- `openspec archive layout-transform-angle-units-foundation --yes --json` 退出码 `0`，归档至 `openspec/changes/archive/2027-01-02-layout-transform-angle-units-foundation`；`specsUpdated = true`，新增需求 `16`、修改需求 `0`、移除需求 `11`、重命名需求 `0`。其中四份既有主规格以新版本需求替换旧版本需求（移除 `11`、新增 `11`），新建 `openspec/specs/layout-transform-angle-units-foundation/spec.md` 新增 `5` 条需求，合计新增 `16`。
+- `openspec list --json` 退出码 `0`，返回 `changes: []`，活动变更列表为空；归档后的 `tasks.md` 为 `22/22` 已勾选、`0` 项未完成；`openspec/specs/` 中无 `ADDED/MODIFIED/REMOVED/RENAMED Requirements` 操作头残留。
+- `openspec validate --archived --strict --no-interactive` 退出码 `0`：`29 passed / 0 failed`。
+- `openspec validate --specs --no-interactive` 退出码 `0`：`32 passed / 0 failed`；`openspec validate --specs --strict --no-interactive` 退出码 `1`：`28 passed / 4 failed`。严格失败来自既有 `layout-flex-wrap` 两条超长 requirement `WARNING`、既有 `layout-transform-origin-percentage-foundation` 与 `layout-transform-scale-percentage-foundation` 的 Purpose 占位 `WARNING`，以及归档新建 `layout-transform-angle-units-foundation` 主规格时由 CLI 生成的 Purpose 占位 `WARNING`。该严格命令未伪报通过，也未通过改写已批准 delta 或历史规格来消除提示。
+- 归档与文档回填完成后复跑 `cargo test -p rgui-workspace-checks` 退出码 `0`（`12` 个 test-result 分组，`27 passed / 0 failed / 0 ignored`），`git diff --check` 退出码 `0`；结果同步记录于 `docs/superpowers/reviews/2027-01-02-layout-transform-angle-units-foundation-archive-consistency.md`；未创建分支、提交、推送或部署。
 
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 

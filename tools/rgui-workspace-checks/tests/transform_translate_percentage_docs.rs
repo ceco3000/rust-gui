@@ -58,8 +58,10 @@ fn version_1_22_documents_library_evaluation_and_retires_old_top_status() {
     assert!(!GEOMETRY.contains("> 版本状态：2027-01-01，版本 `1.22` 在 `1.21`"));
     assert!(!LANGUAGE.contains("版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
     assert!(!GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.23` 在 `1.22`"));
-    assert!(LANGUAGE.contains("版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
-    assert!(GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
+    assert!(!LANGUAGE.contains("版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
+    assert!(!GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.24` 在 `1.23`"));
+    assert!(LANGUAGE.contains("版本状态：2027-01-02，版本 `1.25` 在 `1.24`"));
+    assert!(GEOMETRY.contains("> 版本状态：2027-01-02，版本 `1.25` 在 `1.24`"));
 }
 
 #[test]
@@ -127,4 +129,50 @@ fn version_1_24_documents_transform_scale_percentage_syntax_model_and_geometry()
     assert!(ARCHITECTURE.contains("UNIFORM_SIZE = 112"));
     assert!(BLUEPRINT.contains("| 1.24 | 2027-01-02 |"));
     assert!(VERIFICATION.contains("## 37. 2027-01-02"));
+}
+
+#[test]
+fn version_1_25_documents_transform_angle_units_syntax_model_and_geometry() {
+    for document in [LANGUAGE, GEOMETRY, ARCHITECTURE, BLUEPRINT, VERIFICATION] {
+        assert!(document.contains("1.25"));
+        for unit in ["deg", "rad", "grad", "turn"] {
+            assert!(document.contains(unit), "missing {unit}");
+        }
+        assert!(document.contains("严格语法"));
+        assert!(document.contains("拒绝矩阵"));
+        assert!(document.contains("f64 → f32"));
+        assert!(document.contains("有限性"));
+        assert!(document.contains("负零"));
+        assert!(document.contains("公开模型不变"));
+        assert!(document.contains("不保留源码词法身份"));
+        assert!(document.contains("Angle"));
+        assert!(document.contains("AngleUnit"));
+        assert!(document.contains("rotate"));
+        assert!(document.contains("归一"));
+        assert!(document.contains("skew"));
+        assert!(document.contains("非周期"));
+        assert!(document.contains("未指定轴"));
+        assert!(document.contains("+0.0"));
+        assert!(document.contains("单轴等价"));
+        assert!(document.contains("无运行期"));
+        assert!(document.contains("新依赖"));
+        assert!(document.contains("unsafe"));
+    }
+
+    for document in [LANGUAGE, GEOMETRY, ARCHITECTURE, BLUEPRINT, VERIFICATION] {
+        assert!(document.contains("成熟库评估"));
+        for candidate in ["cssparser", "lightningcss", "euclid", "kurbo"] {
+            assert!(document.contains(candidate), "missing {candidate}");
+        }
+        assert!(document.contains("不引入"));
+    }
+
+    for document in [LANGUAGE, GEOMETRY, ARCHITECTURE, BLUEPRINT] {
+        assert!(document.contains("夹具迁移"));
+        assert!(document.contains("剩余非目标"));
+    }
+
+    assert!(GEOMETRY.contains("UNIFORM_SIZE = 112"));
+    assert!(BLUEPRINT.contains("| 1.25 | 2027-01-02 |"));
+    assert!(VERIFICATION.contains("## 38. 2027-01-02"));
 }

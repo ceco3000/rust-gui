@@ -1,4 +1,4 @@
-error: 非法 transform skew 单位 '10DEG'，单位必须为小写 deg
+error: 非法 transform skew 角度 '10DEG'
  --> tests/ui/fail/style_transform_skew_uppercase_unit.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10DEG); }" };

@@ -1,0 +1,59 @@
+error: 非法 transform 数值 '1rad'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: scale(1rad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleX 参数 'scaleX(180deg)'：非法 transform scaleX 数值 '180deg'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: scaleX(180deg); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform scaleY 参数 'scaleY(0.5turn)'：非法 transform scaleY 数值 '0.5turn'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: scaleY(0.5turn); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateX 参数 'translateX(1rad)'：非法 transform 参数 '1rad'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: translateX(1rad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform translateY 参数 'translateY(1turn)'：非法 transform 参数 '1turn'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: translateY(1turn); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 参数 '1rad'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: translate(1rad, 2px); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform matrix 数值 '1rad'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: matrix(1, 0, 0, 1, 1rad, 0); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform-origin 坐标 '1rad 0turn'
+ --> tests/ui/fail/style_transform_angle_units_non_angle.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform-origin: 1rad 0turn; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform-origin 坐标 '0deg 1rad'
+  --> tests/ui/fail/style_transform_angle_units_non_angle.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform-origin: 0deg 1rad; }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform 列表数量 'translate(1px) scale(1) rotate(1rad) skew(1grad) translate(2px) scale(2) rotate(1turn) skew(1rad) translate(3px)'，最多支持 8 个函数
+  --> tests/ui/fail/style_transform_angle_units_non_angle.rs:11:33
+   |
+11 | ... { ".bad { transform: translate(1px) scale(1) rotate(1rad) skew(1grad) translate(2px) scale(2) rotate(1turn) skew(1rad) translate(3px); }" };
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

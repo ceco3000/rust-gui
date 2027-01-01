@@ -1,34 +1,34 @@
-error: 非法 transform skewX 角度 'skewX(10deg + 5deg)'：非法 transform skew 数值/表达式 '10deg + 5deg'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法
+error: 非法 transform skewX 参数 'skewX(10deg + 5deg)'：非法 transform skewX 角度 '10deg + 5deg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10deg + 5deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewY 角度 'skewY(1e2deg)'：非法 transform skew 数值/表达式 '1e2deg'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法
+error: 非法 transform skewY 参数 'skewY(1e2deg)'：非法 transform skewY 角度 '1e2deg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:3:33
   |
 3 |     let _ = rgui_lang::style! { ".bad { transform: skewY(1e2deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewX 角度 'skewX(NaNdeg)'：非法 transform skew 非有限值 'NaNdeg'
+error: 非法 transform skewX 参数 'skewX(NaNdeg)'：非法 transform skewX 角度 'NaNdeg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:4:33
   |
 4 |     let _ = rgui_lang::style! { ".bad { transform: skewX(NaNdeg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewY 角度 'skewY(infinitydeg)'：非法 transform skew 非有限值 'infinitydeg'
+error: 非法 transform skewY 参数 'skewY(infinitydeg)'：非法 transform skewY 角度 'infinitydeg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:5:33
   |
 5 |     let _ = rgui_lang::style! { ".bad { transform: skewY(infinitydeg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewX 角度 'skewX(--10deg)'：非法 transform skew 数值 '--10'
+error: 非法 transform skewX 参数 'skewX(--10deg)'：非法 transform skewX 角度 '--10deg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:6:33
   |
 6 |     let _ = rgui_lang::style! { ".bad { transform: skewX(--10deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewY 角度 'skewY(1.2.3deg)'：非法 transform skew 数值 '1.2.3'
+error: 非法 transform skewY 参数 'skewY(1.2.3deg)'：非法 transform skewY 角度 '1.2.3deg'
  --> tests/ui/fail/style_transform_skew_axis_numeric.rs:7:33
   |
 7 |     let _ = rgui_lang::style! { ".bad { transform: skewY(1.2.3deg); }" };

@@ -1,5 +1,0 @@
-error: 非法 transform skew 单位 '0.5turn'，仅支持小写 deg
- --> tests/ui/fail/style_transform_skew_turn.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: skew(0.5turn); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

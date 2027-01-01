@@ -1,4 +1,4 @@
-error: 非法 transform skew 非有限值 '999999999999999999999999999999999999999999'
+error: 非法 transform skew 非有限值 '999999999999999999999999999999999999999999deg'
  --> tests/ui/fail/style_transform_skew_overflow.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skew(999999999999999999999999999999999999999999deg); }" };

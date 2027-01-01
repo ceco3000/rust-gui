@@ -1,47 +1,29 @@
-error: 非法 transform skewX 角度 'skewX(10)'：非法 transform skew 角度 'skewX(10)'，必须带紧邻的小写 deg 单位
+error: 非法 transform skewX 参数 'skewX(10)'：非法 transform skewX 角度 '10'
  --> tests/ui/fail/style_transform_skew_axis_units.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewX 角度 'skewX(10DEG)'：非法 transform skew 单位 '10DEG'，单位必须为小写 deg
+error: 非法 transform skewX 参数 'skewX(10DEG)'：非法 transform skewX 角度 '10DEG'
  --> tests/ui/fail/style_transform_skew_axis_units.rs:3:33
   |
 3 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10DEG); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewY 角度 'skewY(1rad)'：非法 transform skew 单位 '1rad'，仅支持小写 deg
+error: 非法 transform skewY 参数 'skewY(10%)'：非法 transform skewY 角度 '10%'
  --> tests/ui/fail/style_transform_skew_axis_units.rs:4:33
   |
-4 |     let _ = rgui_lang::style! { ".bad { transform: skewY(1rad); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform skewY 角度 'skewY(0.5turn)'：非法 transform skew 单位 '0.5turn'，仅支持小写 deg
- --> tests/ui/fail/style_transform_skew_axis_units.rs:5:33
-  |
-5 |     let _ = rgui_lang::style! { ".bad { transform: skewY(0.5turn); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform skewX 角度 'skewX(100grad)'：非法 transform skew 单位 '100grad'，仅支持小写 deg
- --> tests/ui/fail/style_transform_skew_axis_units.rs:6:33
-  |
-6 |     let _ = rgui_lang::style! { ".bad { transform: skewX(100grad); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error: 非法 transform skewY 角度 'skewY(10%)'：非法 transform skew 单位 '10%'，仅支持小写 deg
- --> tests/ui/fail/style_transform_skew_axis_units.rs:7:33
-  |
-7 |     let _ = rgui_lang::style! { ".bad { transform: skewY(10%); }" };
+4 |     let _ = rgui_lang::style! { ".bad { transform: skewY(10%); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: 非法 transform skewX 角度 'skewX(10 deg)'：非法 transform skew 角度 'skewX(10 deg)'，数值与 deg 必须紧邻，不能有空白
- --> tests/ui/fail/style_transform_skew_axis_units.rs:8:33
+error: 非法 transform skewX 参数 'skewX(10 deg)'：非法 transform skewX 角度 '10 deg'
+ --> tests/ui/fail/style_transform_skew_axis_units.rs:5:33
   |
-8 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10 deg); }" };
+5 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10 deg); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: 非法 transform skewY 语法 'skewY(calc(10deg))'，不允许嵌套括号、表达式或额外 token
- --> tests/ui/fail/style_transform_skew_axis_units.rs:9:33
+ --> tests/ui/fail/style_transform_skew_axis_units.rs:6:33
   |
-9 |     let _ = rgui_lang::style! { ".bad { transform: skewY(calc(10deg)); }" };
+6 |     let _ = rgui_lang::style! { ".bad { transform: skewY(calc(10deg)); }" };
   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

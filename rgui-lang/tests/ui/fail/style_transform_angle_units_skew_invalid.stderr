@@ -1,0 +1,149 @@
+error: 非法 transform skew 角度 '10'
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:2:33
+  |
+2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 '2'
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:3:33
+  |
+3 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad, 2); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 参数数量 'skew(1rad, 2turn, 3grad)'，仅支持 1 或 2 个角度
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:4:33
+  |
+4 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad, 2turn, 3grad); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 参数为空 'skew(1rad,, 2turn)'，仅支持 1 或 2 个角度
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:5:33
+  |
+5 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad,, 2turn); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 参数为空 'skew(1rad,)'，仅支持 1 或 2 个角度
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:6:33
+  |
+6 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad,); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 '1rad 2turn'
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:7:33
+  |
+7 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad 2turn); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 语法 'skew(1rad, 2turn'，缺少右括号、括号或额外 token
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:8:33
+  |
+8 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad, 2turn; }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 语法 'skew((1rad), 2turn)'，不允许嵌套括号/表达式或额外 token
+ --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:9:33
+  |
+9 |     let _ = rgui_lang::style! { ".bad { transform: skew((1rad), 2turn); }" };
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 语法 'skew(1rad, 2turn) extra'，缺少右括号、括号或额外 token
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:10:33
+   |
+10 |     let _ = rgui_lang::style! { ".bad { transform: skew(1rad, 2turn) extra; }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 '1e2rad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:11:33
+   |
+11 |     let _ = rgui_lang::style! { ".bad { transform: skew(1e2rad, 0deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 '1RAD'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:12:33
+   |
+12 |     let _ = rgui_lang::style! { ".bad { transform: skew(1RAD, 2DEG); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 '10%'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:13:33
+   |
+13 |     let _ = rgui_lang::style! { ".bad { transform: skew(10%, 0deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 角度 'infrad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:14:33
+   |
+14 |     let _ = rgui_lang::style! { ".bad { transform: skew(infrad, 0deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 非有限值 '999999999999999999999999999999999999999999grad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:15:33
+   |
+15 |     let _ = rgui_lang::style! { ".bad { transform: skew(999999999999999999999999999999999999999999grad, 0deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewX 参数 'skewX(10)'：非法 transform skewX 角度 '10'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:16:33
+   |
+16 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewX 参数 'skewX(10DEG)'：非法 transform skewX 角度 '10DEG'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:17:33
+   |
+17 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10DEG); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewX 参数 'skewX(10 deg)'：非法 transform skewX 角度 '10 deg'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:18:33
+   |
+18 |     let _ = rgui_lang::style! { ".bad { transform: skewX(10 deg); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewX 参数 'skewX(1.2.3rad)'：非法 transform skewX 角度 '1.2.3rad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:19:33
+   |
+19 |     let _ = rgui_lang::style! { ".bad { transform: skewX(1.2.3rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewX 参数 'skewX(999999999999999999999999999999999999999999turn)'：非法 transform skewX 非有限值 '999999999999999999999999999999999999999999turn'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:20:33
+   |
+20 |     let _ = rgui_lang::style! { ".bad { transform: skewX(999999999999999999999999999999999999999999turn); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewY 参数 'skewY(10%)'：非法 transform skewY 角度 '10%'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:21:33
+   |
+21 |     let _ = rgui_lang::style! { ".bad { transform: skewY(10%); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewY 语法 'skewY(calc(10deg))'，不允许嵌套括号、表达式或额外 token
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:22:33
+   |
+22 |     let _ = rgui_lang::style! { ".bad { transform: skewY(calc(10deg)); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewY 参数 'skewY(NaNrad)'：非法 transform skewY 角度 'NaNrad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:23:33
+   |
+23 |     let _ = rgui_lang::style! { ".bad { transform: skewY(NaNrad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skewY 参数 'skewY(999999999999999999999999999999999999999999rad)'：非法 transform skewY 非有限值 '999999999999999999999999999999999999999999rad'
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:24:33
+   |
+24 |     let _ = rgui_lang::style! { ".bad { transform: skewY(999999999999999999999999999999999999999999rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'SkewX(1rad)'，函数名必须严格区分大小写并仅支持 skew(...)、skewX(...) 或 skewY(...)
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:25:33
+   |
+25 |     let _ = rgui_lang::style! { ".bad { transform: SkewX(1rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: 非法 transform skew 函数语法 'skew (1rad)'，函数名与左括号之间不能有空白
+  --> tests/ui/fail/style_transform_angle_units_skew_invalid.rs:26:33
+   |
+26 |     let _ = rgui_lang::style! { ".bad { transform: skew (1rad); }" };
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,5 +1,0 @@
-error: 非法 transform skew 单位 '50grad'，仅支持小写 deg
- --> tests/ui/fail/style_transform_skew_grad.rs:2:33
-  |
-2 |     let _ = rgui_lang::style! { ".bad { transform: skew(50grad); }" };
-  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

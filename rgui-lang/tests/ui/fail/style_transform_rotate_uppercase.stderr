@@ -1,4 +1,4 @@
-error: 非法 transform rotate 单位 '45DEG'，单位必须为小写 deg
+error: 非法 transform rotate 角度 '45DEG'
  --> tests/ui/fail/style_transform_rotate_uppercase.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(45DEG); }" };

@@ -5,19 +5,6 @@
 
 ## Requirements
 
-### Requirement: 受限静态二维 skew、skewX/skewY、matrix 与列表公开模型及编译期契约（版本 1.20）
-`rgui_lang` SHALL 保留既有的 `Skew`、矩阵与列表公开模型，不得为 `skewX`/`skewY` 新增变体或字段；单轴语法 SHALL 映射到既有 `Skew` 单轴字段，单轴/矩阵单函数与混合列表 SHALL 显式保留零值和单位矩阵。`style!` MUST 在编译期严格校验单轴与矩阵语法，非法输入 SHALL 报含 `transform` 与函数语境的诊断。
-
-#### Scenario: 合法 skew、skewX/skewY 与 matrix 单函数及混合列表在编译期展开并保留显式零
-
-- **WHEN** `style!` 声明 `skew(20deg)`、`skewX(20deg)`、`skewY(-30.5deg)`、`matrix(1, 2, 3, 4, 5, 6)`、`skew(0deg, 0deg)`、`skewX(0deg)`、`skewY(0deg)`、`matrix(1, 0, 0, 1, 0, 0)`、`translate(10px, 0px) skewX(20deg) skew(20deg, -10deg) skewY(-10deg) matrix(1, 2, 3, 4, 5, 6) rotate(30deg)`、8 项混合列表或同规则重复声明
-- **THEN** 单函数分别展开为既有 `Transform::Skew`/`Transform::Matrix`，其中 `skewX(a)` 得到 `Skew { x_degrees: a, y_degrees: 0.0 }`、`skewY(b)` 得到 `Skew { x_degrees: 0.0, y_degrees: b }`；多函数展开为保持顺序的 `Transform::List` 且对应项为既有 `TransformFunction::Skew`/`Matrix`；重复声明只保留最后一次，负零归正零且参数有限，显式零/单位矩阵仍为 `Some`
-
-#### Scenario: 非法 skew、skewX/skewY、matrix 或列表分隔在编译期失败
-
-- **WHEN** `style!` 尝试编译裸数字、百分比、其他单位、`calc()`/表达式、科学计数法、非有限值、错误大小写（含 `skewx`/`skewy`/`SKEWX`/`SkewX`）、`skew_X`、单轴多参数或逗号、函数名与括号间空白、`matrix3d`、空/缺失/尾随/双逗号、错误参数数量、非法函数间逗号/无空白/相邻括号、9 项列表、额外 token 或畸形括号
-- **THEN** 编译失败，诊断定位到源码并包含 `transform` 与 `skew`/`skewX`/`skewY`/`matrix` 或列表分隔语境与具体原因，不生成可执行样式、降级值或运行期解析回退
-
 ### Requirement: Affine2D::skew_degrees、skewX/skewY 与含矩阵列表组合及数值安全（版本 1.20）
 `skewX(a)` SHALL 等价于 `skew(a)`/`skew(a, 0)`，`skewY(b)` SHALL 等价于 `skew(0, b)`；两者 MUST 复用 `Affine2D::skew_degrees(x, y)` 构造 `a=1`、`b=tan(y)`、`c=tan(x)`、`d=1`、`tx=ty=0` 的切变仿射。`skew_degrees` MUST 使用 `f64` 中间精度：非有限角归零、负零归正、周期角取 `[0,180)`、精确 `0/45/135deg` 返回 `0/1/-1`、`90deg` 正向有限钳制；存储角只归一非有限与极端值，不按模改写。矩阵 SHALL 按 `Affine2D` 字段映射并归一；列表 SHALL 从单位矩阵按 `acc = acc.after(Fi)` 得 `F1 ∘ ... ∘ Fn`，奇异、近奇异或溢出时 `inverse()` MUST 为 `None`，公开结果有限无 panic。
 
@@ -70,15 +57,28 @@ CPU/GPU SHALL 消费同一 `DisplayList` 的局部边框盒、含 `skewX`/`skewY
 - **WHEN** 对含 `skewX`/`skewY` 单函数、矩阵单函数、含两者多函数列表、显式 `skewX(0deg)`/`skewY(0deg)` 与单位/零矩阵列表及层叠重叠兄弟的布局执行无窗口命中、滚轮目标与事件重放
 - **THEN** 交互目标、显示顺序与 `hit_test` 共享同一 `stacking_order`、精确凸裁剪与逆仿射本地边框真值，不读取原始样式、不重排或折叠列表，奇异节点不可命中
 
-### Requirement: 1.20 回归矩阵、夹具迁移、文档证据与剩余非目标（版本 1.20）
-实现 SHALL 覆盖 `skewX`/`skewY` 单函数与列表、编译诊断、与 `skew` 等价、顺序/原点/祖先传播、元数据、显式零、奇异/极端、精确裁剪/命中与双后端回归，并保持 1.19 基线兼容。三组旧 `skew_x`/`skew_y`/列表非法函数夹具 MUST 迁移为真正不支持的函数样本。实现 SHALL 完成 ECC Rust/安全审查与成熟库评估，验证后更新语言、几何、架构、蓝图与验证文档至 `1.20`，记录真实命令、夹具迁移与双后端证据。`skewX`/`skewY` 不得再列为非法或非目标；`matrix3d`、三维/透视、错误大小写、其他单位、`calc()`、`clip-path`、动画、grid、文本测量、增量布局、运行期解析、新依赖、`unsafe`、JIT 与 GC 仍为非目标。
+### Requirement: 受限静态二维 skew、skewX/skewY 角度单位、matrix 与列表公开模型及编译期契约（版本 1.25）
+`rgui_lang` SHALL 保持既有 `Transform::Skew`、`TransformFunction::Skew`、矩阵与列表的 `f32` 公开度字段和显式零/单位身份，不得新增单位字段、枚举变体或字符串载荷。`style!` MUST 在编译期严格校验 `skew`/`skewX`/`skewY`：有限十进制紧邻严格小写 `deg`/`rad`/`grad`/`turn`，由宏以 `f64` 换算为有限 `f32` 度值并归一负零；`skew` 接受 1 或 2 个角度并可混用单位，单轴函数恰有 1 个。非法输入 MUST 报含 `transform` 与函数语境的诊断，合法输入映射既有 `Skew`，`skewX`/`skewY` 未指定轴为 `0.0`。
 
-#### Scenario: 1.19 基线与 1.20 单轴切变完整验证闭环
+#### Scenario: 合法四单位 skew、skewX/skewY 与 matrix 单函数及混合列表在编译期展开并保留显式零
 
-- **WHEN** 运行 OpenSpec 严格校验、完整 workspace 测试、`rgui-workspace-checks`、垂直切面双后端、格式/lint、metadata、diff 与目标体积检查，并回归旧 `skew`/`matrix`/列表夹具和新增/迁移的 `skewX`/`skewY` 夹具
-- **THEN** 旧单/双轴 `skew`、`matrix`、列表、`Clip`、GPU uniform/storage 与像素基线不回归；新增编译期、别名等价、顺序、原点、元数据、奇异、精确几何/命中与双后端测试全部通过，目标目录未超过 5 GB
+- **WHEN** `style!` 声明 `skew(20deg)`、`skew(50grad)`、`skew(1rad)`、`skew(0.5turn)`、`skewX(100grad)`、`skewY(1rad)`、`matrix(1, 2, 3, 4, 5, 6)`、`skew(0turn, 0rad)`、`skewX(0grad)`、`skewY(0deg)`、`matrix(1, 0, 0, 1, 0, 0)`、`translate(10px, 0px) skewX(50grad) skew(1rad, -0.25turn) skewY(0.5turn) matrix(1, 2, 3, 4, 5, 6) rotate(30deg)`、8 项混合单位列表或同规则重复声明
+- **THEN** 单函数分别展开为既有 `Transform::Skew`/`Transform::Matrix`，角度参数按 `f64` 公式换算为有限 `f32` 度值且不保留源码单位身份；`skewX(a)` 得到 `Skew { x_degrees: a, y_degrees: 0.0 }`、`skewY(b)` 得到 `Skew { x_degrees: 0.0, y_degrees: b }`；多函数展开为保持顺序的 `Transform::List` 且对应项为既有 `TransformFunction::Skew`/`Matrix`；重复声明只保留最后一次，负零归正零且参数有限，显式零/单位矩阵仍为 `Some`
 
-#### Scenario: 文档准确记录 1.20 单轴切变边界
+#### Scenario: 非法 skew、skewX/skewY、matrix 或列表分隔在编译期失败
 
-- **WHEN** 核对 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与 `docs/verification.md` 及迁移后的失效夹具
-- **THEN** 文档准确说明 `skewX`/`skewY` 严格语法与 `Skew` 映射、与 `skew` 等价、列表/单一原点、旧字段/存在性、数值/奇异不变量、成熟库评估、夹具迁移、真实命令结果与全部剩余非目标，且不再把 `skewX`/`skewY` 列为未实现或非法别名
+- **WHEN** `style!` 尝试编译 `skew(20)`、`skew(20%)`、`skew(20DEG)`、`skew(20 deg)`、`skew(1e2rad)`、`skew(calc(1rad))`、`skew(NaN deg)`、`skew(1rad, 2)`、`skew(1rad, 2turn, 3grad)`、`skewX(10)`、`skewX(10DEG)`、`skewX(10 deg)`、`skewY(10%)`、`skewY(calc(10deg))`、其他单位、错误大小写（含 `skewx`/`skewy`/`SKEWX`/`SkewX`）、`skew_X`、单轴多参数或逗号、函数名与括号间空白、`matrix3d`、空/缺失/尾随/双逗号、错误参数数量、非法函数间逗号/无空白/相邻括号、9 项列表、额外 token 或畸形括号
+- **THEN** 编译失败，诊断定位到源码并包含 `transform` 与 `skew`/`skewX`/`skewY`/`matrix` 或列表分隔语境与具体原因，不生成可执行样式、降级值或运行期解析回退
+
+### Requirement: 1.25 回归矩阵、夹具迁移、文档证据与剩余非目标（版本 1.25）
+实现 SHALL 完成 `skew`/`skewX`/`skewY` 四角度单位单函数、混合列表、等价性、顺序、原点、元数据、奇异、精确裁剪命中与双后端回归，并保持 `1.24` 基线兼容。已确认变为合法的三个切变夹具及 `style_transform_skew_axis_units.rs` 中合法角度行 MUST 按实际复查迁移或拆分并同步 `.stderr`，其余非法样例继续失败。实现 SHALL 完成 ECC 审查、成熟库评估、真实命令验证与 `1.25` 文档；裸数字、`%`、错误单位/大小写/空白、`calc()`、运行期解析、新依赖、`unsafe`、JIT/GC 等仍为非目标。
+
+#### Scenario: 1.24 基线与 1.25 角度单位切变完整验证闭环
+
+- **WHEN** 运行 OpenSpec 严格校验、完整 workspace 测试、`rgui-workspace-checks`、垂直切面双后端、格式/lint、metadata、diff 与目标体积检查，并回归旧 `skew`/`matrix`/列表/百分比缩放夹具和新增/迁移的角度单位夹具
+- **THEN** 旧双轴/单轴 `skew`、`matrix`、列表、`Clip`、GPU uniform/storage 与像素基线不回归；新增/迁移的角度单位编译、等价性、顺序、原点、元数据、奇异、精确几何/命中与双后端测试全部通过，目标目录未超过 5 GB，实际夹具清单与仓库改动一致
+
+#### Scenario: 文档准确记录 1.25 角度单位切变边界
+
+- **WHEN** 核对 `docs/language-subset.md`、`docs/layout-geometry.md`、`docs/architecture.md`、`docs/framework-blueprint.md` 与 `docs/verification.md` 及迁移后的夹具
+- **THEN** 文档准确说明 `skew`/`skewX`/`skewY` 的角度单位严格语法与 `f64` 到 `f32` 换算、到 `Skew` 公开度字段映射、单位源码身份不保留、存储角沿用既有有限钳制而非周期改写、`skewX`/`skewY` 与 `skew` 等价、列表/单一原点、旧字段/存在性、数值/奇异不变量、成熟库评估、夹具迁移、真实命令结果与全部剩余非目标

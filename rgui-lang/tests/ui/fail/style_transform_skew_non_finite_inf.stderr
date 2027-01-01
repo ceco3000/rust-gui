@@ -1,4 +1,4 @@
-error: 非法 transform skew 非有限值 'infdeg'
+error: 非法 transform skew 角度 'infdeg'
  --> tests/ui/fail/style_transform_skew_non_finite_inf.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skew(infdeg); }" };

@@ -1,4 +1,4 @@
-error: 非法 transform rotate 单位 '50%'，仅支持小写 deg
+error: 非法 transform rotate 角度 '50%'
  --> tests/ui/fail/style_transform_rotate_percent.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: rotate(50%); }" };

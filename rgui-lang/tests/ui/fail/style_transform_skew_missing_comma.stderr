@@ -1,4 +1,4 @@
-error: 非法 transform skew 数值/表达式 '10deg 20deg'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法
+error: 非法 transform skew 角度 '10deg 20deg'
  --> tests/ui/fail/style_transform_skew_missing_comma.rs:2:33
   |
 2 |     let _ = rgui_lang::style! { ".bad { transform: skew(10deg 20deg); }" };

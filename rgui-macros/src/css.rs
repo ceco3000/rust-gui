@@ -1028,33 +1028,10 @@ impl<'a> CssParser<'a> {
         full_value: &str,
         axis: &str,
     ) -> syn::Result<f32> {
-        let Some(body) = rest.strip_suffix(')') else {
-            return Err(self.error(format!(
-                "非法 transform {axis} 语法 '{full_value}'，缺少右括号、括号或额外 token"
-            )));
-        };
-        if body.contains('(') || body.contains(')') {
-            return Err(self.error(format!(
-                "非法 transform {axis} 语法 '{full_value}'，不允许嵌套括号、表达式或额外 token"
-            )));
-        }
-        if body.contains(',') {
-            return Err(self.error(format!(
-                "非法 transform {axis} 参数数量 '{full_value}'，只接受恰好 1 个无逗号 deg 参数"
-            )));
-        }
-        let trimmed_body = body.trim_matches(|character: char| character.is_ascii_whitespace());
-        if trimmed_body.is_empty() {
-            return Err(self.error(format!(
-                "非法 transform {axis} 参数为空 '{full_value}'，必须提供 1 个 deg 角度"
-            )));
-        }
-        self.parse_transform_skew_angle(trimmed_body, full_value)
-            .map_err(|error| {
-                self.error(format!(
-                    "非法 transform {axis} 角度 '{full_value}'：{error}"
-                ))
-            })
+        let property = format!("transform {axis}");
+        self.parse_transform_axis_argument(rest, full_value, axis, |raw, _| {
+            self.parse_angle_argument(raw, &property)
+        })
     }
 
     fn parse_transform_matrix(
@@ -1141,62 +1118,7 @@ impl<'a> CssParser<'a> {
         if body.is_empty() {
             return Err(self.error(format!("非法 transform skew 参数为空 '{full_value}'")));
         }
-        let Some(numeric_raw) = body.strip_suffix("deg") else {
-            return Err(self.skew_suffix_error(body, full_value));
-        };
-        if numeric_raw.is_empty() {
-            return Err(self.error(format!(
-                "非法 transform skew 角度 '{full_value}'，deg 前缺少数值"
-            )));
-        }
-        if numeric_raw
-            .chars()
-            .last()
-            .is_some_and(|character| character.is_ascii_whitespace())
-        {
-            return Err(self.error(format!(
-                "非法 transform skew 角度 '{full_value}'，数值与 deg 必须紧邻，不能有空白"
-            )));
-        }
-        let lower = numeric_raw.to_ascii_lowercase();
-        let unsigned_lower = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
-        if matches!(unsigned_lower, "nan" | "inf" | "infinity") {
-            return Err(self.error(format!("非法 transform skew 非有限值 '{body}'")));
-        }
-        if numeric_raw
-            .chars()
-            .any(|character| character.is_ascii_whitespace())
-            || unsigned_lower
-                .chars()
-                .any(|character| character.is_ascii_alphabetic())
-        {
-            return Err(self.error(format!(
-                "非法 transform skew 数值/表达式 '{body}'，仅支持十进制角度并禁止计算表达式、缺失逗号或科学计数法"
-            )));
-        }
-        self.parse_plain_decimal(numeric_raw, "transform skew")
-    }
-
-    fn skew_suffix_error(&self, body: &str, full_value: &str) -> syn::Error {
-        let lower = body.to_ascii_lowercase();
-        let unsigned = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
-        if matches!(unsigned, "nan" | "inf" | "infinity") {
-            return self.error(format!("非法 transform skew 非有限值 '{body}'"));
-        }
-        if lower.ends_with("deg") {
-            return self.error(format!(
-                "非法 transform skew 单位 '{body}'，单位必须为小写 deg"
-            ));
-        }
-        if ["rad", "turn", "grad", "%"]
-            .iter()
-            .any(|unit| lower.ends_with(unit))
-        {
-            return self.error(format!("非法 transform skew 单位 '{body}'，仅支持小写 deg"));
-        }
-        self.error(format!(
-            "非法 transform skew 角度 '{full_value}'，必须带紧邻的小写 deg 单位"
-        ))
+        self.parse_angle_argument(body, "transform skew")
     }
 
     fn parse_transform_rotate(&self, rest: &str, full_value: &str) -> syn::Result<f32> {
@@ -1207,73 +1129,68 @@ impl<'a> CssParser<'a> {
         };
         if body.contains('(') || body.contains(')') || body.contains(',') {
             return Err(self.error(format!(
-                "非法 transform rotate 表达式 '{full_value}'，仅支持单个十进制角度加 deg"
+                "非法 transform rotate 表达式 '{full_value}'，仅支持单个十进制角度加 deg/rad/grad/turn 之一"
             )));
         }
         let body = body.trim_matches(|character: char| character.is_ascii_whitespace());
         if body.is_empty() {
             return Err(self.error("非法 transform rotate 参数，角度不能为空"));
         }
-        let Some(numeric_raw) = body.strip_suffix("deg") else {
-            return Err(self.rotate_suffix_error(body, full_value));
-        };
-        if numeric_raw.is_empty() {
-            return Err(self.error(format!(
-                "非法 transform rotate 角度 '{full_value}'，deg 前缺少数值"
-            )));
-        }
-        if numeric_raw
-            .chars()
-            .last()
-            .is_some_and(|character| character.is_ascii_whitespace())
-        {
-            return Err(self.error(format!(
-                "非法 transform rotate 角度 '{full_value}'，数值与 deg 必须紧邻"
-            )));
-        }
-        let lower = numeric_raw.to_ascii_lowercase();
-        let unsigned_lower = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
-        if matches!(unsigned_lower, "nan" | "inf" | "infinity") {
-            return Err(self.error(format!("非法 transform rotate 非有限值 '{body}'")));
-        }
-        if numeric_raw
-            .chars()
-            .any(|character| character.is_ascii_whitespace())
-            || unsigned_lower
-                .chars()
-                .any(|character| character.is_ascii_alphabetic())
-        {
-            return Err(self.error(format!(
-                "非法 transform rotate 数值 '{body}'，仅支持十进制角度并禁止表达式或科学计数法"
-            )));
-        }
-        let degrees = self.parse_plain_decimal(numeric_raw, "transform rotate")?;
+        let degrees = self.parse_angle_argument(body, "transform rotate")?;
         normalize_rotate_degrees(f64::from(degrees))
             .ok_or_else(|| self.error(format!("非法 transform rotate 非有限值 '{body}'")))
     }
 
-    fn rotate_suffix_error(&self, body: &str, full_value: &str) -> syn::Error {
-        let lower = body.to_ascii_lowercase();
-        let unsigned = lower.strip_prefix(['+', '-']).unwrap_or(&lower);
-        if matches!(unsigned, "nan" | "inf" | "infinity") {
-            return self.error(format!("非法 transform rotate 非有限值 '{body}'"));
-        }
-        if lower.ends_with("deg") {
-            return self.error(format!(
-                "非法 transform rotate 单位 '{body}'，单位必须为小写 deg"
-            ));
-        }
-        if ["rad", "turn", "grad", "%"]
-            .iter()
-            .any(|unit| lower.ends_with(unit))
+    fn parse_angle_argument(&self, raw: &str, property: &str) -> syn::Result<f32> {
+        let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
+        let invalid = || self.error(format!("非法 {property} 角度 '{trimmed}'"));
+        let (number, unit) = trimmed
+            .strip_suffix("grad")
+            .map(|number| (number, "grad"))
+            .or_else(|| trimmed.strip_suffix("deg").map(|number| (number, "deg")))
+            .or_else(|| trimmed.strip_suffix("rad").map(|number| (number, "rad")))
+            .or_else(|| trimmed.strip_suffix("turn").map(|number| (number, "turn")))
+            .ok_or_else(invalid)?;
+        if number.is_empty()
+            || number
+                .chars()
+                .any(|character| character.is_ascii_whitespace())
         {
-            return self.error(format!(
-                "非法 transform rotate 单位 '{body}'，仅支持小写 deg"
-            ));
+            return Err(invalid());
         }
-        self.error(format!(
-            "非法 transform rotate 角度 '{full_value}'，必须带小写 deg 单位"
-        ))
+        let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
+        let valid = !unsigned.is_empty()
+            && unsigned
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+            && unsigned
+                .chars()
+                .filter(|character| *character == '.')
+                .count()
+                <= 1
+            && unsigned.chars().any(|character| character.is_ascii_digit());
+        if !valid {
+            return Err(invalid());
+        }
+        let value = number.parse::<f64>().map_err(|_| invalid())?;
+        if !value.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        let converted = match unit {
+            "deg" => value,
+            "rad" => (value * 180.0) / std::f64::consts::PI,
+            "grad" => value * 0.9,
+            "turn" => value * 360.0,
+            _ => return Err(invalid()),
+        };
+        if !converted.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        let degrees = converted as f32;
+        if !degrees.is_finite() {
+            return Err(self.error(format!("非法 {property} 非有限值 '{trimmed}'")));
+        }
+        Ok(if degrees == 0.0 { 0.0 } else { degrees })
     }
 
     fn parse_transform_origin(&self, value: &str) -> syn::Result<TransformOriginSpec> {
