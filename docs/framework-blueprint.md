@@ -2,7 +2,7 @@
 
 > **文档性质**：框架开发蓝图（Framework Blueprint），不是开发计划、迭代排期或 Backlog。
 > **用途**：定义“完整 GUI 框架”的目标形态、必须补齐的能力域、架构不变量与迭代判据，供每次迭代定位差距和判断进展。
-> **基线**：2027-01-02，分层架构重建后的离屏垂直切片、无窗口交互、确定性调度与布局基础（11 个 workspace package；当前能力版本 `1.25`）。
+> **基线**：2027-01-02，分层架构重建后的离屏垂直切片、无窗口交互、确定性调度与布局基础，以及平台无关单窗口生命周期与 macOS 实窗适配子集（13 个 workspace package；当前能力版本 `1.25`）。
 > **权威关系**：本文不替代 OpenSpec 规格、架构决策记录或验证报告；涉及行为契约的变更仍需单独形成规格并验证。
 > **关联文档**：[架构说明](architecture.md)、[交互运行时说明](interaction-runtime.md)、[调度与失效说明](runtime-scheduling.md)、[编译期语言子集](language-subset.md)、[组件开发指南](component-guide.md)、[验证报告](verification.md)、[绘制基础规格](../openspec/specs/rendering-foundation/spec.md)、[编译期语言规格](../openspec/specs/compile-time-language/spec.md)、[组件包规格](../openspec/specs/component-packages/spec.md)。
 
@@ -43,8 +43,10 @@
 | 基础绘制 | `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` | 共享几何/颜色/显示列表/帧契约（含 `Affine2D`、`ConvexPolygon` 与精确 `Clip { rect, polygon }`）；CPU 确定性光栅化（保守 AABB 扫描、精确凸半平面裁剪、逆仿射到局部空间的圆角/描边 SDF）；GPU `wgpu` 离屏渲染（uniform + 只读 storage buffer 半平面、同一逆仿射与局部 SDF、scissor 仅保守优化）；CPU/GPU 输出一致性 | 窗口表面与呈现、路径/渐变/图片/阴影、通用变换栈与合成组、资源与场景模型、色彩管理、批处理与设备丢失恢复 |
 | 编译期语言 | `rgui-macros`、`rgui-lang` | `view!`、`style!`、`script!` 编译期展开为原生 Rust；无运行期 HTML/CSS/JS 解析器、JIT、tracing GC 或 VM；通过/失败编译测试；`style!` 支持 `overflow`、`overflow-x`、`overflow-y` 五值精确小写静态语法与受限非负有限像素 `overflow-clip-margin`，以及受限静态 `translate(...)`（1.22 起坐标支持无单位/`px`/`%`，如 `translate(10%, 20%)`、`translateX(-50%)`，字段复用 `Length::Percent`）、`translateX(<x>)`、`translateY(<y>)`、`scale(...)`、`scaleX(<s>)`、`scaleY(<s>)`（1.24 起每个参数支持无单位/`%`，如 `scale(50%)`、`scaleX(-25%)`，编译期以 `f64` 折算为有限 `f32` 比例，公开模型不变且不保留源码词法身份）、`rotate(<angle>)`、`skew(<angle>)`/`skew(<angle>, <angle>)`、`skewX(<angle>)`/`skewY(<angle>)`（1.25 起四者按严格语法接受紧邻且严格小写的 `deg`/`rad`/`grad`/`turn`，编译期以 `f64 → f32` 换算并检查有限性、负零归 `+0.0`、公开模型不变且不保留源码词法身份；`rotate` 复用既有 `(-180, 180]` 归一，`skew`/`skewX`/`skewY` 保持非周期存储与未指定轴 `+0.0`，`skewX(a)`/`skew(a)`/`skew(a, 0)` 等单轴等价；完整拒绝矩阵保持不变，不新增 `Angle`/`AngleUnit` 公开类型）、`matrix(a, b, c, d, tx, ty)` 的 1–8 项 ASCII 空白列表（单函数生成旧变体、`Transform::Translate`/`Transform::Scale`/`Transform::Skew` 或 `Transform::Matrix`，列表项生成 `TransformFunction::Translate`/`TransformFunction::Scale`/`TransformFunction::Skew`，多函数生成固定内联 `TransformList`）与 `transform-origin`（1.23 起两轴支持无单位/`px`/`%` 按轴混合，如 `transform-origin: -12.5% +4px;`，生成 `TransformOrigin { x: Length, y: Length }`）；布局入口支持 `ScrollOffset` 与确定性逐轴滚动偏移 | 自定义组件标签、完整事件与状态契约、主题/状态选择、动画声明、异步行为与更完整的诊断体验 |
 | 状态与调度运行时 | `rgui-runtime` | 只依赖 `rgui-lang` 与 `rgui-graphics-core`；规范输入、布局命中、`click` 冒泡、可见 `Button` 焦点、`Enter`/`Space` 激活、类型化消息；`InputEvent::Wheel` 整体校验四分量有限性，并按 x/y 分别查找最近同轴可滚动祖先、按 `source_path` 累计/钳制偏移且只重算一次布局，`sync` 在任一轴仍为 `Scroll`/`Auto` 时保留并逐轴钳制；逻辑时间、可取消定时器、任务句柄、失效分类、帧请求合并与确定性重放；无窗口垂直切片接入 | 平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、真实异步执行器与系统时钟集成、动画、树级失效传播、增量布局、帧绘制/呈现与错误边界 |
+| 单窗口生命周期 | `rgui-window` | 平台无关单窗口状态机、十类结构化错误与清理聚合、稳定资源句柄与逆序释放台账、物理/逻辑尺寸与缩放指标、仅生命周期事件、显式 CPU/GPU 选择、确定性脚本适配器与单窗口会话编排 | 窗口表面像素呈现、完整平台事件循环、输入/IME、多窗口、剪贴板、对话框、多显示器与系统菜单/托盘 |
+| macOS 实窗适配 | `rgui-platform-macos` | 通过私有 `objc2`/AppKit 边界创建 macOS 真实单窗口，执行有界事件泵、两次尺寸变化与缩放观测、原生关闭归一化及逆序资源清理；原生类型不泄漏到平台无关契约 | 窗口表面绘制/像素呈现、完整系统输入/IME、其他平台、多显示器、全屏、系统菜单/托盘与生产驱动矩阵 |
 | 组件层 | `rgui-component-panel`、`rgui-component-button`、`rgui-component-counter-card` | 独立 Cargo package；无环向下 DAG；静态组合与基础点击状态 | 通用属性/插槽/生命周期、焦点与禁用状态、主题化、可访问性语义、完整基础组件库 |
-| 应用与验证 | `rgui-vertical-slice`、`rgui-workspace-checks` | 既有手动状态分发与 `VerticalSliceSession` 无窗口交互会话；固定视口离屏渲染；PNG 产物；拓扑与运行期依赖审计 | 应用启动器、原生窗口与事件循环、平台输入/IME、多窗口/覆盖层、资源打包、调试与性能观测 |
+| 应用与验证 | `rgui-vertical-slice`、`rgui-workspace-checks` | 既有手动状态分发与 `VerticalSliceSession` 无窗口交互会话；固定视口离屏渲染与 PNG 产物；显式 `--window-smoke --backend cpu|gpu` 单窗口冒烟入口及可核验 JSON 产物；拓扑、运行期依赖、平台依赖隔离与许可证审计 | 完整应用启动器、完整平台事件循环、平台输入/IME、多窗口/覆盖层、资源打包、调试与性能观测 |
 
 ### 2.2 代码层面可见的边界
 
@@ -57,7 +59,7 @@
 - `rgui-macros/src/script.rs` 将白名单内的 Rust 语句直接展开为原生代码，但明确拒绝循环、`match`、闭包和异步块。
 - `rgui-runtime/src/runtime.rs` 已提供仅无窗口、显式同步的 `InteractionRuntime<M>`：以 `LayoutTree::hit_test` 命中、目标到根 `click` 冒泡、可见 `Button` 先序焦点与 `sync` 复核、`Enter`/`Space` 激活、`InputEvent::Wheel` 按 x/y 独立查找最近同轴可滚动祖先并只重算一次布局、`sync` 在任一轴可滚动时保留并逐轴钳制和确定性重放；尚无平台事件源、pointer capture、hover/disabled 或快捷键优先级。并列的 `rgui-runtime/src/schedule.rs` 提供 `RuntimeScheduler<M>` 的逻辑时间、定时器、任务句柄、失效分类与帧请求合并，但不拥有真实异步执行器、系统时钟、动画、树级失效传播、增量布局、实际绘制/呈现或错误边界。
 - `rgui-graphics-core/src/backend.rs` 的 `RenderBackend::render` 直接返回带完整 RGBA8 像素的 `Frame`；`rgui-graphics-gpu/src/lib.rs` 采用离屏纹理并向 CPU 回读，尚不存在窗口表面与直接呈现契约；当前 GPU 路径还会为绘制命令创建缓冲与绑定组，并在回读时同步等待。
-- 工作区已有无窗口交互与确定性调度基础 crate `rgui-runtime`，但仍无窗口系统、原生平台与事件循环、IME、真实异步执行器与系统时钟集成、动画、文本整形/字体/图片资源、可访问性语义或完整应用生命周期 package。
+- 工作区已有无窗口交互与确定性调度基础 crate `rgui-runtime`，以及平台无关单窗口生命周期 crate `rgui-window`、隔离的 macOS 实窗适配 crate `rgui-platform-macos` 和 `rgui-vertical-slice --window-smoke` 冒烟入口：已具备单窗口状态机、结构化错误与清理聚合、稳定资源句柄与逆序释放、尺寸/缩放指标与生命周期事件、显式 CPU/GPU 选择、确定性脚本适配器和真实 macOS 单窗口创建/两次尺寸变化/原生关闭/清理；仍无窗口表面像素呈现、平台输入/IME、剪贴板、拖放、系统对话框、多窗口、多显示器、全屏、菜单/托盘、真实异步执行器与系统时钟集成、动画、文本整形/字体/图片资源、可访问性语义或完整应用生命周期。`GpuRenderer` 仍只做离屏渲染，不创建窗口表面。
 
 ## 3. “完整 GUI 框架”的目标定义
 
@@ -148,9 +150,9 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 | 编译期语言与宏 | L2 | L3–L4 | 自定义组件标签、丰富静态语法、事件/状态表达与诊断卫生性 |
 | 组件模型与基础组件库 | L1 | L3–L4 | 通用组件契约、生命周期、焦点/禁用/校验、主题化与通用控件库 |
 | 状态、事件与调度运行时 | L2（无窗口交互与确定性调度子集） | L3–L4 | 已覆盖无窗口命中/点击冒泡、可见按钮焦点/键盘激活、`Wheel` 按 x/y 独立命中最近同轴可滚动祖先与只重算一次布局、`sync` 任一轴可滚动保留并逐轴钳制、逻辑时间、可取消定时器、任务句柄、失效分类/帧合并与确定性重放；仍缺平台事件循环、pointer capture、hover/disabled、快捷键优先级、焦点陷阱、真实异步执行器与系统时钟集成、动画、树级失效传播、增量布局、帧绘制/呈现与错误边界 |
-| 窗口、平台、输入与 IME | L0 | L3+（主平台） | 窗口/表面、事件循环、指针/键盘/IME/剪贴板/拖放/系统对话框 |
+| 窗口、平台、输入与 IME | L1（仅 macOS 单窗口生命周期与实窗适配子集） | L3+（主平台） | 已具备平台无关单窗口状态机、错误/清理、资源台账、生命周期指标/事件、显式后端选择、确定性脚本适配器，以及 macOS 真实窗口创建、两次尺寸变化、缩放观测、原生关闭与逆序清理；仍缺像素呈现/窗口表面、输入/IME、剪贴板、拖放、文件对话框、多窗口/多显示器、全屏、菜单/托盘及其他平台 |
 | 无障碍与国际化 | L0 | L3–L4 | 语义树、键盘等价、屏幕阅读器桥接、本地化、RTL 与双向文本 |
-| 应用运行时与生命周期 | L0 | L3 | 启动器、多窗口/覆盖层、资源打包、关闭与错误生命周期 |
+| 应用运行时与生命周期 | L1（仅单窗口会话、清理与结构化错误子集） | L3 | 已具备单窗口会话状态机、资源守恒、结构化错误和冒烟入口；仍缺完整应用启动器、多窗口/覆盖层、应用包与资源路径解析、全局快捷键、对话框、崩溃恢复、打包/重启语义等 |
 | 工具链、诊断与可观测性 | L1–L2 | L4 | 结构检查器、事件/状态追踪、可重放测试、性能计数器与基准 |
 | 质量、性能、安全与兼容性 | L2 | L4 | 性能预算、跨平台矩阵、模糊测试、依赖策略与稳定 API |
 
@@ -297,7 +299,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：建立平台抽象与操作系统适配层，至少让一个主平台具备完整的原生窗口与交互能力，并为其他平台保留一致契约：窗口创建/显示/关闭/最小化、表面与缩放、多显示器与 DPI 变化、指针/触摸/滚轮、键盘/修饰键/快捷键、IME 预编辑与提交、剪贴板、拖放、文件对话框、菜单/托盘、光标、系统外观与电源/可见性通知。
 
-**当前差距**：没有窗口系统与平台 crate；`GpuRenderer` 只请求离屏设备，不创建与窗口关联的 surface；CLI 只生成 PNG；没有系统事件、输入队列、IME 或窗口生命周期。
+**当前差距**：已有 `rgui-window`、`rgui-platform-macos` 与 macOS 单窗口实窗适配，可完成窗口创建、两次尺寸变化、缩放观测、原生关闭与逆序清理；`GpuRenderer` 仍只做离屏渲染，不创建与窗口关联的 surface，尚未实现像素呈现。既无完整平台事件循环（当前仅有界冒烟事件泵），也仍缺输入队列、指针/键盘、IME、剪贴板、拖放、文件对话框、多显示器、全屏、菜单/托盘、光标、系统外观与电源/可见性通知。
 
 **目标契约**：
 
@@ -329,7 +331,7 @@ CPU 后端 │ GPU 离屏后端 │ GPU 呈现后端 │ 测试后端
 
 **目标形态**：提供应用入口与生命周期管理：窗口配置、应用状态初始化、多窗口或主窗口 + 对话框、覆盖层/弹层管理、全局快捷键、资源解析、关闭与重启语义、结构化应用错误与退出处理；如有开发期热重建，也只作为开发工具能力。
 
-**当前差距**：`rgui-vertical-slice` 是固定场景 CLI，没有应用入口对象、窗口配置、资源打包路径、多窗口/对话框、覆盖层管理、关闭清理或应用级错误模型。
+**当前差距**：`rgui-vertical-slice` 仍是固定场景 CLI，但已接入 `rgui-window` 单窗口会话，具备启动/运行/关闭/停止状态机、结构化错误、资源守恒与 `--window-smoke` 冒烟入口；仍缺应用入口对象与打包资源路径解析、多窗口/对话框、覆盖层/焦点栈管理、全局快捷键、崩溃恢复与重启语义等完整应用运行时能力。
 
 **目标契约**：
 

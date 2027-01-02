@@ -34,3 +34,13 @@
 - 大批量构建或测试后运行 `scripts/check-target-size.sh`；脚本返回非零（超限）时执行 `cargo clean` 再继续。
 - 不提交 `target/`。
 
+## 开发计划与选题（编码总控入口）
+
+- 项目级主计划：`docs/development-master-plan.md` —— 唯一选题源，阶段固定 P1 → P2 → P3 → P4 顺序推进，不可跳阶段。
+- 约束依据：`docs/development-plan.md`（完成定义、终止条件、防无限开发规则、验收与变更控制）。
+- 「编码总控 开始下一步开发」及任何「下一步」请求：先读主计划确定当前阶段与下一个未完成交付物，消息中写明阶段（`P#/M#`）与交付物编号（`M#-D#`）。
+- 禁止从 `docs/framework-blueprint.md` 的「剩余非目标」或 `docs/layout-geometry.md` 第 9 节未实现清单自行选题；主计划之外的工作不自动执行。
+- 阶段关闭：该阶段全部交付物按主计划该阶段「验收标准（可执行）」通过并留证据后，才能进入下一阶段；P4/M4 关闭即初始开发完成，按 `docs/development-plan.md` 第 14 节关闭后停止。
+- 交付物完成标记：某个交付物 `M#-D#` 全部完成时，最终回复必须原样输出一行 `DELIVERABLE_DONE: <M#-D#>`；未全部完成不要输出该行（夜跑调度指针按该标记推进，`completed` 之外的重发同一 id 继续）。
+- 执行层细节（OpenSpec change、Superpowers 计划、任务清单）由每次「编码总控」执行时生成，主计划不承担任务级分解。
+

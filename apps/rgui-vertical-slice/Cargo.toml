@@ -16,7 +16,10 @@ rgui-graphics-core.workspace = true
 rgui-runtime.workspace = true
 rgui-graphics-cpu.workspace = true
 rgui-graphics-gpu.workspace = true
+rgui-window.workspace = true
+rgui-platform-macos.workspace = true
 png.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 rgui-component-button.workspace = true

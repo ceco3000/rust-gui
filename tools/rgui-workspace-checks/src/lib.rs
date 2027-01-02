@@ -13,10 +13,24 @@ pub fn normal_dependency_names(package: &cargo_metadata::Package) -> BTreeSet<St
 }
 
 #[must_use]
-pub fn runtime_closure_without_proc_macro_children(
+pub fn unconditional_normal_dependency_names(
+    package: &cargo_metadata::Package,
+) -> BTreeSet<String> {
+    package
+        .dependencies
+        .iter()
+        .filter(|dependency| {
+            dependency.kind == DependencyKind::Normal && dependency.target.is_none()
+        })
+        .map(|dependency| dependency.name.clone())
+        .collect()
+}
+
+#[must_use]
+pub fn normal_dependency_closure_package_ids(
     metadata: &Metadata,
     roots: &[&str],
-) -> BTreeSet<String> {
+) -> BTreeSet<PackageId> {
     let Some(resolve) = metadata.resolve.as_ref() else {
         return BTreeSet::new();
     };
@@ -43,7 +57,7 @@ pub fn runtime_closure_without_proc_macro_children(
         let Some(package) = packages.get(&package_id) else {
             continue;
         };
-        if !closure.insert(package.name.clone()) {
+        if !closure.insert(package.id.clone()) {
             continue;
         }
         if package.targets.iter().any(|target| target.is_proc_macro()) {
@@ -57,7 +71,7 @@ pub fn runtime_closure_without_proc_macro_children(
                 .dep_kinds
                 .iter()
                 .any(|kind| kind.kind == DependencyKind::Normal);
-            if follows_normal && !closure.contains(package_name(&packages, &dependency.pkg)) {
+            if follows_normal && !closure.contains(&dependency.pkg) {
                 pending.push(dependency.pkg.clone());
             }
         }
@@ -66,11 +80,19 @@ pub fn runtime_closure_without_proc_macro_children(
     closure
 }
 
-fn package_name<'a>(
-    packages: &'a std::collections::BTreeMap<PackageId, &'a cargo_metadata::Package>,
-    package_id: &PackageId,
-) -> &'a str {
-    packages
-        .get(package_id)
-        .map_or("", |package| package.name.as_str())
+#[must_use]
+pub fn runtime_closure_without_proc_macro_children(
+    metadata: &Metadata,
+    roots: &[&str],
+) -> BTreeSet<String> {
+    let packages: std::collections::BTreeMap<_, _> = metadata
+        .packages
+        .iter()
+        .map(|package| (package.id.clone(), package))
+        .collect();
+    normal_dependency_closure_package_ids(metadata, roots)
+        .into_iter()
+        .filter_map(|package_id| packages.get(&package_id))
+        .map(|package| package.name.clone())
+        .collect()
 }

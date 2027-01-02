@@ -10,6 +10,8 @@ apps/rgui-vertical-slice
 │   ├── rgui-component-panel
 │   └── rgui-component-button
 ├── rgui-runtime
+├── rgui-window
+├── rgui-platform-macos ──> rgui-window
 ├── rgui-lang ──> rgui-macros（仅编译期）
 ├── rgui-graphics-cpu
 └── rgui-graphics-gpu
@@ -18,13 +20,17 @@ apps/rgui-vertical-slice
 - rgui-component-panel / rgui-component-button ──> rgui-lang、rgui-graphics-core
 - rgui-component-counter-card ──> 两个基础组件、rgui-lang、rgui-graphics-core
 - rgui-runtime ──> rgui-lang、rgui-graphics-core
+- rgui-window ──> 无外部依赖（平台无关生命周期/资源/错误/指标/事件契约）
+- rgui-platform-macos ──> rgui-window（普通依赖仅此一项；objc2/AppKit/Foundation 仅在 macOS target 私有引入）
 - rgui-graphics-cpu / rgui-graphics-gpu ──> rgui-graphics-core
 ```
 
 - 基础绘制层由 `rgui-graphics-core`、`rgui-graphics-cpu`、`rgui-graphics-gpu` 三个独立 crate 组成。三者只向下依赖，不依赖 `rgui-lang`、`rgui-macros`、组件或应用。
 - 语言层 `rgui-lang` 与所有组件只依赖 `rgui-graphics-core`，不直接依赖具体 CPU 或 GPU 后端。
-- 运行时层 `rgui-runtime` 位于语言/布局层之上、应用之下，只依赖 `rgui-lang` 与 `rgui-graphics-core`，不依赖 CPU/GPU 后端、组件、平台层或宏解析器；组件不得依赖 `rgui-runtime`。
-- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，仍是整个工作区中唯一同时连接组件层与两个具体后端的成员；它同时组合无窗口交互运行时、逻辑调度器与语言层。
+- 运行时层 `rgui-runtime` 位于语言/布局层之上、应用之下，直接正常依赖仍恰为 `rgui-lang` 与 `rgui-graphics-core`，不依赖 CPU/GPU 后端、组件、窗口契约、平台层或宏解析器；组件不得依赖 `rgui-runtime`。
+- 窗口契约 `rgui-window` 无外部依赖、无平台类型、无 `unsafe`；它只定义单窗口生命周期、结构化错误、资源台账、指标/事件、显式后端选择与适配器接口，不依赖语言、布局、图形后端或操作系统绑定。
+- macOS 适配层 `rgui-platform-macos` 的普通依赖仅为 `rgui-window`；AppKit/`objc2`/Foundation 类型只在 macOS target 的私有实现中引入，公共 API 不暴露原生类型，并保持 workspace `unsafe_code = "deny"`。
+- 应用 `rgui-vertical-slice` 显式依赖并选择具体后端，仍是整个工作区中唯一同时连接组件层、两个具体后端、平台无关窗口契约与 macOS 实窗适配层的成员；它同时组合既有组件、无窗口交互运行时、逻辑调度器与语言层，以及单窗口生命周期和离屏/实窗冒烟入口。
 - 依赖方向始终向下；不存在反向依赖或环。
 
 ## 2. 三个绘制 crate 的职责
@@ -92,6 +98,11 @@ pub trait RenderBackend {
 - `--backend gpu`：硬件 GPU 可用时退出 `0`；`GpuUnavailable` 或其他渲染失败退出 `1`，不回退生成 CPU 产物。
 - `--backend both`（默认）：CPU 必须成功；GPU 可用时同时生成两份产物并退出 `0`；GPU 不可用时 stdout 输出 `GPU unavailable: <reason>`，保留 CPU 产物并退出 `0`；其他 GPU 错误退出 `1`。
 - 非法或重复参数：stderr 输出用法并退出 `2`。
+- 单窗口实窗冒烟入口：`cargo run -p rgui-vertical-slice -- --window-smoke --backend cpu` 或 `--backend gpu`；要求显式单一后端，缺失、传入 `both`、重复标志、未知参数或缺少值均输出 usage 并退出 `2`。
+- 实窗冒烟成功时退出 `0` 并输出 `window smoke succeeded: backend=<cpu|gpu> state=Stopped resources=4/4 active=0 artifact=artifacts/windows/macos-single-window-smoke.json`；后端不可用或平台/验证失败退出 `1` 且不写成功 JSON。
+- artifact 位于 `artifacts/windows/macos-single-window-smoke.json`，采用临时文件原子替换；写失败退出 `1` 并清理 `.tmp`，失败运行不保留旧成功产物。既有离屏路径失败退出 `1`，不调用窗口冒烟入口、不生成窗口冒烟产物。
+- `M1-D1` 成功冒烟只验证窗口创建、两次尺寸变化观测、原生关闭归一化与逆序资源清理（`created=4`、`released=4`、`active=0`），产物明确记录 `pixels_presented=false`、`screenshot=null`；`GpuRenderer` 仍只做离屏渲染，不创建窗口表面。
+- 单窗口契约、错误、资源、指标/事件与 macOS 适配细节见 `docs/window-lifecycle-macos.md`；`M1-D1` 不实现 `M1-D2`–`M1-D4` 的文本/图片表面呈现、输入/IME 或端到端演示。
 
 ## 6. 编译期语言层与运行期硬约束
 

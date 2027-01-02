@@ -1,0 +1,121 @@
+{
+  "backend": "gpu",
+  "cleanup_invocations": 1,
+  "cleanup_succeeded": true,
+  "events": [
+    {
+      "kind": "Ready",
+      "metrics": {
+        "logical": {
+          "height": 420.0,
+          "width": 640.0
+        },
+        "physical": {
+          "height": 840,
+          "width": 1280
+        },
+        "scale_factor": 2.0
+      }
+    },
+    {
+      "kind": "Resized",
+      "metrics": {
+        "logical": {
+          "height": 520.0,
+          "width": 800.0
+        },
+        "physical": {
+          "height": 1040,
+          "width": 1600
+        },
+        "scale_factor": 2.0
+      }
+    },
+    {
+      "kind": "Resized",
+      "metrics": {
+        "logical": {
+          "height": 640.0,
+          "width": 1024.0
+        },
+        "physical": {
+          "height": 1280,
+          "width": 2048
+        },
+        "scale_factor": 2.0
+      }
+    },
+    {
+      "kind": "CloseRequested"
+    }
+  ],
+  "initial_metrics": {
+    "logical": {
+      "height": 420.0,
+      "width": 640.0
+    },
+    "physical": {
+      "height": 840,
+      "width": 1280
+    },
+    "scale_factor": 2.0
+  },
+  "observed_metrics": [
+    {
+      "logical": {
+        "height": 420.0,
+        "width": 640.0
+      },
+      "physical": {
+        "height": 840,
+        "width": 1280
+      },
+      "scale_factor": 2.0
+    },
+    {
+      "logical": {
+        "height": 520.0,
+        "width": 800.0
+      },
+      "physical": {
+        "height": 1040,
+        "width": 1600
+      },
+      "scale_factor": 2.0
+    },
+    {
+      "logical": {
+        "height": 640.0,
+        "width": 1024.0
+      },
+      "physical": {
+        "height": 1280,
+        "width": 2048
+      },
+      "scale_factor": 2.0
+    }
+  ],
+  "pixels_presented": false,
+  "release_order": [
+    "Backend",
+    "Surface",
+    "Window",
+    "EventLoop"
+  ],
+  "resource_counts": {
+    "active": 0,
+    "created": 4,
+    "duplicate_release_rejections": 0,
+    "released": 4,
+    "resolved": 0
+  },
+  "screenshot": null,
+  "state_trace": [
+    "Starting",
+    "Running",
+    "CloseRequested",
+    "Stopping",
+    "Stopped"
+  ],
+  "title": "RGUI M1-D1 single-window smoke"
+}

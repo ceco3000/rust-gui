@@ -193,7 +193,19 @@ fn components_never_depend_on_render_backends_or_applications() {
     let metadata = workspace_metadata();
     let component_packages = workspace_packages_in_dir(&metadata, "components");
     let app_packages = workspace_packages_in_dir(&metadata, "apps");
-    let mut forbidden = name_set(&["rgui-runtime", "rgui-graphics-cpu", "rgui-graphics-gpu"]);
+    let mut forbidden = name_set(&[
+        "rgui-runtime",
+        "rgui-graphics-cpu",
+        "rgui-graphics-gpu",
+        "rgui-window",
+        "rgui-platform-macos",
+        "objc2",
+        "objc2-app-kit",
+        "objc2-foundation",
+        "objc2-core-foundation",
+        "winit",
+        "tao",
+    ]);
     forbidden.extend(app_packages.iter().map(|package| package.name.clone()));
 
     for package in &component_packages {
@@ -240,10 +252,27 @@ fn workspace_internal_dependency_graph_is_acyclic() {
             .expect("rgui-runtime must be in workspace graph"),
         &name_set(&["rgui-lang", "rgui-graphics-core"])
     );
+    assert!(
+        graph
+            .get("rgui-window")
+            .expect("rgui-window must be in workspace graph")
+            .is_empty(),
+        "rgui-window must remain platform-neutral and dependency-free"
+    );
+    assert_eq!(
+        graph
+            .get("rgui-platform-macos")
+            .expect("rgui-platform-macos must be in workspace graph"),
+        &name_set(&["rgui-window"])
+    );
     assert!(graph
         .get("rgui-vertical-slice")
         .expect("rgui-vertical-slice must be in workspace graph")
         .contains("rgui-runtime"));
+    assert!(graph
+        .get("rgui-vertical-slice")
+        .expect("rgui-vertical-slice must be in workspace graph")
+        .contains("rgui-platform-macos"));
     let runtime = workspace_package_by_name(&metadata, "rgui-runtime");
     let runtime_direct = normal_dependency_names(runtime);
     assert_eq!(

@@ -10,6 +10,7 @@ use rgui_runtime::{
 };
 
 pub mod artifacts;
+pub mod window_smoke;
 
 pub const VIEWPORT: RenderTarget = RenderTarget::new(320, 200);
 

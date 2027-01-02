@@ -1,0 +1,12 @@
+[package]
+name = "rgui-window"
+description = "Platform-neutral single-window lifecycle, resource ledger, metrics and adapter contracts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

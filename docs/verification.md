@@ -1634,6 +1634,68 @@ openspec validate --specs --no-interactive
 - `openspec validate --specs --no-interactive` 退出码 `0`：`32 passed / 0 failed`；`openspec validate --specs --strict --no-interactive` 退出码 `1`：`28 passed / 4 failed`。严格失败来自既有 `layout-flex-wrap` 两条超长 requirement `WARNING`、既有 `layout-transform-origin-percentage-foundation` 与 `layout-transform-scale-percentage-foundation` 的 Purpose 占位 `WARNING`，以及归档新建 `layout-transform-angle-units-foundation` 主规格时由 CLI 生成的 Purpose 占位 `WARNING`。该严格命令未伪报通过，也未通过改写已批准 delta 或历史规格来消除提示。
 - 归档与文档回填完成后复跑 `cargo test -p rgui-workspace-checks` 退出码 `0`（`12` 个 test-result 分组，`27 passed / 0 failed / 0 ignored`），`git diff --check` 退出码 `0`；结果同步记录于 `docs/superpowers/reviews/2027-01-02-layout-transform-angle-units-foundation-archive-consistency.md`；未创建分支、提交、推送或部署。
 
+## 39. 2027-01-02：M1-D1 单窗口生命周期与 macOS 实窗适配
+
+### 39.1 完整质量门禁命令与结果
+
+以下命令在 `M1-D1` 实现、ECC 审查与验证阶段真实执行；原始输出与退出码位于 `/tmp/rgui-m1d1-verified-*` 与 `/tmp/rgui-m1d1-verify-20270102/`：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p rgui-workspace-checks --all-features
+cargo test -p rgui-window --test error_contract --all-features
+cargo test -p rgui-window --test backend_selection --all-features
+cargo test -p rgui-platform-macos --all-features
+openspec validate single-window-lifecycle-macos-adaptation --strict --no-interactive
+cargo run -p rgui-vertical-slice -- --backend cpu
+cargo run -p rgui-vertical-slice -- --backend gpu
+cargo run -p rgui-vertical-slice -- --backend both
+cargo run -p rgui-vertical-slice -- --window-smoke --backend cpu
+cargo run -p rgui-vertical-slice -- --window-smoke --backend gpu
+git diff --check
+scripts/check-target-size.sh
+cargo audit --no-fetch --stale
+cargo deny check
+```
+
+- `cargo fmt --all -- --check`：退出码 `0`，无格式差异；日志 `/tmp/rgui-m1d1-verified-fmt.log`。
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings`：退出码 `0`，无 workspace 源码 lint 警告；仅保留既有第三方依赖 `block v0.1.6` 的 future-incompatibility 提示；日志 `/tmp/rgui-m1d1-verified-clippy.log`。
+- `cargo test --workspace --all-features`：退出码 `0`，日志含 `215` 个 `test result` 分组，合计 `904 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-verified-workspace-tests.log`。
+- `cargo test -p rgui-workspace-checks --all-features`：退出码 `0`，日志含 `13` 个 `test result` 分组，合计 `34 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-verified-workspace-checks.log`。
+- `cargo test -p rgui-window --test error_contract --all-features`：退出码 `0`，`4 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-verified-error-contract.log`。
+- `cargo test -p rgui-window --test backend_selection --all-features`：退出码 `0`，`9 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-verified-backend-selection.log`。
+- `cargo test -p rgui-platform-macos --all-features`：退出码 `0`，单元测试 `6 passed`，翻译契约集成测试 `7 passed`，合计 `13 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-verified-macos-tests.log`。
+- `openspec validate single-window-lifecycle-macos-adaptation --strict --no-interactive`：退出码 `0`，输出 `Change 'single-window-lifecycle-macos-adaptation' is valid`；日志 `/tmp/rgui-m1d1-verified-openspec-validate.log`。
+- 既有离屏入口 `--backend cpu`、`--backend gpu`、`--backend both` 均退出码 `0`；日志分别为 `/tmp/rgui-m1d1-verified-offscreen-cpu.log`、`/tmp/rgui-m1d1-verified-offscreen-gpu.log`、`/tmp/rgui-m1d1-verified-offscreen-both.log`。`both` 仅证明入口可运行，不据此声称逐像素通道差。
+- 实窗入口 `--window-smoke --backend cpu` 与 `--window-smoke --backend gpu` 均退出码 `0`，日志 `/tmp/rgui-m1d1-verified-window-smoke-cpu.log`、`/tmp/rgui-m1d1-verified-window-smoke-gpu.log` 均包含 `window smoke succeeded: backend=<cpu|gpu> state=Stopped resources=4/4 active=0 artifact=artifacts/windows/macos-single-window-smoke.json`。
+- `git diff --check`：退出码 `0`，无空白错误；日志 `/tmp/rgui-m1d1-verified-git-diff-check.log`。
+- `scripts/check-target-size.sh`：退出码 `0`，实测 `3.43 GiB（3682107392 bytes）`，不超过 `5,000,000,000 bytes` 限额；日志 `/tmp/rgui-m1d1-verified-target-size.log`。
+- `cargo audit --no-fetch --stale`：退出码 `0`，但如实保留既有 `paste 1.0.15` 的 `RUSTSEC-2024-0436` unmaintained 警告；依赖链为 `paste → metal → wgpu-hal → wgpu → rgui-graphics-gpu`；日志 `/tmp/rgui-m1d1-verified-cargo-audit.log`。
+- `cargo deny check`：退出码 `5`，**未通过**；日志 `/tmp/rgui-m1d1-verify-20270102/cargo_deny.log` 末尾为 `advisories FAILED, bans ok, licenses FAILED, sources ok`，因既有 `paste` advisory 与仓库尚无可用 `deny.toml` allowlist 导致，不将该项登记为通过或通过证据。
+
+### 39.2 实现、产物与范围事实
+
+- **平台无关契约**：`rgui-window` 提供显式单窗口生命周期状态机、十类结构化错误及清理聚合、稳定资源句柄与逆序释放台账、物理/逻辑尺寸及缩放指标快照、仅生命周期事件、显式 CPU/GPU 选择（GPU 不可用不静默回退 CPU）、`ScriptedAdapter`/`ScriptedScript` 确定性适配器与单窗口会话编排。
+- **macOS 实窗适配**：`rgui-platform-macos` 通过私有 `objc2`/AppKit 边界实现真实单窗口创建、有界事件泵、两次尺寸变化与缩放观测、原生关闭归一化和逆序资源清理；原生类型不进入平台无关公开 API。
+- **依赖与安全边界**：workspace 保持 `unsafe_code = "deny"`；`rgui-window` 与 `rgui-platform-macos` 无新增 `unsafe` 块或直接 FFI 声明；`rgui-runtime` 直接正常依赖仍恰为 `rgui-lang` 与 `rgui-graphics-core`。ADR `docs/adr/0001-macos-window-event-loop-library.md` 记录候选库评估与 `objc2` 精确版本选择。
+- **校验产物**：`artifacts/windows/macos-single-window-smoke.json` 由真实 GPU 冒烟写入，记录 `backend = "gpu"`、`state_trace = [Starting, Running, CloseRequested, Stopping, Stopped]`、初始 `640×420 @ 2.0`、两次缩放后 `800×520 @ 2.0` 与 `1024×640 @ 2.0`、`created = 4`、`released = 4`、`active = 0`、`release_order = [Backend, Surface, Window, EventLoop]`、`cleanup_invocations = 1`、`cleanup_succeeded = true`、`pixels_presented = false`、`screenshot = null`。
+- **显式不宣称呈现**：`M1-D1` 不实现像素表面绘制或截图；CPU/GPU 实窗冒烟只证明真实窗口创建、尺寸/缩放观测、原生关闭与资源清理，`GpuRenderer` 仍只做离屏渲染，不创建窗口表面。
+- **ECC 与安全审查**：`docs/superpowers/reviews/2027-01-02-single-window-lifecycle-macos-adaptation-review.md` 与 `docs/superpowers/reviews/2027-01-02-single-window-lifecycle-macos-adaptation-security-review.md` 记录开放发现 `0`、`findings_resolved = true`、`security_checked = true`；本轮 `ui = false`、`design_change = false`、`a11y_checked = false`，未启用 UI UX Pro Max、Chrome CDP 截图或无障碍检查。
+- **范围边界**：仅实现 `M1-D1`；未提前实现 `M1-D2` 字体/文本/图片/最小表面呈现、`M1-D3` 输入与 IME、`M1-D4` 端到端演示与截图，也未扩展到 Windows/Linux、多窗口、多显示器、全屏、菜单、托盘、剪贴板、拖放或文件对话框。
+- 当前仅推进到 `consistency_verified` 门禁；尚未请求或记录 `delivery_approved`，未同步主规格、未归档 OpenSpec、未创建分支、未提交或推送。
+
+### 39.3 文档回填后的复跑与一致性证据
+
+- `cargo test -p rgui-workspace-checks --all-features`：文档回填后退出码 `0`，`13` 个 `test result` 分组，合计 `34 passed / 0 failed / 0 ignored`；日志 `/tmp/rgui-m1d1-consistency-workspace-checks.log`。既有文档守卫全部保持通过。
+- `git diff --check`：文档回填后退出码 `0`，无空白错误；日志 `/tmp/rgui-m1d1-consistency-git-diff-check.log`。
+- `openspec validate single-window-lifecycle-macos-adaptation --strict --no-interactive`：文档回填后退出码 `0`，输出 `Change 'single-window-lifecycle-macos-adaptation' is valid`；日志 `/tmp/rgui-m1d1-consistency-openspec-validate.log`。
+- `rg -n -- '^\s*- \[ \]' docs/superpowers/plans openspec/changes`：无匹配，`rg` 退出码 `1`，按约定解释为未勾选项 `0`；日志 `/tmp/rgui-m1d1-consistency-unchecked.log` 为空。`tasks.md` 为 `34/34` 已勾选，实施计划为 `35/35` 已勾选。
+- 蓝图/架构守卫字符串核对：`无运行期 CSS 解析器`、`无运行期 CSS/几何解析器`、`无 GPU 专用列表分支`、`无 GPU 专用矩阵分支`、`无 GPU 专用百分比平移分支`、`无 GPU 专用原点分支`、`无 GPU 专用缩放百分比分支`、`无 GPU 专用 skewX/skewY 分支`、`无 GPU 专用 translateX/translateY/scaleX/scaleY 分支`、`| 1.25 | 2027-01-02 |`、`当前能力版本 1.25` 全部存在。
+- 一致性逐项复核见 `docs/superpowers/reviews/2027-01-02-single-window-lifecycle-macos-adaptation-consistency.md`：workspace `13` 个 members、`unsafe`/直接 FFI 目标扫描无匹配、`rgui-runtime` 直接正常依赖保持 `rgui-lang` + `rgui-graphics-core`、实窗产物 `pixels_presented = false`/`screenshot = null` 均与规格、实现和证据一致。
+- `cargo deny check` 退出 `5`、既有 `paste 1.0.15` unmaintained advisory 与 `block v0.1.6` future-incompatibility 警告在报告和一致性复核中继续如实披露，未伪报为通过。
+
 ## 23. 2026-12-30：滚动容器与确定性滚动偏移基础迭代
 
 ### 23.1 完整质量门禁命令与结果
